@@ -37,7 +37,7 @@ import time
 
 TIMEOUT = 20
 M = lambda n: n << 20  # noqa: E731
-ALICE, BOB, CLUB = 2, 3, -100
+ALICE, BOB, CLUB, NEWS = 2, 3, -100, -1000200
 
 
 API_ANSWER = {"api_id": 12345, "api_hash": "0123456789abcdef0123456789abcdef"}
@@ -249,6 +249,16 @@ class Run:
             time.sleep(0.1)
         print("\n".join(self.lines()[-30:]), file=sys.stderr)
         fail("never got %r (%s)" % (text, what or ""))
+
+    def both(self, first, second, what, kind=None):
+        """Two lines in either order (a page shows, and the keyboard lands
+        in it, in the order GTK does them)."""
+        start = self.seen
+        self.expect(first, what)
+        after = self.seen
+        self.seen = start
+        self.expect(second, what, kind=kind)
+        self.seen = max(after, self.seen)
 
     def never(self, text, seconds=2.0):
         time.sleep(seconds)
@@ -504,6 +514,186 @@ def main():
         r.key("F1")
         r.expect("FOCUS text|Keys", "F1: the keys")
         r.key("Escape")
+
+        # Shared media of a group, from the chats: the kinds with their
+        # counts, the empty ones left out.
+        r.key("Down")
+        r.expect("FOCUS list item|Book Club", "Down: the group")
+        r.key("ctrl+m")
+        r.both("PAGE media", "FOCUS list item|Photos", "Control+M: its shared media, the kinds take the keyboard")
+        r.requested("getChatMessageCount", lambda q: q["filter"]["@type"] == "searchMessagesFilterVoiceNote",
+                    "each kind is counted")
+        time.sleep(1)
+        r.key("Down")
+        r.expect("FOCUS list item|Photos and videos, 1", "Down: no Videos (none), but Photos and videos, 1")
+        r.key("Down")
+        r.expect("FOCUS list item|Files, 1", "Files, with their count")
+        r.key("Tab")
+        r.expect("FOCUS text|Search", "Tab: the Search box")
+        r.key("Tab")
+        r.expect("FOCUS list item|minutes.pdf, 250 kilobytes, from Alice Example, ",
+                 "Tab: the files, name, size, who and when")
+        r.requested("searchChatMessages", lambda q: q["filter"]["@type"] == "searchMessagesFilterDocument"
+                    and q["chat_id"] == CLUB, "found with searchChatMessages and its filter")
+        r.key("ctrl+s")
+        r.expect("SAY Saved in Downloads as minutes.pdf.", "Control+S saves it in Downloads")
+        if not os.path.exists(os.path.join(r.env["HOME"], "Downloads", "minutes.pdf")):
+            fail("minutes.pdf is not in Downloads")
+        r.key("ctrl+o")
+        r.expect("OPEN minutes.pdf", "Control+O opens it with the usual program")
+        r.key("F1")
+        r.expect("FOCUS text|Keys", "F1: the keys of Shared media")
+        r.key("Escape")
+        r.key("shift+Tab", "shift+Tab")
+        r.expect("FOCUS list item|Files, 1", "Shift+Tab twice: back to the kinds")
+
+        # A link: its title and address; Control+L copies it, Enter opens it.
+        r.key("Down", "Return")
+        r.expect("FOCUS list item|Sona Book Club, https://sonalinux.com/book-club, from Bob Example",
+                 "Links: the title and the address")
+        r.key("ctrl+l")
+        r.expect("COPIED https://sonalinux.com/book-club", "Control+L copies the link")
+        r.expect("SAY Link copied", "copying is said")
+        r.key("Return")
+        r.expect("OPEN https://sonalinux.com/book-club", "Enter opens the link")
+
+        # Music plays here, and Escape stops it.
+        r.key("shift+Tab", "shift+Tab", "Down", "Return")
+        r.expect("FOCUS list item|Reading Music, by The Quiet Band, 3 minutes 5 seconds",
+                 "Music: title, performer and length")
+        r.key("Return")
+        r.expect("PLAY ", "Enter plays the music here")
+        r.expect("SAY Playing. Escape stops.", "playing is said")
+        r.key("Escape")
+        r.expect("SAY Stopped.", "Escape stops it")
+
+        # A voice message: who, when, how long; the end of the list; and
+        # Control+G goes to it in the chat.
+        r.key("shift+Tab", "shift+Tab", "Down", "Return")
+        r.expect("FOCUS list item|Voice message from Alice Example, ", "Voice: who sent it, when, its length")
+        r.seen -= 1
+        r.expect("42 seconds", "and how long it is")
+        r.key("F2")
+        r.expect("SAY Voice message from Alice Example", "F2 says it again")
+        r.key("Down")
+        r.expect("SAY That is the end of the list, 1 item.", "the end of the list is said")
+        r.key("ctrl+g")
+        r.both("PAGE chat", "Voice message, 42 seconds", "Control+G: the chat, at the voice message",
+               kind="FOCUS")
+        r.key("ctrl+m")
+        r.both("PAGE media", "FOCUS list item|Photos", "Control+M in a chat: its kinds")
+        r.key("Escape")
+        r.both("PAGE chat", "Voice message, 42 seconds", "Escape: back to the chat, at the same message",
+               kind="FOCUS")
+        r.key("Escape")
+        r.both("PAGE chats", "FOCUS list item|Book Club", "and back to the chats")
+
+        # A channel with many files: the empty kinds go, more come as you
+        # go down, and the end is said; typing searches.
+        r.key("End")
+        r.expect("FOCUS list item|Sona News", "End: the channel")
+        r.key("ctrl+m")
+        r.both("PAGE media", "FOCUS list item|Videos, 1", "with no photos, the first kind is Videos")
+        r.key("Down", "Down", "Return")
+        r.expect("FOCUS list item|sona-news-25.pdf, 1.5 megabytes, ", "the newest file first")
+        r.key("End")
+        r.expect("FOCUS list item|sona-news-06.pdf", "End: the last loaded file")
+        r.requested("searchChatMessages", lambda q: q["chat_id"] == NEWS and q["from_message_id"] != 0,
+                    "near the end, the next page is asked for, from the last one")
+        time.sleep(0.5)
+        r.key("Down")
+        r.expect("FOCUS list item|sona-news-05.pdf", "Down: into the next page")
+        r.key("End", "Down")
+        r.expect("SAY That is the end of the list, 25 items.", "and the end is said")
+        r.key("n")
+        r.expect("FOCUS text|Search files", "typing a letter: the Search box")
+        r.type("ews-07")
+        r.expect("SAY 1 item found.", "what is typed is searched for")
+        r.requested("searchChatMessages", lambda q: q["query"] == "news-07", "with searchChatMessages' query")
+        r.key("Down")
+        r.expect("FOCUS list item|sona-news-07.pdf", "Down: what was found")
+        r.key("ctrl+f", "Escape")
+        r.expect("SAY Search cleared.", "Escape clears the search")
+
+        # Search all chats: the same kind, from every chat, and Control+G
+        # opens the chat it is in.
+        r.key("alt+a")
+        r.expect("SAY Searching all your chats.", "Alt+A: Search all chats")
+        r.requested("searchMessages", lambda q: q["filter"]["@type"] == "searchMessagesFilterDocument",
+                    "found with searchMessages and its filter")
+        r.key("alt+k")
+        r.expect("FOCUS list item|Files", "Alt+K: the kinds, Files still chosen")
+        r.key("Return")
+        r.expect("FOCUS list item|reading-list.txt, 2 kilobytes, from Alice Example", "the newest file of all")
+        r.key("ctrl+g")
+        r.both("PAGE chat", "File: reading-list.txt", "Control+G opens its chat, at that message",
+               kind="FOCUS")
+
+        # Chat info of a private chat: about, link and phone; copy the link.
+        r.key("ctrl+i")
+        r.both("PAGE info", "SAY Alice Example A private chat About: Reads a lot. Loves long novels. "
+                 "Link: https://t.me/alice_example Phone: +15555550102", "Control+I: the chat's info, said")
+        r.key("alt+l")
+        r.expect("COPIED https://t.me/alice_example", "Alt+L copies the link")
+        r.key("Escape")
+        r.both("PAGE chat", "File: reading-list.txt", "Escape: back to the chat", kind="FOCUS")
+        r.key("Escape")
+        r.expect("PAGE chats", "and to the chats")
+
+        # A group's info and members; Enter opens a private chat.
+        r.key("Home", "Down")
+        r.expect("FOCUS list item|Book Club", "the group again")
+        r.key("ctrl+i")
+        r.expect("SAY Book Club A group About: We read a book a month. Link: https://t.me/+BookClub123 3 members",
+                 "the group's info")
+        r.tab_order(["button|Copy the link", "button|Shared media", "list item|Alice Example, owner",
+                     "button|Back"])
+        r.key("shift+Tab")
+        r.expect("FOCUS list item|Alice Example, owner", "Shift+Tab: the members")
+        r.key("Down", "Down")
+        r.expect("FOCUS list item|You", "the members: you too")
+        r.key("Down")
+        r.expect("SAY That is the end of the list, 3 members.", "the end of the members")
+        r.key("Up")
+        r.expect("FOCUS list item|Bob Example, admin", "an admin says so")
+        r.key("Return")
+        r.requested("createPrivateChat", lambda q: q["user_id"] == BOB, "Enter: the private chat")
+        r.expect("PAGE chat", "it opens")
+        r.key("Escape")
+        r.expect("PAGE chats", "back to the chats")
+
+        # A channel's subscribers, a page at a time.
+        r.key("End")
+        r.expect("FOCUS list item|Sona News", "the channel")
+        r.key("ctrl+i")
+        r.expect("SAY Sona News A channel About: News about Sona Linux. Link: https://t.me/sonanews "
+                 "61 subscribers", "the channel's info")
+        r.key("Tab", "Tab", "Tab")
+        r.expect("FOCUS list item|You, owner", "its subscribers")
+        r.key("Down")
+        r.expect("FOCUS list item|Reader 1, online", "who is online says so")
+        r.key("End")
+        r.expect("FOCUS list item|Reader 24", "End: the last loaded")
+        r.requested("getSupergroupMembers", lambda q: q["offset"] == 25, "the next page of members")
+        time.sleep(0.5)
+        r.key("End")
+        r.expect("FOCUS list item|Reader 49", "End again: more were loaded")
+        r.requested("getSupergroupMembers", lambda q: q["offset"] == 50, "and the last page")
+        time.sleep(0.5)
+        r.key("End")
+        r.expect("FOCUS list item|Reader 60", "the last subscriber")
+        r.key("Down")
+        r.expect("SAY That is the end of the list, 61 members.", "the end of the list")
+        r.key("Escape")
+        r.both("PAGE chats", "FOCUS list item|Sona News", "Escape: back to the chats")
+
+        # The menu has both.
+        r.key("alt+t")
+        time.sleep(0.5)
+        r.key("m")
+        r.expect("PAGE media", "the Telegram menu (F10), Shared media")
+        r.key("Escape")
+        r.both("PAGE chats", "FOCUS list item|Sona News", "and back")
 
         # Closing the window: it keeps running, and notices still come.
         win = r.focus()

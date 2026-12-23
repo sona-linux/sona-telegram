@@ -1,0 +1,75 @@
+# Sona Telegram: small window parts every screen uses.
+#
+# Copyright (C) 2026 Chase and the Sona team. GPL-3.0-or-later.
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk  # noqa: E402
+
+
+def label(text, mnemonic=False, wrap=True):
+    lab = Gtk.Label.new_with_mnemonic(text) if mnemonic else Gtk.Label(label=text)
+    lab.set_xalign(0)
+    lab.set_line_wrap(wrap)
+    return lab
+
+
+def read_only_text(name, text):
+    tv = Gtk.TextView()
+    tv.set_editable(False)
+    tv.set_cursor_visible(True)
+    tv.set_wrap_mode(Gtk.WrapMode.WORD)
+    tv.set_left_margin(6)
+    tv.set_right_margin(6)
+    tv.get_buffer().set_text(text)
+    tv.get_accessible().set_name(name)
+    sc = Gtk.ScrolledWindow()
+    sc.set_vexpand(True)
+    sc.add(tv)
+    return tv, sc
+
+
+class TextRow(Gtk.ListBoxRow):
+    def __init__(self, key, text):
+        super().__init__()
+        self.key = key
+        self.lab = label(text)
+        self.lab.set_margin_top(3)
+        self.lab.set_margin_bottom(3)
+        self.lab.set_margin_start(6)
+        self.add(self.lab)
+        self.set_text(text)
+
+    def set_text(self, text):
+        self.text = text
+        self.lab.set_text(text)
+        self.get_accessible().set_name(text)
+
+
+def scrolled(widget, expand=True, height=0):
+    sc = Gtk.ScrolledWindow()
+    sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+    sc.set_vexpand(expand)
+    sc.set_can_focus(False)
+    if height:
+        sc.set_min_content_height(height)
+    sc.add(widget)
+    return sc
+
+
+def visible_rows(listbox):
+    return [r for r in listbox.get_children() if r.get_visible() and r.get_child_visible()]
+
+
+def focus_list(listbox):
+    """The keyboard to a list: its selected row, or its first one."""
+    row = listbox.get_selected_row()
+    rows = visible_rows(listbox)
+    if row is None or row not in rows:
+        row = rows[0] if rows else None
+    if row is not None:
+        listbox.select_row(row)
+        row.grab_focus()
+    else:
+        listbox.grab_focus()

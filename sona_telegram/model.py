@@ -341,6 +341,11 @@ def attachment(message):
         if sizes:
             biggest = max(sizes, key=lambda s: s.get("width", 0) * s.get("height", 0))
             return biggest.get("photo"), "photo-%s.jpg" % mid
+    if kind == "messageChatChangePhoto":
+        sizes = (c.get("photo") or {}).get("sizes") or []
+        if sizes:
+            biggest = max(sizes, key=lambda s: s.get("width", 0) * s.get("height", 0))
+            return biggest.get("photo"), "chat-photo-%s.jpg" % mid
     if kind == "messageVideo":
         v = c.get("video") or {}
         return v.get("video"), v.get("file_name") or "video-%s.mp4" % mid

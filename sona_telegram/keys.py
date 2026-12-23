@@ -9,10 +9,17 @@
 #   "composer"  the message box
 #   "search"    the Search this chat box
 #   "chat"      anywhere else in a chat (its buttons)
+#   "media_types"   Shared media: the list of kinds (Photos, Files, ...)
+#   "media_items"   Shared media: the list of what was shared
+#   "media_search"  Shared media: the Search box
+#   "media"         Shared media: anywhere else (its buttons)
+#   "members"   Chat info: the list of members
+#   "info"      Chat info: anywhere else
 # Every key here was checked against Linda's, Orca's and the Sona
 # desktop's own keys: none of them uses these inside a window. The
 # letter keys of the message list (R, E) are kept from Linda's first
-# letter search by giving that list the plain role "list" (ui.py).
+# letter search by giving that list the plain role "list" (ui.py); the
+# list of shared media too, where typing a letter starts a search.
 #
 # Copyright (C) 2026 Chase and the Sona team. GPL-3.0-or-later.
 
@@ -21,6 +28,8 @@ HELP_CHATS = """Sona Telegram, the list of chats.
 Up and Down arrows: go through your chats. Each one says its name, how many messages are unread, whether it is pinned or muted, and its last message.
 Enter: open the chat.
 Control+F: search your chats by name. Escape in the search box clears it.
+Control+M: the shared media of the selected chat: its photos, videos, files, links, music, voice messages and more.
+Control+I: the chat's info: what it is about, its link and its members.
 F1: this help. Control+Q: quit. F10: the menu, with Settings and Log out.
 When you close the window, Sona Telegram keeps running, so you still hear new messages. Control+Q quits it."""
 
@@ -35,7 +44,34 @@ Control+O: open the attachment. Control+S: save the attachment in your Downloads
 Control+R: record a voice message. Control+R again sends it, Escape throws it away.
 Control+N or Alt+M: go to the message box. Enter sends. Shift+Enter starts a new line. Escape leaves the box, or stops a reply or an edit.
 Control+F: search this chat. Enter finds, F3 goes to the next older match, Shift+F3 to the next newer one.
+Control+M: the chat's shared media: photos, videos, files, links, music, voice messages and more.
+Control+I: the chat's info: what it is about, its link and its members.
 Escape: back to the list of chats.
+F1: this help. Control+Q: quit."""
+
+HELP_MEDIA = """Sona Telegram, shared media.
+Everything shared in the chat, by kind, the way Telegram's own apps show it in a chat's info.
+First comes the list of kinds: Photos, Videos, Photos and videos, Files, Links, Music, Voice messages, Video messages, GIFs, Polls, Mentions, Pinned messages and Chat photos. Each says how many there are. Kinds with none are left out.
+Up and Down arrows: choose a kind. Enter or Tab: go to what was shared.
+In the list of what was shared, each item says what it is first, then who sent it and when. Files say their name and size, links their title and address, music its title, performer and length, voice messages who sent them, when, and how long they are.
+More are loaded as you go down. At the end, you hear that it is the end of the list.
+Enter: open it, or play it. Voice messages and music play here. Escape stops them.
+Control+O: open it with the usual program. Control+S: save it in your Downloads folder. Control+L: copy the link, for links.
+Control+G: go to the message in the chat.
+F2: say the item again.
+Typing a letter, or Control+F, goes to the Search box: what you type there finds the items with those words. Enter or Down goes back to the list. Escape clears the search.
+Alt+A, Search all chats: the same kinds, from all your chats. Each item then also says which chat it is in.
+Control+I: the chat's info.
+Escape: back to where you were.
+F1: this help. Control+Q: quit."""
+
+HELP_INFO = """Sona Telegram, chat info.
+First, what the chat is: its name, whether it is a private chat, a group or a channel, what it is about, its link, and how many members it has.
+Alt+L, Copy the link: copy the chat's link, to give to someone. Control+L does the same.
+Alt+M, Shared media, or Control+M: the chat's photos, files, links and more.
+The list of members, when Telegram lets you see them: each says the name, and whether they are the owner, an admin, a bot, or online. More are loaded as you go down.
+Enter on a member: open your private chat with them.
+Escape: back to where you were.
 F1: this help. Control+Q: quit."""
 
 HELP_LOGIN = """Sona Telegram, logging in.
@@ -46,6 +82,47 @@ Use another number goes back to the phone number. Send the code again asks for a
 F1: this help. Control+Q: quit."""
 
 ENTER = ("Return", "KP_Enter", "ISO_Enter")
+DOWN = ("Down", "KP_Down", "Page_Down", "KP_Page_Down", "End", "KP_End")
+MEDIA_PLACES = ("media_types", "media_items", "media_search", "media")
+CHAT_PLACES = ("chats", "filter", "messages", "composer", "search", "chat", "info", "members") \
+    + MEDIA_PLACES
+
+
+def media_action(place, key, lower, ctrl, shift, alt):
+    """Keys of the Shared media screen."""
+    if key == "Escape":
+        if place == "media_search":
+            return "clear_media_search"
+        return "media_back"
+    if ctrl and not alt and not shift:
+        if lower == "f":
+            return "media_find"
+        if lower == "o":
+            return "media_open"
+        if lower == "s":
+            return "media_save"
+        if lower == "l":
+            return "media_copy_link"
+        if lower == "g":
+            return "media_go"
+    if ctrl or alt:
+        return None
+    if key == "F2":
+        return "media_repeat"
+    if place == "media_types" and key in ENTER:
+        return "to_media_items"
+    if place == "media_search" and (key in ENTER or key in ("Down", "KP_Down")):
+        return "to_media_items"
+    if place == "media_items":
+        if key in ENTER or key == "space":
+            return "media_activate"
+        if key in DOWN:
+            return "media_maybe_more"
+        # A letter or digit starts a search (the list has the role "list",
+        # so Linda leaves letters to it).
+        if len(key) == 1 and key.isalnum():
+            return "media_type_letter"
+    return None
 
 
 def action(place, key, ctrl=False, shift=False, alt=False):
@@ -57,8 +134,27 @@ def action(place, key, ctrl=False, shift=False, alt=False):
     if ctrl and not alt and lower == "q":
         return "quit"
     # Tab leaves a list, instead of going through its rows one by one.
-    if place in ("chats", "messages") and key in ("Tab", "ISO_Left_Tab", "KP_Tab") and not (ctrl or alt):
+    if place in ("chats", "messages", "media_types", "media_items", "members") and key in ("Tab", "ISO_Left_Tab", "KP_Tab") and not (ctrl or alt):
         return "tab_back" if shift or key == "ISO_Left_Tab" else "tab_out"
+    # A chat's shared media and its info, from the chats and in a chat.
+    if ctrl and not alt and not shift and place in CHAT_PLACES:
+        if lower == "m":
+            return "shared_media"
+        if lower == "i":
+            return "chat_info"
+    if place in MEDIA_PLACES:
+        return media_action(place, key, lower, ctrl, shift, alt)
+    if place in ("info", "members"):
+        if key == "Escape":
+            return "info_back"
+        if ctrl and not alt and lower == "l":
+            return "info_copy_link"
+        if place == "members" and not (ctrl or alt or shift):
+            if key in ENTER:
+                return "member_open"
+            if key in DOWN:
+                return "members_maybe_more"
+        return None
     if place in ("chats", "filter"):
         if ctrl and not alt and lower == "f":
             return "find_chat"
