@@ -747,7 +747,7 @@ class SharedScreens:
                     self.member_list.select_row(added[0])
                     added[0].grab_focus()
                 else:
-                    self.announce("That is the end of the list of members.")
+                    self.announce("That is the end of the list of %s." % self.member_word(2))
         self.app.client.request({"@type": "getSupergroupMembers", "supergroup_id": self.members_group,
                                  "filter": {"@type": "supergroupMembersFilterRecent"},
                                  "offset": self.members_offset, "limit": shared.PAGE}, answer)
@@ -778,6 +778,12 @@ class SharedScreens:
         if row.get_index() >= len(self.member_list.get_children()) - PREFETCH:
             self.load_members()
 
+    def member_word(self, n):
+        """A channel has subscribers, a group members."""
+        channel = shared.chat_type_words(self.model, self.info_chat) == "A channel"
+        word = "subscriber" if channel else "member"
+        return word if n == 1 else word + "s"
+
     # ----- its keys -----
     def key_info_back(self):
         self.info_gen += 1
@@ -796,7 +802,8 @@ class SharedScreens:
         if row is None or not rows or row is not rows[-1]:
             return False
         if self.members_done:
-            self.announce("That is the end of the list, %s." % wording.plural(len(rows), "member"))
+            self.announce("That is the end of the list, %s."
+                          % wording.plural(len(rows), self.member_word(1), self.member_word(2)))
             return True
         self.members_want_next = True
         self.announce("Loading more.")

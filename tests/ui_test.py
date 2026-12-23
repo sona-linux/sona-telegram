@@ -612,6 +612,8 @@ def main():
         r.requested("searchChatMessages", lambda q: q["query"] == "news-07", "with searchChatMessages' query")
         r.key("Down")
         r.expect("FOCUS list item|sona-news-07.pdf", "Down: what was found")
+        r.key("alt+f")
+        r.expect("FOCUS text|Search files", "Alt+F: the Search box")
         r.key("ctrl+f", "Escape")
         r.expect("SAY Search cleared.", "Escape clears the search")
 
@@ -683,7 +685,7 @@ def main():
         r.key("End")
         r.expect("FOCUS list item|Reader 60", "the last subscriber")
         r.key("Down")
-        r.expect("SAY That is the end of the list, 61 members.", "the end of the list")
+        r.expect("SAY That is the end of the list, 61 subscribers.", "the end of the list, of subscribers")
         r.key("Escape")
         r.both("PAGE chats", "FOCUS list item|Sona News", "Escape: back to the chats")
 

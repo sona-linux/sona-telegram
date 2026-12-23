@@ -53,6 +53,7 @@ HELP_MEDIA = """Sona Telegram, shared media.
 Everything shared in the chat, by kind, the way Telegram's own apps show it in a chat's info.
 First comes the list of kinds: Photos, Videos, Photos and videos, Files, Links, Music, Voice messages, Video messages, GIFs, Polls, Mentions, Pinned messages and Chat photos. Each says how many there are. Kinds with none are left out.
 Up and Down arrows: choose a kind. Enter or Tab: go to what was shared.
+Alt+K: the list of kinds. Alt+F: the Search box. Tab and Shift+Tab go through the kinds, the Search box, what was shared, and the buttons.
 In the list of what was shared, each item says what it is first, then who sent it and when. Files say their name and size, links their title and address, music its title, performer and length, voice messages who sent them, when, and how long they are.
 More are loaded as you go down. At the end, you hear that it is the end of the list.
 Enter: open it, or play it. Voice messages and music play here. Escape stops them.
@@ -69,7 +70,7 @@ HELP_INFO = """Sona Telegram, chat info.
 First, what the chat is: its name, whether it is a private chat, a group or a channel, what it is about, its link, and how many members it has.
 Alt+L, Copy the link: copy the chat's link, to give to someone. Control+L does the same.
 Alt+M, Shared media, or Control+M: the chat's photos, files, links and more.
-The list of members, when Telegram lets you see them: each says the name, and whether they are the owner, an admin, a bot, or online. More are loaded as you go down.
+The list of members, or a channel's subscribers, when Telegram lets you see them: each says the name, and whether they are the owner, an admin, a bot, or online. More are loaded as you go down. When Telegram does not let you see them, you hear why.
 Enter on a member: open your private chat with them.
 Escape: back to where you were.
 F1: this help. Control+Q: quit."""
