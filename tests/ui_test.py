@@ -304,6 +304,23 @@ class Run:
             self.key("shift+Tab" if back else "Tab")
             self.expect("FOCUS " + name, "Tab reaches " + name)
 
+    def tab_to(self, name, back=False, limit=30):
+        """Tab (or Shift+Tab) until the keyboard is on name."""
+        for _ in range(limit):
+            self.key("shift+Tab" if back else "Tab")
+            deadline = time.time() + 5
+            while time.time() < deadline:
+                new = self.lines()[self.seen:]
+                hit = next((i for i, line in enumerate(new) if line.startswith("FOCUS ")), None)
+                if hit is not None:
+                    self.seen += hit + 1
+                    if "FOCUS " + name in new[hit]:
+                        print("ok: Tab reaches", name)
+                        return
+                    break
+                time.sleep(0.1)
+        fail("Tab never reached %r" % name)
+
 
 def main():
     if len(sys.argv) < 2:
@@ -375,7 +392,9 @@ def main():
         r.expect("FOCUS list item|Book Club, 1 unread, pinned", "Down: the next chat, pinned")
         r.key("Down")
         r.expect("FOCUS list item|Bob Example, muted", "a muted chat says so")
-        r.tab_order(["text|Search chats"])
+        r.tab_order(["button|Open chat|Shortcut: Enter, in the list of chats.",
+                     "button|Shared media|The photos, files, links, music and more of the selected chat. "
+                     "Shortcut: Control+M.", "button|Chat info", "text|Search chats"])
         r.key("ctrl+f")
         r.type("book")
         r.expect("SAY 1 chat found.", "searching the chats")
@@ -393,9 +412,37 @@ def main():
         r.seen -= 1
         r.expect("Voice message, 7 seconds", "it is the voice message")
         r.requested("viewMessages", lambda q: M(14) in q["message_ids"], "it is marked read")
-        r.tab_order(["text|Message", "button|Send", "button|Voice message",
-                     "button|Back to chats"])
-        r.tab_order(["button|Voice message", "button|Send", "text|Message"], back=True)
+        r.tab_order(['text|Message',
+                     'button|Send',
+                     'button|Voice message',
+                     'button|Reply|Shortcut: R, in the list of messages.',
+                     'button|Edit',
+                     'button|Delete',
+                     'button|Play',
+                     'button|Open attachment|Shortcut: Control+O.',
+                     'button|Save attachment',
+                     'button|Say again',
+                     'button|Older messages',
+                     'button|Newest message',
+                     'button|Find in this chat',
+                     'button|Shared media',
+                     'button|Chat info',
+                     'button|Back to chats'])
+        r.tab_order(['button|Chat info',
+                     'button|Shared media',
+                     'button|Find in this chat',
+                     'button|Newest message',
+                     'button|Older messages',
+                     'button|Say again',
+                     'button|Save attachment',
+                     'button|Open attachment',
+                     'button|Play',
+                     'button|Delete',
+                     'button|Edit',
+                     'button|Reply',
+                     'button|Voice message',
+                     'button|Send',
+                     'text|Message'], back=True)
         r.key("Escape")
         r.expect("FOCUS list item|Alice Example, ", "Escape in the message box: back to the messages")
 
@@ -507,10 +554,128 @@ def main():
         r.key("Escape")
         r.expect("SAY Voice message thrown away.", "Escape throws a recording away")
 
+        # Every key of a chat has a button too. Alt and the underlined
+        # letter presses it, as does Space on it.
+        r.key("Home")
+        r.expect("FOCUS list item|Alice Example, ", "Home: the first message")
+        r.key("alt+g")
+        r.expect("SAY Alice Example, ", "Say again (Alt+G) says the selected message")
+        r.seen -= 1
+        r.expect("Hi Sam! Are you coming", "the first message")
+        r.key("alt+l")
+        r.expect("SAY This is the first message of the chat.", "Older messages (Alt+L): there are none")
+        r.key("alt+e")
+        r.expect("SAY You can only edit your own text messages.", "Edit (Alt+E) on someone else's message")
+        r.key("alt+r")
+        r.expect("FOCUS text|Message, replying to Alice Example", "Reply (Alt+R): the message box, replying")
+        r.key("shift+Tab")
+        r.expect("FOCUS button|Stop replying", "beside it, a Stop replying button")
+        r.key("space")
+        r.expect("SAY Reply stopped.", "it stops the reply")
+        r.key("Escape")
+        r.expect("FOCUS list item|Alice Example, ", "Escape: back to the messages")
+        r.key("Down")
+        r.expect("FOCUS list item|You, ", "Down: your message")
+        r.key("alt+e")
+        r.expect("FOCUS text|Message, editing your message", "Edit (Alt+E) on your own message")
+        r.key("shift+Tab")
+        r.expect("FOCUS button|Stop editing", "beside it, a Stop editing button")
+        r.key("space")
+        r.expect("SAY Edit stopped.", "it stops the edit")
+        r.key("Escape")
+        r.expect("FOCUS list item|You, ", "back at your message")
+        r.key("alt+d")
+        time.sleep(0.8)
+        r.key("alt+m")
+        r.requested("deleteMessages", lambda q: q["message_ids"] == [M(11)],
+                    "Delete (Alt+D) asks first, then deletes")
+        r.expect("SAY Message deleted.", "deleting is said")
+        r.key("Down", "Down", "Down")
+        r.expect("File: reading-list.txt", "the file", kind="FOCUS")
+        r.key("alt+a")
+        r.expect("SAY Saved in Downloads as reading-list (2).txt.", "Save attachment (Alt+A)")
+        r.key("alt+o")
+        r.expect("OPEN reading-list.txt", "Open attachment (Alt+O)")
+        r.key("Up")
+        r.expect("Voice message, 7 seconds", "the voice message", kind="FOCUS")
+        r.key("alt+p")
+        r.expect("PLAY ", "Play (Alt+P) plays it")
+        r.expect("SAY Playing. Escape stops.", "playing is said")
+        r.tab_to("button|Stop playing")
+        r.key("space")
+        r.expect("SAY Stopped.", "the button says Stop playing while it plays, and stops it")
+        r.tab_order(["button|Open attachment"])
+        r.tab_order(["button|Play"], back=True)
+        r.key("alt+w")
+        r.expect("FOCUS list item|You, ", "Newest message (Alt+W): the newest, your own")
+
+        # The search, by its buttons.
+        r.key("alt+f")
+        r.expect("FOCUS text|Search this chat", "Find in this chat (Alt+F): the search box")
+        r.type("book")
+        r.tab_order(["button|Find|Shortcut: Enter, in the search box."])
+        r.key("space")
+        r.expect("SAY 2 messages found.", "Find finds")
+        r.expect("Bring the book!", "and goes to the newest found", kind="FOCUS")
+        r.key("shift+Tab")
+        r.expect("FOCUS text|Search this chat", "Shift+Tab: the search box")
+        r.tab_order(["button|Find", "button|Next older match"])
+        r.key("space")
+        r.expect("Hi Sam! Are you coming", "Next older match", kind="FOCUS")
+        r.key("shift+Tab")
+        r.tab_order(["button|Find", "button|Next older match", "button|Next newer match"])
+        r.key("space")
+        r.expect("Bring the book!", "Next newer match", kind="FOCUS")
+        r.key("shift+Tab", "Tab")
+        r.expect("FOCUS button|Find", "the Find button")
+        r.key("Escape")
+        r.expect("Bring the book!", "Escape on a search button closes the search", kind="FOCUS")
+        r.key("alt+f")
+        r.expect("FOCUS text|Search this chat", "the search again")
+        r.tab_to("button|Close search")
+        r.key("space")
+        r.expect("Bring the book!", "Close search: back to the messages", kind="FOCUS")
+
+        # Chat info and Shared media of this chat, and throwing a
+        # recording away, by their buttons.
+        r.key("alt+i")
+        r.expect("PAGE info", "Chat info (Alt+I)")
+        r.key("Escape")
+        r.both("PAGE chat", "Bring the book!", "Escape: back to the chat", kind="FOCUS")
+        r.tab_to("button|Shared media")
+        r.key("space")
+        r.expect("PAGE media", "Shared media, by its button")
+        r.key("Escape")
+        r.expect("PAGE chat", "Escape: back to the chat")
+        r.key("ctrl+r")
+        r.expect("SAY Recording.", "recording again")
+        r.key("Tab")
+        r.expect("FOCUS text|Message", "Tab: the message box")
+        r.key("shift+Tab")
+        r.expect("FOCUS button|Throw away the voice message", "beside it, Throw away the voice message")
+        r.key("space")
+        r.expect("SAY Voice message thrown away.", "Throw away the voice message, by its button")
+
+        # Back to chats, and the buttons of the chats.
+        r.key("alt+b")
+        r.both("PAGE chats", "FOCUS list item|Alice Example", "Back to chats (Alt+B)")
+        r.key("alt+m")
+        r.expect("PAGE media", "Shared media (Alt+M) of the chat chosen")
+        r.key("Escape")
+        r.both("PAGE chats", "FOCUS list item|Alice Example", "back")
+        r.key("alt+i")
+        r.expect("PAGE info", "Chat info (Alt+I) of the chat chosen")
+        r.expect("SAY Alice Example A private chat", "it is said")
+        r.key("Escape")
+        r.both("PAGE chats", "FOCUS list item|Alice Example", "back")
+        r.key("Tab")
+        r.expect("FOCUS button|Open chat", "Tab: Open chat")
+        r.key("space")
+        r.expect("PAGE chat", "Open chat opens it")
+
         # Back to the chats, and help.
         r.key("Escape")
-        r.expect("FOCUS list item|Alice Example", "Escape: back to the chats, at the chat you were in")
-        r.expect("PAGE chats", "the chats page")
+        r.both("PAGE chats", "FOCUS list item|Alice Example", "Escape: back to the chats, at the chat you were in")
         r.key("F1")
         r.expect("FOCUS text|Keys", "F1: the keys")
         r.key("Escape")
@@ -521,19 +686,36 @@ def main():
         r.expect("FOCUS list item|Book Club", "Down: the group")
         r.key("ctrl+m")
         r.both("PAGE media", "FOCUS list item|Photos", "Control+M: its shared media, the kinds take the keyboard")
-        r.requested("getChatMessageCount", lambda q: q["filter"]["@type"] == "searchMessagesFilterVoiceNote",
+        r.requested("getChatMessageCount", lambda q: (q.get("filter") or {}).get("@type") == "searchMessagesFilterVoiceNote",
                     "each kind is counted")
         time.sleep(1)
         r.key("Down")
         r.expect("FOCUS list item|Photos and videos, 1", "Down: no Videos (none), but Photos and videos, 1")
         r.key("Down")
         r.expect("FOCUS list item|Files, 1", "Files, with their count")
+        # A button for each kind, one Tab stop, at the kind shown.
         r.key("Tab")
-        r.expect("FOCUS text|Search", "Tab: the Search box")
+        r.expect("FOCUS toggle button|Files, 1|Shows the files.", "Tab: the buttons of the kinds, at Files")
+        r.key("Left")
+        r.expect("FOCUS toggle button|Photos and videos, 1", "Left: the kind before")
+        r.key("space")
+        r.expect("SAY Showing photos and videos.", "Space shows that kind")
+        r.requested("searchChatMessages", lambda q: (q.get("filter") or {}).get("@type") == "searchMessagesFilterPhotoAndVideo"
+                    and q["chat_id"] == CLUB, "photos and videos are asked for")
+        r.tab_order(["text|Search photos and videos", "button|Clear search", "list item|Photo, from Alice Example"])
+        r.tab_order(["button|Clear search", "text|Search", "toggle button|Photos and videos, 1"], back=True)
+        r.key("Right")
+        r.expect("FOCUS toggle button|Files, 1", "Right: the next kind")
+        r.key("Return")
+        r.expect("SAY Showing files.", "Enter shows it")
+        r.key("Tab")
+        r.expect("FOCUS text|Search files", "Tab: the Search box")
+        r.key("Tab")
+        r.expect("FOCUS button|Clear search", "Tab: Clear search")
         r.key("Tab")
         r.expect("FOCUS list item|minutes.pdf, 250 kilobytes, from Alice Example, ",
                  "Tab: the files, name, size, who and when")
-        r.requested("searchChatMessages", lambda q: q["filter"]["@type"] == "searchMessagesFilterDocument"
+        r.requested("searchChatMessages", lambda q: (q.get("filter") or {}).get("@type") == "searchMessagesFilterDocument"
                     and q["chat_id"] == CLUB, "found with searchChatMessages and its filter")
         r.key("ctrl+s")
         r.expect("SAY Saved in Downloads as minutes.pdf.", "Control+S saves it in Downloads")
@@ -544,8 +726,8 @@ def main():
         r.key("F1")
         r.expect("FOCUS text|Keys", "F1: the keys of Shared media")
         r.key("Escape")
-        r.key("shift+Tab", "shift+Tab")
-        r.expect("FOCUS list item|Files, 1", "Shift+Tab twice: back to the kinds")
+        r.tab_order(["button|Clear search", "text|Search", "toggle button|Files, 1", "list item|Files, 1"],
+                    back=True)
 
         # A link: its title and address; Control+L copies it, Enter opens it.
         r.key("Down", "Return")
@@ -556,20 +738,46 @@ def main():
         r.expect("SAY Link copied", "copying is said")
         r.key("Return")
         r.expect("OPEN https://sonalinux.com/book-club", "Enter opens the link")
+        # The buttons for the selected item.
+        r.key("alt+l")
+        r.expect("COPIED https://sonalinux.com/book-club", "Copy link (Alt+L)")
+        r.key("alt+o")
+        r.expect("OPEN https://sonalinux.com/book-club", "Open (Alt+O) opens the link")
+        r.key("alt+s")
+        r.expect("SAY A link has no file to save. Control+L copies it.", "Save (Alt+S) on a link says why not")
+        r.key("alt+p")
+        r.expect("SAY Only voice messages and music play here.", "Play (Alt+P) on a link says why not")
+        r.key("alt+n")
+        r.expect("SAY Sona Book Club, https://sonalinux.com/book-club", "Say again (Alt+N)")
 
-        # Music plays here, and Escape stops it.
-        r.key("shift+Tab", "shift+Tab", "Down", "Return")
-        r.expect("FOCUS list item|Reading Music, by The Quiet Band, 3 minutes 5 seconds",
-                 "Music: title, performer and length")
+        # Music, by its kind's button; it plays here, and Escape stops it.
+        r.tab_order(["button|Clear search", "text|Search", "toggle button|Links, 1"], back=True)
+        r.key("Right")
+        r.expect("FOCUS toggle button|Music, 1", "Right: Music")
+        r.key("space")
+        r.expect("SAY Showing music.", "shown")
+        r.tab_order(["text|Search music", "button|Clear search",
+                     "list item|Reading Music, by The Quiet Band, 3 minutes 5 seconds"])
         r.key("Return")
         r.expect("PLAY ", "Enter plays the music here")
         r.expect("SAY Playing. Escape stops.", "playing is said")
         r.key("Escape")
         r.expect("SAY Stopped.", "Escape stops it")
+        r.key("alt+p")
+        r.expect("PLAY ", "Play (Alt+P) plays it")
+        r.expect("SAY Playing. Escape stops.", "said")
+        r.key("alt+p")
+        r.expect("SAY Stopped.", "the button, now Stop playing, stops it")
+        r.key("alt+s")
+        r.expect("SAY Saved in Downloads as reading.mp3.", "Save (Alt+S)")
+        r.key("alt+o")
+        r.expect("OPEN reading.mp3", "Open (Alt+O)")
+        r.key("alt+l")
+        r.expect("SAY This has no link.", "Copy link (Alt+L) on music says why not")
 
         # A voice message: who, when, how long; the end of the list; and
         # Control+G goes to it in the chat.
-        r.key("shift+Tab", "shift+Tab", "Down", "Return")
+        r.key("alt+k", "Down", "Return")
         r.expect("FOCUS list item|Voice message from Alice Example, ", "Voice: who sent it, when, its length")
         r.seen -= 1
         r.expect("42 seconds", "and how long it is")
@@ -605,6 +813,8 @@ def main():
         r.expect("FOCUS list item|sona-news-05.pdf", "Down: into the next page")
         r.key("End", "Down")
         r.expect("SAY That is the end of the list, 25 items.", "and the end is said")
+        r.key("alt+m")
+        r.expect("SAY That is the end of the list, 25 items.", "More (Alt+M) at the end says so too")
         r.key("n")
         r.expect("FOCUS text|Search files", "typing a letter: the Search box")
         r.type("ews-07")
@@ -616,18 +826,30 @@ def main():
         r.expect("FOCUS text|Search files", "Alt+F: the Search box")
         r.key("ctrl+f", "Escape")
         r.expect("SAY Search cleared.", "Escape clears the search")
+        r.key("alt+c")
+        r.expect("SAY The search box is empty.", "Clear search (Alt+C), with nothing to clear")
+        r.type("news-05")
+        r.expect("SAY 1 item found.", "searching again")
+        r.key("alt+c")
+        r.expect("SAY Search cleared.", "Clear search (Alt+C) clears it")
 
         # Search all chats: the same kind, from every chat, and Control+G
         # opens the chat it is in.
         r.key("alt+a")
         r.expect("SAY Searching all your chats.", "Alt+A: Search all chats")
-        r.requested("searchMessages", lambda q: q["filter"]["@type"] == "searchMessagesFilterDocument",
+        r.requested("searchMessages", lambda q: (q.get("filter") or {}).get("@type") == "searchMessagesFilterDocument",
                     "found with searchMessages and its filter")
         r.key("alt+k")
         r.expect("FOCUS list item|Files", "Alt+K: the kinds, Files still chosen")
         r.key("Return")
         r.expect("FOCUS list item|reading-list.txt, 2 kilobytes, from Alice Example", "the newest file of all")
-        r.key("ctrl+g")
+        r.key("alt+m")
+        r.expect("SAY Loading more.", "More (Alt+M): the next page")
+        r.expect("FOCUS list item|sona-news-07.pdf", "the keyboard goes to the first of it")
+        r.requested("searchMessages", lambda q: q["offset"] not in ("", None), "from where the first page ended")
+        r.key("Home")
+        r.expect("FOCUS list item|reading-list.txt", "Home: the newest again")
+        r.key("alt+g")
         r.both("PAGE chat", "File: reading-list.txt", "Control+G opens its chat, at that message",
                kind="FOCUS")
 
@@ -648,10 +870,13 @@ def main():
         r.key("ctrl+i")
         r.expect("SAY Book Club A group About: We read a book a month. Link: https://t.me/+BookClub123 3 members",
                  "the group's info")
-        r.tab_order(["button|Copy the link", "button|Shared media", "list item|Alice Example, owner",
-                     "button|Back"])
-        r.key("shift+Tab")
-        r.expect("FOCUS list item|Alice Example, owner", "Shift+Tab: the members")
+        r.tab_order(["button|Copy the link|Copies the chat's link, to give to someone. Shortcut: Control+L.",
+                     "button|Shared media", "list item|Alice Example, owner",
+                     "button|Open a chat with this member", "button|More members", "button|Back"])
+        r.key("alt+r")
+        r.expect("SAY That is the end of the list, 3 members.", "More members (Alt+R), with no more")
+        r.tab_order(["button|More members", "button|Open a chat with this member",
+                     "list item|Alice Example, owner"], back=True)
         r.key("Down", "Down")
         r.expect("FOCUS list item|You", "the members: you too")
         r.key("Down")
@@ -674,20 +899,27 @@ def main():
         r.expect("FOCUS list item|You, owner", "its subscribers")
         r.key("Down")
         r.expect("FOCUS list item|Reader 1, online", "who is online says so")
-        r.key("End")
-        r.expect("FOCUS list item|Reader 24", "End: the last loaded")
+        r.key("alt+r")
+        r.expect("SAY Loading more.", "More members (Alt+R)")
+        r.expect("FOCUS list item|Reader 25", "the next page, the keyboard at its first")
         r.requested("getSupergroupMembers", lambda q: q["offset"] == 25, "the next page of members")
-        time.sleep(0.5)
         r.key("End")
-        r.expect("FOCUS list item|Reader 49", "End again: more were loaded")
-        r.requested("getSupergroupMembers", lambda q: q["offset"] == 50, "and the last page")
+        r.expect("FOCUS list item|Reader 49", "End: the last loaded")
+        r.requested("getSupergroupMembers", lambda q: q["offset"] == 50, "near the end, the last page")
         time.sleep(0.5)
         r.key("End")
         r.expect("FOCUS list item|Reader 60", "the last subscriber")
         r.key("Down")
         r.expect("SAY That is the end of the list, 61 subscribers.", "the end of the list, of subscribers")
+        r.key("alt+r")
+        r.expect("SAY That is the end of the list, 61 subscribers.", "More members at the end says so")
+        r.key("alt+o")
+        r.requested("createPrivateChat", lambda q: q["user_id"] == 1060,
+                    "Open a chat with this member (Alt+O)")
+        r.expect("PAGE chat", "the private chat opens")
+        r.expect("FOCUS text|Message", "it has no messages yet: the message box")
         r.key("Escape")
-        r.both("PAGE chats", "FOCUS list item|Sona News", "Escape: back to the chats")
+        r.both("PAGE chats", "FOCUS list item|Sona News", "Escape: with no messages, back to the chats")
 
         # The menu has both.
         r.key("alt+t")

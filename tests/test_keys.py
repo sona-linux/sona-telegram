@@ -70,6 +70,31 @@ class Keys(unittest.TestCase):
         self.assertEqual(action("search", "Return"), "find_in_chat")
         self.assertEqual(action("search", "Escape"), "close_search")
 
+    def test_buttons_keep_enter_and_space(self):
+        # On a button, Enter and Space press it: no key of the page takes them.
+        for place in ("chats_page", "search_buttons", "chat", "media", "kind_buttons", "info"):
+            for key in ("Return", "KP_Enter", "space"):
+                self.assertIsNone(action(place, key), (place, key))
+        # Their pages' keys still work there.
+        self.assertEqual(action("chats_page", "m", ctrl=True), "shared_media")
+        self.assertEqual(action("chats_page", "f", ctrl=True), "find_chat")
+        self.assertEqual(action("search_buttons", "Escape"), "close_search")
+        self.assertEqual(action("search_buttons", "F3"), "next_match")
+        self.assertEqual(action("search_buttons", "o", ctrl=True), "open_attachment")
+        self.assertEqual(action("chat", "Escape"), "back")
+
+    def test_kind_buttons(self):
+        # One Tab stop; the arrows go through them.
+        self.assertEqual(action("kind_buttons", "Tab"), "tab_out")
+        self.assertEqual(action("kind_buttons", "ISO_Left_Tab", shift=True), "tab_back")
+        self.assertEqual(action("kind_buttons", "Right"), "kind_button_next")
+        self.assertEqual(action("kind_buttons", "Down"), "kind_button_next")
+        self.assertEqual(action("kind_buttons", "Left"), "kind_button_previous")
+        self.assertEqual(action("kind_buttons", "Up"), "kind_button_previous")
+        self.assertEqual(action("kind_buttons", "Escape"), "media_back")
+        self.assertEqual(action("kind_buttons", "f", ctrl=True), "media_find")
+        self.assertEqual(action("kind_buttons", "i", ctrl=True), "chat_info")
+
     def test_no_control_alt_keys(self):
         # Control+Alt belongs to the Sona desktop and the screen reader.
         for place in ("chats", "messages", "composer", "chat"):

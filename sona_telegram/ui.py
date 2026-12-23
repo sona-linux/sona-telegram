@@ -21,7 +21,8 @@ from gi.repository import Atk, Gdk, GLib, GObject, Gtk  # noqa: E402
 from . import __version__, config, keys, notices, wording  # noqa: E402
 from .model import attachment, editable_text, is_voice  # noqa: E402
 from .screens import SharedScreens  # noqa: E402
-from .widgets import TextRow, label, read_only_text  # noqa: E402
+from .shared import can_play  # noqa: E402
+from .widgets import TextRow, button, button_row, framed, label, read_only_text  # noqa: E402
 
 TITLE = "Sona Telegram"
 CAN_ANNOUNCE = "announcement" in GObject.signal_list_names(Atk.Object)
@@ -112,6 +113,7 @@ class Window(SharedScreens, Gtk.ApplicationWindow):
         box.show_all()
         self.search_bar.hide()
         self.state_label.hide()
+        self.cancel_button.hide()
         self.screens_shown()
 
     # ---------- telling ----------
@@ -128,7 +130,10 @@ class Window(SharedScreens, Gtk.ApplicationWindow):
     def on_focus(self, _window, widget):
         if widget is not None and os.environ.get("SONA_TELEGRAM_TEST_LOG"):
             acc = widget.get_accessible()
-            notices.test_log("FOCUS", "%s|%s" % (acc.get_role().value_nick.replace("-", " "), acc.get_name() or ""))
+            line = "%s|%s" % (acc.get_role().value_nick.replace("-", " "), acc.get_name() or "")
+            if widget.get_tooltip_text():
+                line += "|" + widget.get_tooltip_text()
+            notices.test_log("FOCUS", line)
 
     def show_page(self, name):
         if self.stack.get_visible_child_name() != name:
@@ -379,7 +384,21 @@ class Window(SharedScreens, Gtk.ApplicationWindow):
         sc.set_can_focus(False)
         sc.add(self.chat_list)
         box.pack_start(sc, True, True, 0)
+        self.open_chat_button = button("_Open chat", self.open_selected_chat, "Enter, in the list of chats")
+        box.pack_start(button_row(
+            self.open_chat_button,
+            button("Shared _media", self.key_shared_media, "Control+M",
+                   "The photos, files, links, music and more of the selected chat."),
+            button("Chat _info", self.key_chat_info, "Control+I",
+                   "What the selected chat is about, its link and its members.")), False, False, 0)
         return box
+
+    def open_selected_chat(self):
+        row = self.chat_list.get_selected_row()
+        if row is None or not row.get_child_visible():
+            self.announce("Choose a chat first.")
+            return
+        self.open_chat(row.key)
 
     def chat_sort(self, a, b):
         oa, ob = self.model.order(a.key), self.model.order(b.key)
@@ -483,6 +502,11 @@ class Window(SharedScreens, Gtk.ApplicationWindow):
         lab.set_mnemonic_widget(self.search_entry)
         self.search_bar.pack_start(lab, False, False, 0)
         self.search_bar.pack_start(self.search_entry, True, True, 0)
+        for b in (button("Find", self.key_find_in_chat, "Enter, in the search box"),
+                  button("Next older match", self.key_next_match, "F3"),
+                  button("Next newer match", self.key_previous_match, "Shift+F3"),
+                  button("Close search", self.key_close_search, "Escape")):
+            self.search_bar.pack_start(b, False, False, 0)
         box.pack_start(self.search_bar, False, False, 0)
 
         self.message_list = Gtk.ListBox()
@@ -505,7 +529,13 @@ class Window(SharedScreens, Gtk.ApplicationWindow):
         box.pack_start(self.message_scroll, True, True, 0)
 
         self.state_label = label("")
-        box.pack_start(self.state_label, False, False, 0)
+        self.state_label.set_hexpand(True)
+        # Stops a reply, an edit or a recording, as Escape does.
+        self.cancel_button = button("Stop", self.cancel_clicked, "Escape")
+        row = Gtk.Box(spacing=8)
+        row.pack_start(self.state_label, True, True, 0)
+        row.pack_start(self.cancel_button, False, False, 0)
+        box.pack_start(row, False, False, 0)
         lab = label("_Message:", mnemonic=True, wrap=False)
         self.composer = Gtk.TextView()
         self.composer.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
@@ -518,16 +548,31 @@ class Window(SharedScreens, Gtk.ApplicationWindow):
         sc.add(self.composer)
         box.pack_start(lab, False, False, 0)
         box.pack_start(sc, False, False, 0)
-        row = Gtk.Box(spacing=8)
-        self.send_button = Gtk.Button.new_with_mnemonic("_Send")
-        self.send_button.connect("clicked", lambda *_: self.send())
-        self.voice_button = Gtk.Button.new_with_mnemonic("_Voice message")
-        self.voice_button.connect("clicked", lambda *_: self.record())
-        self.back_button = Gtk.Button.new_with_mnemonic("_Back to chats")
-        self.back_button.connect("clicked", lambda *_: self.back())
-        for b in (self.send_button, self.voice_button, self.back_button):
-            row.pack_start(b, False, False, 0)
-        box.pack_start(row, False, False, 0)
+        self.send_button = button("_Send", self.send, "Enter, in the message box")
+        self.voice_button = button("_Voice message", self.record, "Control+R",
+                                   "Records a voice message. Press it again to send it.")
+        box.pack_start(button_row(self.send_button, self.voice_button), False, False, 0)
+        self.play_button = button("_Play", self.play_clicked, "Space or Enter, on a voice message",
+                                  "Plays the selected voice message or music. Press it again to stop.")
+        box.pack_start(framed("The selected message", button_row(
+            button("_Reply", self.key_reply, "R, in the list of messages"),
+            button("_Edit", self.key_edit, "E, in the list of messages", "Edits your own message."),
+            button("_Delete", self.key_delete, "Delete, in the list of messages"),
+            self.play_button,
+            button("_Open attachment", self.key_open_attachment, "Control+O"),
+            button("Save _attachment", self.key_save_attachment, "Control+S",
+                   "Saves it in your Downloads folder."),
+            button("Say a_gain", self.key_repeat, "F2"))), False, False, 0)
+        self.back_button = button("_Back to chats", self.back, "Escape")
+        box.pack_start(button_row(
+            button("O_lder messages", self.load_older, "Up, on the first message"),
+            button("Ne_west message", self.key_newest, "Control+End"),
+            button("_Find in this chat", self.key_search, "Control+F"),
+            button("Shared media", self.key_shared_media, "Control+M",
+                   "This chat's photos, files, links, music and more."),
+            button("Chat _info", self.key_chat_info, "Control+I",
+                   "What this chat is about, its link and its members."),
+            self.back_button), False, False, 0)
         return box
 
     def open_chat(self, chat_id, target=0):
@@ -563,7 +608,7 @@ class Window(SharedScreens, Gtk.ApplicationWindow):
         self.app.recorder.cancel()
         self.record_pending = False
         self.recording_ended()
-        self.app.player.stop()
+        self.stop_playing()
         self.app.client.request({"@type": "closeChat", "chat_id": self.current_chat})
         self.current_chat = 0
         self.model.open_chat = 0
@@ -766,6 +811,10 @@ class Window(SharedScreens, Gtk.ApplicationWindow):
             return "composer"
         if focus is self.search_entry:
             return "search"
+        if focus.is_ancestor(self.search_bar):
+            return "search_buttons"
+        if page == "chats":
+            return "chats_page"
         return self.screens_place(focus) or page
 
     def on_key(self, _window, event):
@@ -782,7 +831,7 @@ class Window(SharedScreens, Gtk.ApplicationWindow):
                 self.recording_ended()
                 self.announce("Voice message thrown away.")
                 return True
-            if self.app.player.stop():
+            if self.stop_playing():
                 self.announce("Stopped.")
                 return True
         handler = getattr(self, "key_" + what, None)
@@ -794,7 +843,7 @@ class Window(SharedScreens, Gtk.ApplicationWindow):
         if self.screens_tab(1):
             return
         if self.place() == "chats":
-            self.filter.grab_focus()
+            self.open_chat_button.grab_focus()
         else:
             self.composer.grab_focus()
 
@@ -848,7 +897,11 @@ class Window(SharedScreens, Gtk.ApplicationWindow):
             self.stop_reply_edit()
             return
         if not self.focus_message(getattr(self.message_list.get_selected_row(), "key", 0)):
-            self.message_list.grab_focus()
+            if self.message_rows:
+                self.message_list.grab_focus()
+            else:
+                # No messages to go back to: back to the chats.
+                self.key_back()
 
     def key_maybe_older(self):
         row = self.message_list.get_selected_row()
@@ -866,14 +919,33 @@ class Window(SharedScreens, Gtk.ApplicationWindow):
         if rows:
             last = max(rows, key=lambda r: r.key)
             self.focus_message(last.key)
+        else:
+            self.announce(self.message_placeholder.get_text())
+
+    def load_older(self):
+        """The Older messages button: as Up on the first message."""
+        if not self.current_chat:
+            return
+        if self.no_older:
+            self.announce("This is the first message of the chat.")
+        elif not self.loading:
+            self.announce("Loading older messages.")
+            self.load_history(older=True)
+
+    def need_message(self):
+        """The selected message, for a button; None, and said, if none is."""
+        m = self.selected_message()
+        if m is None:
+            self.announce("Choose a message first.")
+        return m
 
     def key_repeat(self):
-        m = self.selected_message()
+        m = self.need_message()
         if m is not None:
             self.announce(self.model.message_words(m))
 
     def key_reply(self):
-        m = self.selected_message()
+        m = self.need_message()
         if m is None:
             return
         self.stop_reply_edit(quiet=True)
@@ -884,7 +956,7 @@ class Window(SharedScreens, Gtk.ApplicationWindow):
         self.composer.grab_focus()
 
     def key_edit(self):
-        m = self.selected_message()
+        m = self.need_message()
         if m is None:
             return
         text = editable_text(m)
@@ -904,6 +976,31 @@ class Window(SharedScreens, Gtk.ApplicationWindow):
         self.state_label.set_text(shown + " Escape stops it." if "Escape" not in shown else shown)
         self.state_label.show()
         self.composer.get_accessible().set_name(name)
+        self.update_cancel()
+
+    def update_cancel(self):
+        """The button beside what is going on: it stops a recording, an
+        edit or a reply, as Escape does."""
+        if self.app.recorder.recording or self.record_pending:
+            text = "Throw away the voice message"
+        elif self.editing:
+            text = "Stop editing"
+        elif self.reply_to:
+            text = "Stop replying"
+        else:
+            self.cancel_button.hide()
+            return
+        self.cancel_button.set_label(text)
+        self.cancel_button.show()
+
+    def cancel_clicked(self):
+        if self.app.recorder.recording or self.record_pending:
+            self.app.recorder.cancel()
+            self.recording_ended()
+            self.announce("Voice message thrown away.")
+        elif self.reply_to or self.editing:
+            self.stop_reply_edit()
+        self.composer.grab_focus()
 
     def stop_reply_edit(self, quiet=False):
         was = "Reply stopped." if self.reply_to else "Edit stopped." if self.editing else ""
@@ -914,6 +1011,7 @@ class Window(SharedScreens, Gtk.ApplicationWindow):
         if not self.app.recorder.recording:
             self.state_label.hide()
         self.composer.get_accessible().set_name("Message")
+        self.update_cancel()
         if was and not quiet:
             self.announce(was)
 
@@ -961,7 +1059,7 @@ class Window(SharedScreens, Gtk.ApplicationWindow):
         self.composer.get_buffer().insert_at_cursor("\n")
 
     def key_delete(self):
-        m = self.selected_message()
+        m = self.need_message()
         if m is None:
             return
         d = self.dialog(Gtk.MessageDialog(transient_for=self, modal=True,
@@ -1025,9 +1123,14 @@ class Window(SharedScreens, Gtk.ApplicationWindow):
         chat_id = m["chat_id"]
         what = "voice message" if is_voice(m) else "music"
 
+        def ended():
+            self.playing_changed()
+            self.announce("End of the %s." % what)
+
         def play(path, _name):
-            if self.app.player.play(path, lambda: self.announce("End of the %s." % what)):
+            if self.app.player.play(path, ended):
                 notices.test_log("PLAY", path)
+                self.playing_changed()
                 self.announce("Playing. Escape stops.")
                 self.app.client.request({"@type": "openMessageContent", "chat_id": chat_id,
                                          "message_id": m["id"]})
@@ -1035,8 +1138,36 @@ class Window(SharedScreens, Gtk.ApplicationWindow):
                 self.announce("The %s can't be played: GStreamer is missing." % what)
         self.with_file(m, play)
 
+    def stop_playing(self):
+        """Stops what plays; whether something did."""
+        stopped = self.app.player.stop()
+        self.playing_changed()
+        return stopped
+
+    def playing_changed(self):
+        """The Play buttons say Stop playing while something plays."""
+        text = "Stop _playing" if self.app.player.playing else "_Play"
+        for b in (self.play_button, getattr(self, "media_play_button", None)):
+            if b is not None and b.get_label() != text:
+                b.set_label(text)
+                b.set_use_underline(True)
+
+    def play_clicked(self):
+        """The Play button of a chat: plays the selected voice message or
+        music, or stops it."""
+        if self.stop_playing():
+            self.announce("Stopped.")
+            return
+        m = self.need_message()
+        if m is None:
+            return
+        if can_play(m):
+            self.play_voice(m)
+        else:
+            self.announce("Only voice messages and music play here.")
+
     def key_open_attachment(self):
-        m = self.selected_message()
+        m = self.need_message()
         if m is not None:
             self.open_attachment(m)
 
@@ -1050,7 +1181,7 @@ class Window(SharedScreens, Gtk.ApplicationWindow):
         self.with_file(m, opened)
 
     def key_save_attachment(self):
-        m = self.selected_message()
+        m = self.need_message()
         if m is not None:
             self.save_attachment(m)
 
@@ -1121,6 +1252,7 @@ class Window(SharedScreens, Gtk.ApplicationWindow):
         # The microphone opens a moment later, so the words just said are
         # not in the recording.
         self.record_pending = True
+        self.update_cancel()
 
         def begin():
             if self.record_pending:
@@ -1148,6 +1280,7 @@ class Window(SharedScreens, Gtk.ApplicationWindow):
         self.record_pending = False
         self.voice_button.set_label("_Voice message")
         self.voice_button.set_use_underline(True)
+        self.update_cancel()
         if self.reply_to or self.editing:
             return
         self.state_label.hide()
@@ -1326,7 +1459,8 @@ class Window(SharedScreens, Gtk.ApplicationWindow):
     def on_close(self, *_):
         if (self.model.auth or {}).get("@type") == "authorizationStateReady":
             self.app.recorder.cancel()
-            self.app.player.stop()
+            self.recording_ended()
+            self.stop_playing()
             self.hide()
             if not self.told_background:
                 self.told_background = True
