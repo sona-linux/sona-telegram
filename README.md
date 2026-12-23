@@ -4,7 +4,7 @@ Sona Telegram
 Telegram, made for screen readers. A plain window with a list of chats
 and a list of messages, that Linda, Orca and other screen readers read
 well, and that tells you about new messages even when its window is
-closed. Made for Sona (https://github.com/chasecichorz/Sona), and works
+closed. Made for Sona (https://github.com/sona-linux/sona), and works
 on any Linux with GTK 3.
 
 All of Telegram's own work (the network, the encryption, the database)
@@ -81,6 +81,7 @@ In the list of chats:
   unread messages, whether it is pinned or muted, and the last message.
 - Enter: open the chat.
 - Control+F: search the chats by name. Escape clears the search.
+- Control+M: the selected chat's shared media. Control+I: its info.
 
 In a chat, the messages are in a list, the newest at the bottom. Each
 reads "who, when: what", then what it replies to, where it was forwarded
@@ -99,14 +100,71 @@ from, whether it was edited, its reactions, and its attachments, in words.
   a new line. Escape stops a reply or an edit, and then leaves the box.
 - Control+F: search the chat. Enter finds; F3 goes to the next older
   match, Shift+F3 to the next newer one.
+- Control+M: the chat's shared media. Control+I: its info.
 - Escape: back to the chats.
 
-Everywhere: F1 for help, F10 for the menu (Settings, Log out, Quit),
-Control+Q to quit.
+Everywhere: F1 for help, F10 for the menu (Shared media, Chat info,
+Settings, Log out, Quit), Control+Q to quit.
 
 None of these keys is used by Linda, Orca or the Sona desktop inside a
 window. The message list has the plain role "list", so Linda leaves its
 letter keys (R, E) to it, instead of searching the list by first letter.
+The list of shared media has that role too, so a typed letter starts a
+search there.
+
+
+Shared media
+------------
+
+Control+M, in the list of chats or in a chat, shows everything shared in
+that chat by kind, the way Telegram's own apps do in a chat's info.
+
+First comes the list of kinds (Alt+K): Photos, Videos, Photos and
+videos, Files, Links, Music, Voice messages, Video messages, GIFs,
+Polls, Mentions, Pinned messages and Chat photos. Each says how many
+there are; kinds with none are left out.
+
+Enter or Tab goes to what was shared. Each item says what it is first,
+then who sent it and when: a file its name and size, a link its title
+and address, music its title, performer and length, a voice message who
+sent it, when, and how long it is. More are loaded as you go down, and
+the end of the list is said.
+
+- Enter: open it, or play it. Voice messages and music play in the
+  window; Escape stops them.
+- Control+O: open it with the usual program. Control+S: save it in
+  Downloads. Control+L: copy a link.
+- Control+G: go to the message in its chat.
+- F2: say the item again.
+- Typing a letter, Control+F or Alt+F: the Search box (Find). What you
+  type there finds the items with those words. Enter or Down goes back
+  to the list; Escape clears the search.
+- Alt+A, Search all chats: the same kinds from all your chats. Each item
+  then also says which chat it is in. (Mentions and Pinned messages are
+  only for one chat: Telegram does not search those across chats.)
+- Alt+I, Chat info. Escape or Alt+B: back to where you were.
+
+Sona Telegram asks TDLib for these with getChatMessageCount,
+searchChatMessages and searchMessages, a page of 50 at a time.
+
+
+Chat info
+---------
+
+Control+I, in the list of chats, in a chat or in Shared media, says what
+the chat is: its name, whether it is a private chat, a group or a
+channel, what it is about, its public or invite link, a person's phone
+number when you can see it, and how many members or subscribers it has.
+
+- Alt+L or Control+L: copy the link.
+- Alt+M or Control+M: its shared media.
+- The list of members (or of a channel's subscribers), when Telegram
+  lets you see them: each says the name, and whether they are the owner,
+  an admin, a bot, or online. More are loaded as you go down. When the
+  admins hid the members, or only admins may see them, you hear that
+  instead.
+- Enter on a member: your private chat with them.
+- Escape or Alt+B: back to where you were.
 
 
 New messages
@@ -154,8 +212,10 @@ comes from a stand-in server on 127.0.0.1. They use a stand-in for TDLib
 and chats. The window test (tests/ui_test.py) runs on a private hidden
 display, with its own folders, D-Bus and stand-ins for speech and sound,
 and checks the login, the chats, a chat's messages, sending, replying,
-editing, deleting, voice messages, attachments, new message notices, the
-Tab order and the names a screen reader reads.
+editing, deleting, voice messages, attachments, shared media of every
+kind (counts, pages, search, all chats, open, save, play, copy, go to
+the message), chat info and members, new message notices, the Tab order
+and the names a screen reader reads.
 
 Without Nix: Python 3, PyGObject, GTK 3, GStreamer (base and good
 plugins) and TDLib's libtdjson. Run `python3 -m sona_telegram`.

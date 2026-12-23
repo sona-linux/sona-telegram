@@ -20,6 +20,8 @@ from gi.repository import Atk, Gdk, GLib, GObject, Gtk  # noqa: E402
 
 from . import __version__, config, keys, notices, wording  # noqa: E402
 from .model import attachment, editable_text, is_voice  # noqa: E402
+from .screens import SharedScreens  # noqa: E402
+from .widgets import TextRow, label, read_only_text  # noqa: E402
 
 TITLE = "Sona Telegram"
 CAN_ANNOUNCE = "announcement" in GObject.signal_list_names(Atk.Object)
@@ -52,28 +54,6 @@ def bring_forward(window):
         window.present()
 
 
-def label(text, mnemonic=False, wrap=True):
-    lab = Gtk.Label.new_with_mnemonic(text) if mnemonic else Gtk.Label(label=text)
-    lab.set_xalign(0)
-    lab.set_line_wrap(wrap)
-    return lab
-
-
-def read_only_text(name, text):
-    tv = Gtk.TextView()
-    tv.set_editable(False)
-    tv.set_cursor_visible(True)
-    tv.set_wrap_mode(Gtk.WrapMode.WORD)
-    tv.set_left_margin(6)
-    tv.set_right_margin(6)
-    tv.get_buffer().set_text(text)
-    tv.get_accessible().set_name(name)
-    sc = Gtk.ScrolledWindow()
-    sc.set_vexpand(True)
-    sc.add(tv)
-    return tv, sc
-
-
 def key_parts(event):
     name = Gdk.keyval_name(event.keyval) or ""
     state = event.state
@@ -81,24 +61,7 @@ def key_parts(event):
             bool(state & Gdk.ModifierType.SHIFT_MASK), bool(state & Gdk.ModifierType.MOD1_MASK))
 
 
-class TextRow(Gtk.ListBoxRow):
-    def __init__(self, key, text):
-        super().__init__()
-        self.key = key
-        self.lab = label(text)
-        self.lab.set_margin_top(3)
-        self.lab.set_margin_bottom(3)
-        self.lab.set_margin_start(6)
-        self.add(self.lab)
-        self.set_text(text)
-
-    def set_text(self, text):
-        self.text = text
-        self.lab.set_text(text)
-        self.get_accessible().set_name(text)
-
-
-class Window(Gtk.ApplicationWindow):
+class Window(SharedScreens, Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title=TITLE)
         self.app = app
@@ -136,6 +99,10 @@ class Window(Gtk.ApplicationWindow):
         self.stack.add_named(self.login_page(), "login")
         self.stack.add_named(self.chats_page(), "chats")
         self.stack.add_named(self.chat_page(), "chat")
+        self.stack.add_named(self.media_page(), "media")
+        self.stack.add_named(self.info_page(), "info")
+        self.target = 0
+        self.key_char = ""
 
         self.connect("key-press-event", self.on_key)
         self.connect("delete-event", self.on_close)
@@ -145,6 +112,7 @@ class Window(Gtk.ApplicationWindow):
         box.show_all()
         self.search_bar.hide()
         self.state_label.hide()
+        self.screens_shown()
 
     # ---------- telling ----------
     def announce(self, text):
@@ -174,15 +142,26 @@ class Window(Gtk.ApplicationWindow):
         def menu(title, items):
             top = Gtk.MenuItem.new_with_mnemonic(title)
             sub = Gtk.Menu()
-            for text, callback in items:
+            for entry in items:
+                if entry is None:
+                    sub.append(Gtk.SeparatorMenuItem())
+                    continue
+                text, callback = entry[:2]
                 item = Gtk.MenuItem.new_with_mnemonic(text)
                 item.connect("activate", lambda _i, cb=callback: cb())
+                if len(entry) > 2:
+                    # Shown and read with the item; the key itself is
+                    # keys.py's, so it works where it should.
+                    key, mods = Gtk.accelerator_parse(entry[2])
+                    item.get_child().set_accel(key, mods)
                 sub.append(item)
             top.set_submenu(sub)
             bar.append(top)
-        menu("_Telegram", [("_Settings", self.settings_dialog), ("_Log out", self.log_out),
-                           ("_Quit", self.app.quit_all)])
-        menu("_Help", [("_Keys", self.help), ("_About", self.about)])
+        menu("_Telegram", [("Shared _media", self.key_shared_media, "<Control>m"),
+                           ("Chat _info", self.key_chat_info, "<Control>i"), None,
+                           ("_Settings", self.settings_dialog), ("_Log out", self.log_out),
+                           ("_Quit", self.app.quit_all, "<Control>q")])
+        menu("_Help", [("_Keys", self.help, "F1"), ("_About", self.about)])
         return bar
 
     # ---------- pages ----------
@@ -551,7 +530,10 @@ class Window(Gtk.ApplicationWindow):
         box.pack_start(row, False, False, 0)
         return box
 
-    def open_chat(self, chat_id):
+    def open_chat(self, chat_id, target=0):
+        """Opens a chat; at the message target, when it is given (from
+        Shared media)."""
+        self.target = target
         if self.current_chat and self.current_chat != chat_id:
             self.leave_chat()
         self.current_chat = chat_id
@@ -627,6 +609,10 @@ class Window(Gtk.ApplicationWindow):
                                  "only_local": False}, answer)
 
     def history_ready(self):
+        if self.target:
+            target, self.target = self.target, 0
+            self.go_to_message(target)
+            return
         if not self.model.messages:
             self.message_placeholder.set_text("No messages yet.")
             self.composer.grab_focus()
@@ -710,6 +696,8 @@ class Window(Gtk.ApplicationWindow):
     def events(self, events):
         for event in events:
             kind = event[0]
+            if kind == "deleted":
+                self.media_deleted(event[1], event[2])
             if kind in ("chat", "order"):
                 self.update_chat(event[1], resort=kind == "order")
             elif kind == "auth":
@@ -778,15 +766,16 @@ class Window(Gtk.ApplicationWindow):
             return "composer"
         if focus is self.search_entry:
             return "search"
-        return page
+        return self.screens_place(focus) or page
 
     def on_key(self, _window, event):
         name, ctrl, shift, alt = key_parts(event)
+        self.key_char = chr(Gdk.keyval_to_unicode(event.keyval) or 32).strip()
         place = self.place()
         what = keys.action(place, name, ctrl, shift, alt)
         if what is None:
             return False
-        if what in ("back", "leave_composer", "close_search"):
+        if what in ("back", "leave_composer", "close_search", "media_back", "info_back"):
             # The first Escape stops what is going on.
             if self.app.recorder.recording or self.record_pending:
                 self.app.recorder.cancel()
@@ -802,12 +791,16 @@ class Window(Gtk.ApplicationWindow):
         return handler() is not False
 
     def key_tab_out(self):
+        if self.screens_tab(1):
+            return
         if self.place() == "chats":
             self.filter.grab_focus()
         else:
             self.composer.grab_focus()
 
     def key_tab_back(self):
+        if self.screens_tab(-1):
+            return
         if self.place() == "chats":
             self.filter.grab_focus()
         elif self.search_bar.get_visible():
@@ -1028,23 +1021,26 @@ class Window(Gtk.ApplicationWindow):
                                  "offset": 0, "limit": 0, "synchronous": True}, answer)
 
     def play_voice(self, m):
+        """A voice message, or music, played here."""
         chat_id = m["chat_id"]
+        what = "voice message" if is_voice(m) else "music"
 
         def play(path, _name):
-            if self.app.player.play(path, lambda: self.announce("End of the voice message.")):
+            if self.app.player.play(path, lambda: self.announce("End of the %s." % what)):
                 notices.test_log("PLAY", path)
                 self.announce("Playing. Escape stops.")
                 self.app.client.request({"@type": "openMessageContent", "chat_id": chat_id,
                                          "message_id": m["id"]})
             else:
-                self.announce("The voice message can't be played: GStreamer is missing.")
+                self.announce("The %s can't be played: GStreamer is missing." % what)
         self.with_file(m, play)
 
     def key_open_attachment(self):
         m = self.selected_message()
-        if m is None:
-            return
+        if m is not None:
+            self.open_attachment(m)
 
+    def open_attachment(self, m):
         def opened(path, name):
             notices.test_log("OPEN", name)
             if notices.start(["xdg-open", path]):
@@ -1055,9 +1051,10 @@ class Window(Gtk.ApplicationWindow):
 
     def key_save_attachment(self):
         m = self.selected_message()
-        if m is None:
-            return
+        if m is not None:
+            self.save_attachment(m)
 
+    def save_attachment(self, m):
         def save(path, name):
             folder = config.downloads_dir()
             try:
@@ -1207,18 +1204,26 @@ class Window(Gtk.ApplicationWindow):
         self.go_to_match()
 
     def go_to_match(self):
-        mid = self.matches[self.match_index]
+        self.go_to_message(self.matches[self.match_index])
+
+    def go_to_message(self, mid):
         if self.focus_message(mid):
             return
         chat_id = self.current_chat
 
         # Not loaded yet: load the messages around it.
         def answer(result):
-            if chat_id != self.current_chat or result.get("@type") == "error":
+            if chat_id != self.current_chat:
+                return
+            if result.get("@type") == "error":
+                self.announce(wording.error_words(result))
                 return
             for m in self.model.add_history(chat_id, result.get("messages") or []):
                 self.add_message_row(m)
-            self.focus_message(mid)
+            if not self.focus_message(mid):
+                self.announce("That message is not in the chat any more.")
+                if self.message_rows and not self.message_list.get_selected_row():
+                    self.focus_message(max(self.message_rows))
         self.app.client.request({"@type": "getChatHistory", "chat_id": chat_id,
                                  "from_message_id": mid, "offset": -10, "limit": 25,
                                  "only_local": False}, answer)
@@ -1230,7 +1235,8 @@ class Window(Gtk.ApplicationWindow):
 
     def help(self):
         page = self.stack.get_visible_child_name()
-        text = {"chat": keys.HELP_CHAT, "login": keys.HELP_LOGIN}.get(page, keys.HELP_CHATS)
+        text = {"chat": keys.HELP_CHAT, "login": keys.HELP_LOGIN, "media": keys.HELP_MEDIA,
+                "info": keys.HELP_INFO}.get(page, keys.HELP_CHATS)
         self.text_dialog("Keys", text)
 
     def about(self):
@@ -1308,6 +1314,7 @@ class Window(Gtk.ApplicationWindow):
     def clear(self):
         """After logging out: nothing of the account stays in the window."""
         self.leave_chat()
+        self.screens_clear()
         for row in self.chat_list.get_children():
             self.chat_list.remove(row)
         self.chat_rows = {}

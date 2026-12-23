@@ -13,7 +13,7 @@
 # computer can read. That is how every Telegram program ships its ID.
 { lib, stdenvNoCC, makeWrapper, wrapGAppsHook3, gobject-introspection, gtk3
 , gsettings-desktop-schemas, python3, tdlib, gst_all_1, xdg-utils, speechd
-, src, version ? "1.0.1", apiFile ? null }:
+, src, version ? "1.1.0", apiFile ? null }:
 
 let
   python = python3.withPackages (p: [ p.pygobject3 p.pycairo ]);
@@ -65,7 +65,7 @@ stdenvNoCC.mkDerivation {
 
   meta = {
     description = "Telegram, made for screen readers";
-    homepage = "https://github.com/chasecichorz/sona-telegram";
+    homepage = "https://github.com/sona-linux/sona-telegram";
     license = lib.licenses.gpl3Plus;
     mainProgram = "sona-telegram";
     platforms = lib.platforms.linux;
