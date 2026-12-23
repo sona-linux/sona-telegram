@@ -14,12 +14,23 @@ TDLib says, and asks it for what you do.
 Free software, under the GNU General Public License, version 3 or later.
 
 
-Before the first start: a Telegram API ID
------------------------------------------
+The Telegram API ID
+-------------------
+
+Sona Telegram uses the Telegram API. It is not an official Telegram
+program, and it is not made by Telegram.
 
 Telegram lets a program in only with an API ID of its own. There is none
-in this repository. Until one is there, the window says what is missing,
-and what to do:
+in this repository. Sona has one for everyone: when Sona Telegram finds
+no API ID, it fetches Sona's from https://sonalinux.com/telegram-api.json
+(over HTTPS, with the certificate checked, and a short wait at most). It
+checks the answer, saves it as ~/.config/sona-telegram/api.json, which
+only you can read (mode 600), and uses it. It is fetched only once.
+
+Your own api.json always wins: it is never overwritten, and nothing is
+fetched while it is there. If the fetch does not work (no internet, or a
+wrong answer), the window says so, and Try again fetches again. You can
+also make an API ID of your own:
 
 1. Open https://my.telegram.org in a web browser, and log in with your
    phone number. Telegram sends a code to your Telegram app.
@@ -32,7 +43,7 @@ and what to do:
 
        {"api_id": 1234567, "api_hash": "0123456789abcdef0123456789abcdef"}
 
-6. In Sona Telegram, choose Check again.
+6. In Sona Telegram, choose Try again.
 
 Sona Telegram looks for the API ID in these places, and the first one
 found counts:
@@ -44,6 +55,9 @@ found counts:
   like the one above, for example
   `sona-telegram.override { apiFile = /path/to/telegram-api.json; }`.
   It then sits in the Nix store, which every account can read.
+- Sona's, fetched as above. SONA_TELEGRAM_API_URL names another address
+  (for tests); plain http is allowed only with
+  SONA_TELEGRAM_API_ALLOW_HTTP=1.
 
 Keep the api_hash out of public repositories.
 
@@ -134,7 +148,8 @@ Building and testing
     nix build                       the program, with its unit tests
     nix flake check                 also the window test, on a hidden display
 
-The tests never connect to Telegram. They use a stand-in for TDLib
+The tests never connect to Telegram, nor to sonalinux.com: Sona's API ID
+comes from a stand-in server on 127.0.0.1. They use a stand-in for TDLib
 (tests/standin_td.py) that answers the same JSON with a made-up account
 and chats. The window test (tests/ui_test.py) runs on a private hidden
 display, with its own folders, D-Bus and stand-ins for speech and sound,

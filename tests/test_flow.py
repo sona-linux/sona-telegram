@@ -1,9 +1,13 @@
 # Logging in, the chats, and the messages of a chat, against the stand-in
 # TDLib with its scripted JSON updates. No window, no network.
 
+import http.server
+import json
 import os
 import shutil
+import stat
 import tempfile
+import threading
 import unittest
 
 import helpers
@@ -231,6 +235,9 @@ class Config(unittest.TestCase):
         os.environ["XDG_CONFIG_HOME"] = self.folder
         os.environ["SONA_TELEGRAM_BUILT_IN_API"] = os.path.join(self.folder, "none.json")
         os.environ.pop("SONA_TELEGRAM_API", None)
+        # Never sonalinux.com: a port nothing listens on.
+        os.environ["SONA_TELEGRAM_API_URL"] = "http://127.0.0.1:9/telegram-api.json"
+        os.environ["SONA_TELEGRAM_API_ALLOW_HTTP"] = "1"
 
     def tearDown(self):
         os.environ.clear()
@@ -278,6 +285,165 @@ class Config(unittest.TestCase):
         self.assertEqual(config.Positions(p.path).get(2), 77)
         with open(p.path) as f:
             self.assertEqual(f.read(), '{"2": 77}')
+
+
+GOOD = {"api_id": 4242, "api_hash": "abcdef0123456789abcdef0123456789"}
+
+
+class Answer(http.server.BaseHTTPRequestHandler):
+    """A stand-in for sonalinux.com/telegram-api.json, on 127.0.0.1."""
+    body = b""
+    status = 200
+    asked = 0
+
+    def do_GET(self):
+        Answer.asked += 1
+        self.send_response(Answer.status)
+        self.send_header("Content-Length", str(len(Answer.body)))
+        self.end_headers()
+        self.wfile.write(Answer.body)
+
+    def log_message(self, *args):
+        pass
+
+
+class Fetch(unittest.TestCase):
+    """Sona's shared API ID, fetched from a stand-in server."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.server = http.server.HTTPServer(("127.0.0.1", 0), Answer)
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        cls.url = "http://127.0.0.1:%d/telegram-api.json" % cls.server.server_address[1]
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def setUp(self):
+        if os.path.exists(config.SYSTEM_API):
+            self.skipTest("this computer has " + config.SYSTEM_API)
+        self.folder = tempfile.mkdtemp(prefix="sona-telegram-fetch-")
+        self.addCleanup(shutil.rmtree, self.folder, True)
+        self.old = dict(os.environ)
+        self.addCleanup(lambda: (os.environ.clear(), os.environ.update(self.old)))
+        os.environ["XDG_CONFIG_HOME"] = self.folder
+        os.environ["SONA_TELEGRAM_BUILT_IN_API"] = os.path.join(self.folder, "none.json")
+        os.environ.pop("SONA_TELEGRAM_API", None)
+        os.environ["SONA_TELEGRAM_API_URL"] = self.url
+        os.environ["SONA_TELEGRAM_API_ALLOW_HTTP"] = "1"
+        Answer.body, Answer.status, Answer.asked = json.dumps(GOOD).encode(), 200, 0
+        self.own = os.path.join(self.folder, "sona-telegram", "api.json")
+
+    def test_good_answer_is_saved_private_and_used(self):
+        api, problem, failed = config.get_api()
+        self.assertIsNone(problem)
+        self.assertFalse(failed)
+        self.assertEqual((api["api_id"], api["api_hash"]), (GOOD["api_id"], GOOD["api_hash"]))
+        self.assertEqual(api["from"], self.own)
+        self.assertEqual(stat.S_IMODE(os.stat(self.own).st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(os.stat(os.path.dirname(self.own)).st_mode), 0o700)
+        with open(self.own) as f:
+            self.assertEqual(json.load(f), GOOD)
+        self.assertEqual(os.listdir(os.path.dirname(self.own)), ["api.json"])
+        # Next time it is your file: no second fetch.
+        api, problem, failed = config.get_api()
+        self.assertEqual(api["from"], self.own)
+        self.assertEqual(Answer.asked, 1)
+
+    def test_bad_answers_are_refused(self):
+        bad = [
+            b"not json",
+            b"[1, 2]",
+            json.dumps({"api_id": "4242", "api_hash": GOOD["api_hash"]}).encode(),
+            json.dumps({"api_id": -5, "api_hash": GOOD["api_hash"]}).encode(),
+            json.dumps({"api_id": 0, "api_hash": GOOD["api_hash"]}).encode(),
+            json.dumps({"api_id": True, "api_hash": GOOD["api_hash"]}).encode(),
+            json.dumps({"api_id": 4242, "api_hash": "abc"}).encode(),
+            json.dumps({"api_id": 4242, "api_hash": "z" * 32}).encode(),
+            json.dumps({"api_id": 4242}).encode(),
+            b"{" + b" " * 5000 + b"}",
+        ]
+        for body in bad:
+            with self.subTest(body=body[:40]):
+                Answer.body = body
+                api, problem, failed = config.get_api()
+                self.assertIsNone(api)
+                self.assertTrue(failed)
+                self.assertIn("wrong answer", problem)
+                self.assertNotIn(GOOD["api_hash"], problem)
+                self.assertFalse(os.path.exists(self.own))
+        Answer.status, Answer.body = 503, b"busy"
+        api, problem, failed = config.get_api()
+        self.assertIsNone(api)
+        self.assertIn("error 503", problem)
+        self.assertFalse(os.path.exists(self.own))
+
+    def test_your_own_file_wins(self):
+        os.makedirs(os.path.dirname(self.own))
+        mine = '{"api_id": 777, "api_hash": "0123456789abcdef0123456789abcdef"}'
+        with open(self.own, "w") as f:
+            f.write(mine)
+        api, problem, failed = config.get_api()
+        self.assertEqual(api["api_id"], 777)
+        # Even a broken one of your own is never overwritten nor fetched over.
+        with open(self.own, "w") as f:
+            f.write("broken")
+        api, problem, failed = config.get_api()
+        self.assertIsNone(api)
+        self.assertFalse(failed)
+        self.assertEqual(Answer.asked, 0)
+        with open(self.own) as f:
+            self.assertEqual(f.read(), "broken")
+        # And saving never replaces a file that is there.
+        self.assertFalse(config.save_own_api(GOOD))
+        with open(self.own) as f:
+            self.assertEqual(f.read(), "broken")
+
+    def test_network_failure_says_try_again(self):
+        os.environ["SONA_TELEGRAM_API_URL"] = "http://127.0.0.1:9/telegram-api.json"
+        api, problem, failed = config.get_api()
+        self.assertIsNone(api)
+        self.assertTrue(failed)
+        self.assertIn("could not be reached", problem)
+        words = config.missing_api_words(problem, failed)
+        self.assertTrue(words.startswith("Sona Telegram could not get Sona's Telegram API ID"))
+        self.assertIn("Try again", words)
+        self.assertIn("https://my.telegram.org", words)
+        self.assertFalse(os.path.exists(self.own))
+
+    def test_plain_http_only_when_allowed(self):
+        os.environ.pop("SONA_TELEGRAM_API_ALLOW_HTTP")
+        api, problem, failed = config.get_api()
+        self.assertIsNone(api)
+        self.assertIn("only fetches its API ID over HTTPS", problem)
+        self.assertEqual(Answer.asked, 0)
+
+    def test_https_checks_the_certificate(self):
+        # An HTTPS stand-in with a certificate nobody vouches for
+        # (tests/selfsigned.pem, made for these tests only): refused.
+        import ssl
+        server = http.server.HTTPServer(("127.0.0.1", 0), Answer)
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(os.path.join(helpers.HERE, "selfsigned.pem"))
+        server.socket = ctx.wrap_socket(server.socket, server_side=True)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        os.environ.pop("SONA_TELEGRAM_API_ALLOW_HTTP")
+        os.environ["SONA_TELEGRAM_API_URL"] = "https://127.0.0.1:%d/telegram-api.json" % \
+            server.server_address[1]
+        api, problem, failed = config.get_api()
+        self.assertIsNone(api)
+        self.assertIn("could not be reached", problem)
+        self.assertIn("CERTIFICATE_VERIFY_FAILED", problem)
+        self.assertEqual(Answer.asked, 0)
+        self.assertFalse(os.path.exists(self.own))
+
+    def test_the_real_address(self):
+        os.environ.pop("SONA_TELEGRAM_API_URL")
+        self.assertEqual(config.api_url(), "https://sonalinux.com/telegram-api.json")
 
 
 class RealTdLib(unittest.TestCase):

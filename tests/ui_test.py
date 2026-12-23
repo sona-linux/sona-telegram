@@ -23,6 +23,7 @@ What the window says to the screen reader, and where the keyboard lands
 SONA_TELEGRAM_TEST_LOG.
 """
 
+import http.server
 import json
 import os
 import shutil
@@ -31,11 +32,38 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 TIMEOUT = 20
 M = lambda n: n << 20  # noqa: E731
 ALICE, BOB, CLUB = 2, 3, -100
+
+
+API_ANSWER = {"api_id": 12345, "api_hash": "0123456789abcdef0123456789abcdef"}
+
+
+class ApiStandin(http.server.BaseHTTPRequestHandler):
+    """Stands in for https://sonalinux.com/telegram-api.json, on this
+    computer only. mode "down": hangs up with no answer (as when the
+    network is down); "good": a made-up API ID."""
+    mode = "down"
+    asked = 0
+
+    def do_GET(self):
+        ApiStandin.asked += 1
+        if ApiStandin.mode == "down":
+            self.close_connection = True
+            return
+        body = json.dumps(API_ANSWER).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
 
 
 def fail(msg):
@@ -100,6 +128,9 @@ class Run:
             "SONA_TELEGRAM_TD_STANDIN": self.standin,
             "SONA_TELEGRAM_API": os.path.join(home, "no-such-api.json"),
             "SONA_TELEGRAM_BUILT_IN_API": os.path.join(home, "no-built-in-api.json"),
+            # Sona's shared API ID comes from the stand-in, never sonalinux.com.
+            "SONA_TELEGRAM_API_URL": "http://127.0.0.1:%d/telegram-api.json" % self.api_port,
+            "SONA_TELEGRAM_API_ALLOW_HTTP": "1",
             "SONA_TELEGRAM_PLAY_COMMAND": player,
             "SONA_TELEGRAM_RECORD_COMMAND": recorder,
             "STANDIN_LOG": self.requests,
@@ -109,7 +140,12 @@ class Run:
         self.stubs = stubs
 
     def setup(self):
+        self.api_server = http.server.HTTPServer(("127.0.0.1", 0), ApiStandin)
+        self.api_port = self.api_server.server_address[1]
+        threading.Thread(target=self.api_server.serve_forever, daemon=True).start()
         self.environment()
+        if "sonalinux" in self.env["SONA_TELEGRAM_API_URL"]:
+            fail("the test would fetch from the real sonalinux.com")
         real = {k: os.environ.get(k) for k in ("HOME", "XDG_RUNTIME_DIR", "DISPLAY")}
         for k, v in real.items():
             if v and self.env.get(k) == v:
@@ -268,18 +304,35 @@ def main():
         r.setup()
         app = r.start(command)
 
-        # No API ID yet: the window says what to do.
+        # No API ID, and Sona's can't be fetched (the network is down):
+        # the window says so, and what to do.
         r.focus()
         r.expect("PAGE missing", "with no API ID, the page that says what is missing")
+        r.expect("MISSING fetch failed", "it says the fetch did not work")
         r.expect("FOCUS text|What is missing", "its words take the keyboard")
+        if ApiStandin.asked < 1:
+            fail("Sona's API ID was never asked for")
+        print("ok: Sona's API ID was asked for, from the stand-in")
         cfg = os.path.join(r.env["XDG_CONFIG_HOME"], "sona-telegram")
-        os.makedirs(cfg, exist_ok=True)
-        with open(os.path.join(cfg, "api.json"), "w") as f:
-            json.dump({"api_id": 12345, "api_hash": "0123456789abcdef0123456789abcdef"}, f)
-        r.key("alt+c")
+        own = os.path.join(cfg, "api.json")
+        if os.path.exists(own):
+            fail("a failed fetch left an api.json")
+        # The network is back: Try again fetches it, saves it, uses it.
+        ApiStandin.mode = "good"
+        r.key("alt+r")
 
         # Logging in: phone number, code, two-step password; mistakes said.
-        r.expect("FOCUS text|Phone number", "Check again: the phone number box")
+        r.expect("FOCUS text|Phone number", "Try again: the phone number box")
+        with open(own) as f:
+            if json.load(f) != API_ANSWER:
+                fail("the saved api.json is not the answer")
+        if stat.S_IMODE(os.stat(own).st_mode) != 0o600:
+            fail("api.json is mode %o, not 600" % stat.S_IMODE(os.stat(own).st_mode))
+        if stat.S_IMODE(os.stat(cfg).st_mode) != 0o700:
+            fail("its folder is mode %o, not 700" % stat.S_IMODE(os.stat(cfg).st_mode))
+        print("ok: the fetched API ID is saved, only yours (600, in a 700 folder)")
+        r.requested("setTdlibParameters", lambda q: q.get("api_id") == API_ANSWER["api_id"],
+                    "and Telegram is started with it")
         data = os.path.join(r.env["XDG_DATA_HOME"], "sona-telegram")
         mode = stat.S_IMODE(os.stat(data).st_mode)
         if mode != 0o700:
@@ -510,9 +563,14 @@ def main():
         except subprocess.TimeoutExpired:
             fail("--background kept running with nobody logged in")
         print("ok: --background stops when nobody is logged in")
+        if ApiStandin.asked != 2:
+            fail("Sona's API ID was fetched %d times, not 2" % ApiStandin.asked)
+        print("ok: once saved, it is never fetched again")
         print("PASS")
     finally:
         r.stop()
+        if getattr(r, "api_server", None):
+            r.api_server.shutdown()
 
 
 if __name__ == "__main__":

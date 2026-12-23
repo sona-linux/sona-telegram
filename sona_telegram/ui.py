@@ -205,7 +205,7 @@ class Window(Gtk.ApplicationWindow):
         self.missing_text, sc = read_only_text("What is missing", "")
         box.pack_start(sc, True, True, 0)
         row = Gtk.Box(spacing=8)
-        again = Gtk.Button.new_with_mnemonic("_Check again")
+        again = Gtk.Button.new_with_mnemonic("T_ry again")
         again.connect("clicked", lambda *_: self.app.check_api())
         folder = Gtk.Button.new_with_mnemonic("Open the _folder")
         folder.connect("clicked", lambda *_: self.open_config_folder())
@@ -214,9 +214,10 @@ class Window(Gtk.ApplicationWindow):
         box.pack_start(row, False, False, 0)
         return box
 
-    def show_missing(self, problem):
-        self.missing_text.get_buffer().set_text(config.missing_api_words(problem))
+    def show_missing(self, problem, fetched=False):
+        self.missing_text.get_buffer().set_text(config.missing_api_words(problem, fetched))
         self.show_page("missing")
+        notices.test_log("MISSING", "fetch failed" if fetched else "no API ID")
         self.missing_text.grab_focus()
 
     def open_config_folder(self):
@@ -1237,6 +1238,7 @@ class Window(Gtk.ApplicationWindow):
             "Sona Telegram %s.\nTelegram, made for screen readers.\n"
             "By Chase and the Sona team. Free software under the GNU General Public License, "
             "version 3 or later.\nIt uses TDLib, Telegram's own library, for all of Telegram's work.\n"
+            "Sona Telegram uses the Telegram API. It is not made by Telegram.\n"
             "Its own files: settings in %s, Telegram's data in %s, which only you can read."
         ) % (__version__, config.config_dir(), config.data_dir()))
 

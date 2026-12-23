@@ -9,11 +9,22 @@
 #   the one built into the package     (package.nix, apiFile)
 # Each is a small JSON file: {"api_id": 1234567, "api_hash": "0123...cdef"}
 #
+# When none is found, and you have no api.json of your own, Sona's shared
+# one is fetched once from https://sonalinux.com/telegram-api.json (over
+# HTTPS, with the certificate checked) and saved as your api.json, only
+# yours to read (mode 600). Your own file always wins: it is never
+# overwritten. SONA_TELEGRAM_API_URL names another address, for tests;
+# plain http is allowed only with SONA_TELEGRAM_API_ALLOW_HTTP=1.
+#
 # Copyright (C) 2026 Chase and the Sona team. GPL-3.0-or-later.
 
 import json
 import os
 import re
+import ssl
+import urllib.error
+import urllib.parse
+import urllib.request
 
 APP_ID = "org.sona.Telegram"
 
@@ -116,23 +127,131 @@ def find_api():
     return None, " ".join(problems)
 
 
+def own_api_path():
+    return os.path.join(config_dir(), "api.json")
+
+
+SONA_API_URL = "https://sonalinux.com/telegram-api.json"
+FETCH_TIMEOUT = 10      # seconds
+FETCH_LIMIT = 4096      # bytes; the real answer is far smaller
+
+
+def api_url():
+    return os.environ.get("SONA_TELEGRAM_API_URL") or SONA_API_URL
+
+
+def check_fetched(data):
+    """The fetched answer, checked: {"api_id": N, "api_hash": 32 hex}."""
+    if not isinstance(data, dict):
+        raise ApiProblem("The answer was not what Sona Telegram expected.")
+    api_id, api_hash = data.get("api_id"), data.get("api_hash")
+    if isinstance(api_id, bool) or not isinstance(api_id, int) or api_id <= 0:
+        raise ApiProblem("The answer had no good api_id.")
+    if not isinstance(api_hash, str) or not re.fullmatch(r"[0-9a-fA-F]{32}", api_hash):
+        raise ApiProblem("The answer had no good api_hash.")
+    return {"api_id": api_id, "api_hash": api_hash}
+
+
+def save_own_api(api):
+    """Saves api as your api.json (mode 600, in a folder of mode 700).
+    An api.json that is already there is kept: False then."""
+    folder = private_dir(config_dir())
+    path = own_api_path()
+    tmp = os.path.join(folder, ".api.json.%d.new" % os.getpid())
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(api, f)
+            f.write("\n")
+        os.chmod(tmp, 0o600)
+        try:
+            os.link(tmp, path)      # never replaces a file that is there
+        except FileExistsError:
+            return False
+        return True
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+
+
+def fetch_api(timeout=FETCH_TIMEOUT):
+    """(api, problem): Sona's shared API ID, fetched, checked and saved
+    as your api.json. Never says the values themselves."""
+    url = api_url()
+    scheme = urllib.parse.urlsplit(url).scheme
+    if scheme == "http" and os.environ.get("SONA_TELEGRAM_API_ALLOW_HTTP") == "1":
+        context = None
+    elif scheme == "https":
+        context = ssl.create_default_context()
+    else:
+        return None, "Sona Telegram only fetches its API ID over HTTPS."
+    host = urllib.parse.urlsplit(url).hostname or url
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "sona-telegram"})
+        opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context)) \
+            if context else urllib.request.build_opener()
+        with opener.open(req, timeout=timeout) as answer:
+            body = answer.read(FETCH_LIMIT + 1)
+        if len(body) > FETCH_LIMIT:
+            raise ApiProblem("The answer was too long.")
+        api = check_fetched(json.loads(body.decode("utf-8")))
+    except ApiProblem as e:
+        return None, "%s gave a wrong answer. %s" % (host, e)
+    except urllib.error.HTTPError as e:
+        e.close()
+        return None, "%s answered with error %d." % (host, e.code)
+    except (urllib.error.URLError, OSError) as e:
+        reason = getattr(e, "reason", None) or e
+        return None, "%s could not be reached (%s)." % (host, reason)
+    except (ValueError, UnicodeDecodeError):
+        return None, "%s gave a wrong answer: it was not JSON." % host
+    try:
+        save_own_api(api)
+    except OSError as e:
+        return None, "%s could not be saved: %s" % (own_api_path(), e.strerror or e)
+    try:
+        return read_api(own_api_path()), None
+    except (OSError, ValueError, ApiProblem) as e:
+        return None, "%s can't be read: %s" % (own_api_path(), e)
+
+
+def get_api(fetch=True):
+    """(api, problem, fetched): like find_api, but when nothing is found
+    and you have no api.json of your own, Sona's shared one is fetched.
+    fetched says whether a fetch was tried and failed."""
+    api, problem = find_api()
+    if api or not fetch or os.path.exists(own_api_path()):
+        return api, problem, False
+    api, why = fetch_api()
+    if api:
+        return api, None, False
+    return None, " ".join(p for p in (why, problem) if p), True
+
+
+FETCH_FAILED = """Sona Telegram could not get Sona's Telegram API ID by itself.
+Check that this computer is on the internet, then choose Try again.
+
+"""
+
 MISSING_API = """Sona Telegram needs a Telegram API ID before it can log in.
 
-Telegram gives one to each program. Make yours once, like this:
+Sona Telegram gets Sona's own one by itself. You can also make your own, once, like this:
 1. Open https://my.telegram.org in a web browser, and log in with your phone number.
 2. Choose API development tools.
 3. Fill in the form. App title: Sona Telegram. Short name: sonatelegram. Platform: Desktop. The other boxes may stay empty.
 4. Telegram then shows an api_id, a number, and an api_hash, 32 letters and digits.
 5. Make a text file called api.json in the folder %s with this in it, using your own two values:
 {"api_id": 1234567, "api_hash": "0123456789abcdef0123456789abcdef"}
-6. Then choose Check again.
+6. Then choose Try again.
 
-Keep the api_hash to yourself.
+Your own api.json always wins over Sona's. Keep the api_hash to yourself.
 """
 
 
-def missing_api_words(problem=""):
-    text = MISSING_API % config_dir()
+def missing_api_words(problem="", fetched=False):
+    text = (FETCH_FAILED if fetched else "") + MISSING_API % config_dir()
     if problem:
         text += "\nWhat was found: " + problem + "\n"
     return text

@@ -14,6 +14,7 @@
 import glob
 import os
 import sys
+import threading
 import time
 
 import gi
@@ -38,6 +39,7 @@ class App(Gtk.Application):
         self.window = None
         self.client = None
         self.api = None
+        self.fetching = False
         self.held = False
         self.quitting = False
         self.logging_out = False
@@ -72,9 +74,11 @@ class App(Gtk.Application):
         return os.path.isdir(folder) and bool(os.listdir(folder))
 
     def start_background(self):
-        self.api, _problem = config.find_api()
-        if not self.api or not self.has_session():
+        if not self.has_session():
             return      # nothing to listen for: stop again
+        self.api, _problem, _fetched = config.get_api()
+        if not self.api:
+            return
         self.hold_on()
         self.start_telegram()
 
@@ -91,10 +95,28 @@ class App(Gtk.Application):
             self.window.fill()
 
     def check_api(self):
+        if self.fetching:
+            return
         self.api, problem = config.find_api()
+        if not self.api and not os.path.exists(config.own_api_path()):
+            # Sona's shared API ID, fetched away from the window's thread.
+            self.fetching = True
+            if self.window:
+                self.window.wait("Getting Sona's Telegram API ID.")
+
+            def fetch():
+                api, why, fetched = config.get_api()
+                GLib.idle_add(self.api_fetched, api, why, fetched)
+            threading.Thread(target=fetch, daemon=True).start()
+            return
+        self.api_fetched(self.api, problem, False)
+
+    def api_fetched(self, api, problem, fetched):
+        self.fetching = False
+        self.api = api
         if not self.api:
             if self.window:
-                self.window.show_missing(problem)
+                self.window.show_missing(problem, fetched)
             return
         if self.client is None:
             if self.window:
