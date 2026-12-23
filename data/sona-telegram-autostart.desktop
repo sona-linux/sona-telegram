@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Sona Telegram
+Comment=Tells you about new Telegram messages while its window is closed
+Exec=sona-telegram --background
+Icon=sona-telegram
+Terminal=false
+X-GNOME-Autostart-enabled=true

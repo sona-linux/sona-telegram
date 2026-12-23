@@ -1,0 +1,285 @@
+# Sona Telegram: the program that runs while you are logged in.
+#
+#   sona-telegram               open the window (or bring it to the front)
+#   sona-telegram --background  start without a window, for new message
+#                               notices (the login entry does this). It
+#                               stops at once if you never logged in.
+#
+# One copy runs at a time (org.sona.Telegram on the session bus); the
+# second start only asks the first one to show its window. Closing the
+# window keeps it running while you are logged in; Control+Q quits.
+#
+# Copyright (C) 2026 Chase and the Sona team. GPL-3.0-or-later.
+
+import glob
+import os
+import sys
+import time
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gio, GLib, Gtk  # noqa: E402
+
+from . import __version__, config, notices, td  # noqa: E402
+from .audio import Player, Recorder  # noqa: E402
+from .model import Model  # noqa: E402
+
+READY = "authorizationStateReady"
+OLD = 120               # a "new" message older than this many seconds is not news
+BURST = 4               # this many notices in BURST_SECONDS, then a count instead
+BURST_SECONDS = 10
+
+
+class App(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id=config.APP_ID,
+                         flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+        self.window = None
+        self.client = None
+        self.api = None
+        self.held = False
+        self.quitting = False
+        self.logging_out = False
+        self.recent = []
+        self.held_back = 0
+        self.away = {}
+
+    def do_startup(self):
+        Gtk.Application.do_startup(self)
+        self.model = Model()
+        self.settings = config.Settings()
+        self.positions = config.Positions()
+        self.player = Player()
+        self.recorder = Recorder()
+        self.clean_cache()
+
+    def do_command_line(self, line):
+        args = line.get_arguments()[1:]
+        if "--version" in args:
+            line.print_literal("sona-telegram %s\n" % __version__)
+            return 0
+        if "--background" in args:
+            if self.window is None:
+                self.start_background()
+        else:
+            self.show_window()
+        return 0
+
+    # ----- starting -----
+    def has_session(self):
+        folder = os.path.join(config.data_dir(), "database")
+        return os.path.isdir(folder) and bool(os.listdir(folder))
+
+    def start_background(self):
+        self.api, _problem = config.find_api()
+        if not self.api or not self.has_session():
+            return      # nothing to listen for: stop again
+        self.hold_on()
+        self.start_telegram()
+
+    def show_window(self):
+        from .ui import Window, bring_forward
+        made = self.window is None
+        if made:
+            self.window = Window(self)
+        bring_forward(self.window)
+        if self.client is None:
+            self.check_api()
+        elif made:
+            # Running in the background until now: what it knows.
+            self.window.fill()
+
+    def check_api(self):
+        self.api, problem = config.find_api()
+        if not self.api:
+            if self.window:
+                self.window.show_missing(problem)
+            return
+        if self.client is None:
+            if self.window:
+                self.window.wait("Starting Telegram.")
+            self.start_telegram()
+        elif self.window:
+            self.window.show_auth(self.model.auth)
+
+    def start_telegram(self):
+        data = config.private_dir(config.data_dir())
+        for sub in ("database", "files"):
+            config.private_dir(os.path.join(data, sub))
+        try:
+            transport = td.transport()
+        except OSError as e:
+            words = "TDLib, Telegram's library, could not be loaded: %s" % e
+            print("sona-telegram: " + words, file=sys.stderr)
+            if self.window:
+                self.window.wait(words, speak=True)
+            return
+        self.client = td.Client(transport, self.on_update,
+                                dispatch=lambda f, *a: GLib.idle_add(f, *a))
+        self.client.quiet_logs(verbose=bool(os.environ.get("SONA_TELEGRAM_DEBUG")))
+        self.client.start()
+
+    def parameters(self):
+        data = config.data_dir()
+        return {
+            "@type": "setTdlibParameters",
+            "use_test_dc": bool(os.environ.get("SONA_TELEGRAM_TEST_DC")),
+            "database_directory": os.path.join(data, "database"),
+            "files_directory": os.path.join(data, "files"),
+            "database_encryption_key": "",
+            "use_file_database": True,
+            "use_chat_info_database": True,
+            "use_message_database": True,
+            "use_secret_chats": False,
+            "api_id": self.api["api_id"],
+            "api_hash": self.api["api_hash"],
+            "system_language_code": (os.environ.get("LANG") or "en").split("_")[0].split(".")[0] or "en",
+            "device_model": "Sona",
+            "system_version": os.uname().sysname + " " + os.uname().release,
+            "application_version": __version__,
+        }
+
+    def hold_on(self):
+        if not self.held:
+            self.held = True
+            self.hold()
+
+    def let_go(self):
+        if self.held:
+            self.held = False
+            self.release()
+
+    # ----- Telegram's updates -----
+    def on_update(self, update):
+        events = self.model.apply(update)
+        for event in events:
+            if event[0] == "auth":
+                self.auth_changed(event[1])
+            elif event[0] == "new":
+                self.new_message(event[1])
+            elif event[0] == "connection" and event[1] == "connectionStateReady":
+                self.say_held_back()
+        if self.window is not None:
+            self.window.events(events)
+
+    def auth_changed(self, state):
+        kind = state.get("@type", "")
+        if kind == "authorizationStateWaitTdlibParameters":
+            def answer(result):
+                if result.get("@type") == "error" and self.window:
+                    from . import wording
+                    self.window.wait(wording.error_words(result), speak=True)
+            self.client.request(self.parameters(), answer)
+        elif kind == READY:
+            self.hold_on()
+            self.load_chats()
+        elif kind in ("authorizationStateWaitPhoneNumber", "authorizationStateWaitCode",
+                      "authorizationStateWaitPassword"):
+            if self.window is None:
+                # Started for notices, but not logged in (any more).
+                self.quit_all()
+        elif kind == "authorizationStateClosed":
+            if self.quitting:
+                self.quit()
+            elif self.logging_out:
+                self.logging_out = False
+                if self.window:
+                    self.window.clear()
+                self.let_go()
+                self.client.restart()
+
+    def load_chats(self):
+        def answer(result):
+            if result.get("@type") == "ok":
+                GLib.timeout_add(300, lambda: self.load_chats() and False)
+        self.client.request({"@type": "loadChats", "chat_list": {"@type": "chatListMain"},
+                             "limit": 100}, answer)
+
+    # ----- notices -----
+    def new_message(self, m):
+        if m.get("is_outgoing") or m.get("date", 0) < time.time() - OLD:
+            return
+        chat_id = m.get("chat_id")
+        if self.window is not None and self.window.reading(chat_id):
+            self.window.message_arrived(m)
+            return
+        sound, speak = self.model.notice(m, self.settings["speak"])
+        if not sound:
+            return
+        if self.model.connection == "connectionStateUpdating":
+            # Catching up after being away: one count at the end.
+            self.away[chat_id] = self.away.get(chat_id, 0) + 1
+            return
+        now = time.monotonic()
+        self.recent = [t for t in self.recent if now - t < BURST_SECONDS] + [now]
+        if len(self.recent) > BURST:
+            if not self.held_back:
+                GLib.timeout_add_seconds(BURST_SECONDS, self.say_burst)
+            self.held_back += 1
+            return
+        if self.settings["sound"]:
+            notices.play_sound()
+        if speak:
+            self.tell(self.model.notice_words(m))
+
+    def tell(self, text):
+        if self.window is not None and self.window.is_active():
+            self.window.announce(text)
+        else:
+            notices.speak(text)
+
+    def say_burst(self):
+        n, self.held_back = self.held_back, 0
+        if n:
+            self.tell("And %d more new messages on Telegram." % n if n != 1
+                      else "And 1 more new message on Telegram.")
+        return False
+
+    def say_held_back(self):
+        away, self.away = self.away, {}
+        n = sum(away.values())
+        if not n:
+            return
+        if self.settings["sound"]:
+            notices.play_sound()
+        if self.settings["speak"] != "off":
+            chats = len(away)
+            self.tell("%d new %s on Telegram, in %d %s." % (
+                n, "message" if n == 1 else "messages", chats, "chat" if chats == 1 else "chats"))
+
+    # ----- the end -----
+    def log_out(self):
+        self.logging_out = True
+        self.client.request({"@type": "logOut"})
+
+    def quit_all(self):
+        self.quitting = True
+        self.recorder.cancel()
+        self.player.stop()
+        if self.window is not None:
+            self.window.leave_chat()
+        if self.client is None:
+            self.quit()
+            return
+        self.client.request({"@type": "close"})
+        # If TDLib does not say it closed, quit all the same.
+        GLib.timeout_add_seconds(3, lambda: self.quit() and False)
+
+    def do_shutdown(self):
+        if self.client is not None:
+            self.client.stop()
+        Gtk.Application.do_shutdown(self)
+
+    def clean_cache(self):
+        """Voice messages recorded more than a day ago (they were sent)."""
+        for path in glob.glob(os.path.join(config.cache_dir(), "voice-*.ogg")):
+            try:
+                if os.path.getmtime(path) < time.time() - 86400:
+                    os.remove(path)
+            except OSError:
+                pass
+
+
+def main():
+    return App().run(sys.argv)

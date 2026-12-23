@@ -1,0 +1,519 @@
+#!/usr/bin/env python3
+"""Goes through Sona Telegram by keyboard, on a hidden display, against
+the stand-in TDLib.
+
+    python3 tests/ui_test.py tests/standin_td.py [COMMAND]
+
+COMMAND is sona-telegram (the default) or python3 -m sona_telegram.
+
+Everything runs apart from the person's desktop:
+  - its own hidden X display (Xvfb), never :0;
+  - its own HOME, XDG_RUNTIME_DIR, XDG_CONFIG_HOME, XDG_DATA_HOME,
+    XDG_STATE_HOME and XDG_CACHE_HOME in a new folder under /tmp;
+  - its own D-Bus session bus, and NO_AT_BRIDGE=1, so no accessibility bus;
+  - stand-ins for spd-say, sona-sounds, canberra-gtk-play, xdg-open and the
+    voice message player and recorder, which only write down their job;
+  - the stand-in TDLib, so nothing reaches Telegram.
+It checks all of that before it starts anything, and stops only the
+processes it started. Sona Telegram's flake runs it in the Nix build
+sandbox (checks.ui).
+
+What the window says to the screen reader, and where the keyboard lands
+(the role and name a screen reader reads), come from
+SONA_TELEGRAM_TEST_LOG.
+"""
+
+import json
+import os
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+
+TIMEOUT = 20
+M = lambda n: n << 20  # noqa: E731
+ALICE, BOB, CLUB = 2, 3, -100
+
+
+def fail(msg):
+    print("FAIL:", msg, file=sys.stderr)
+    raise SystemExit(1)
+
+
+class Run:
+    def __init__(self, standin, command):
+        self.standin = os.path.abspath(standin)
+        self.command = command
+        self.tmp = tempfile.mkdtemp(prefix="tg-ui-", dir="/tmp")
+        self.procs = []
+        self.log = os.path.join(self.tmp, "said.log")
+        self.jobs = os.path.join(self.tmp, "jobs.log")
+        self.requests = os.path.join(self.tmp, "requests.log")
+        self.inject_file = os.path.join(self.tmp, "inject.json")
+        self.seen = 0
+
+    def environment(self):
+        env = {}
+        for k in ("PATH", "LANG", "LC_ALL", "FONTCONFIG_FILE", "TZ", "GI_TYPELIB_PATH",
+                  "XDG_DATA_DIRS", "GDK_PIXBUF_MODULE_FILE", "PYTHONPATH",
+                  "SONA_TELEGRAM_TDJSON", "LIBX11"):
+            if k in os.environ:
+                env[k] = os.environ[k]
+        home = os.path.join(self.tmp, "home")
+        run = os.path.join(self.tmp, "run")
+        for d in (home, run):
+            os.makedirs(d, mode=0o700)
+        stubs = os.path.join(self.tmp, "stubs")
+        os.makedirs(stubs)
+        for name in ("spd-say", "sona-sounds", "canberra-gtk-play", "xdg-open", "paplay",
+                     "pw-play", "speech-dispatcher", "xdg-user-dir"):
+            path = os.path.join(stubs, name)
+            with open(path, "w") as f:
+                f.write("#!/bin/sh\necho \"%s $*\" >> %s\n" % (name, self.jobs))
+            os.chmod(path, 0o755)
+        # The voice message player plays for a long time, until stopped;
+        # the recorder writes a little file and waits.
+        player = os.path.join(stubs, "voice-player")
+        with open(player, "w") as f:
+            f.write("#!/bin/sh\necho \"voice-player $*\" >> %s\nexec sleep 30\n" % self.jobs)
+        recorder = os.path.join(stubs, "voice-recorder")
+        with open(recorder, "w") as f:
+            f.write("#!/bin/sh\necho \"voice-recorder $*\" >> %s\necho OggS > \"$1\"\nexec sleep 60\n"
+                    % self.jobs)
+        os.chmod(player, 0o755)
+        os.chmod(recorder, 0o755)
+        env.update({
+            "HOME": home,
+            "XDG_RUNTIME_DIR": run,
+            "XDG_CONFIG_HOME": os.path.join(home, ".config"),
+            "XDG_DATA_HOME": os.path.join(home, ".local", "share"),
+            "XDG_STATE_HOME": os.path.join(home, ".local", "state"),
+            "XDG_CACHE_HOME": os.path.join(home, ".cache"),
+            "NO_AT_BRIDGE": "1",
+            "GTK_A11Y": "none",
+            "GSETTINGS_BACKEND": "memory",
+            "PATH": stubs + ":" + env.get("PATH", ""),
+            "SONA_TELEGRAM_TEST_LOG": self.log,
+            "SONA_TELEGRAM_TD_STANDIN": self.standin,
+            "SONA_TELEGRAM_API": os.path.join(home, "no-such-api.json"),
+            "SONA_TELEGRAM_BUILT_IN_API": os.path.join(home, "no-built-in-api.json"),
+            "SONA_TELEGRAM_PLAY_COMMAND": player,
+            "SONA_TELEGRAM_RECORD_COMMAND": recorder,
+            "STANDIN_LOG": self.requests,
+            "STANDIN_INJECT": self.inject_file,
+        })
+        self.env = env
+        self.stubs = stubs
+
+    def setup(self):
+        self.environment()
+        real = {k: os.environ.get(k) for k in ("HOME", "XDG_RUNTIME_DIR", "DISPLAY")}
+        for k, v in real.items():
+            if v and self.env.get(k) == v:
+                fail("%s would be the real one (%s)" % (k, v))
+        for name in ("spd-say", "sona-sounds", "xdg-open"):
+            found = shutil.which(name, path=self.env["PATH"])
+            if found != os.path.join(self.stubs, name):
+                fail("%s is not the stand-in: %s" % (name, found))
+        if os.path.exists("/etc/sona/telegram-api.json"):
+            fail("this computer has /etc/sona/telegram-api.json; the test needs none")
+        for n in range(170, 230):
+            if not os.path.exists("/tmp/.X11-unix/X%d" % n) and not os.path.exists("/tmp/.X%d-lock" % n):
+                break
+        self.display = ":%d" % n
+        self.start(["Xvfb", self.display, "-screen", "0", "1024x768x24", "-nolisten", "tcp"],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.env["DISPLAY"] = self.display
+        for _ in range(100):
+            if os.path.exists("/tmp/.X11-unix/X%d" % n):
+                break
+            time.sleep(0.1)
+        else:
+            fail("Xvfb did not start")
+        bus = os.path.join(self.env["XDG_RUNTIME_DIR"], "bus")
+        conf = os.path.join(self.tmp, "session.conf")
+        with open(conf, "w") as f:
+            f.write("""<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig><type>session</type><listen>unix:path=%s</listen>
+<policy context="default"><allow send_destination="*" eavesdrop="true"/>
+<allow eavesdrop="true"/><allow own="*"/></policy></busconfig>""" % bus)
+        self.start(["dbus-daemon", "--config-file=" + conf, "--nofork", "--nosyslog"],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(100):
+            if os.path.exists(bus):
+                break
+            time.sleep(0.1)
+        else:
+            fail("dbus-daemon did not start")
+        self.env["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=" + bus
+        assert self.env["DISPLAY"] != ":0"
+        assert self.env["DBUS_SESSION_BUS_ADDRESS"].startswith("unix:path=" + self.tmp)
+        print("ok: private display %s, D-Bus, folders and stand-ins in %s" % (self.display, self.tmp))
+
+    def start(self, args, **kw):
+        p = subprocess.Popen(args, env=self.env, stdin=subprocess.DEVNULL, **kw)
+        self.procs.append(p)
+        return p
+
+    def stop(self):
+        for p in reversed(self.procs):
+            if p.poll() is None:
+                p.send_signal(signal.SIGTERM)
+                try:
+                    p.wait(5)
+                except subprocess.TimeoutExpired:
+                    p.kill()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    # ----- driving -----
+    def xdo(self, *args):
+        return subprocess.run(["xdotool"] + list(args), env=self.env, check=False,
+                              capture_output=True, text=True).stdout.strip()
+
+    def focus(self, title="^Sona Telegram$"):
+        deadline = time.time() + TIMEOUT
+        while time.time() < deadline:
+            ids = self.xdo("search", "--onlyvisible", "--name", title).split()
+            if ids:
+                self.xdo("windowfocus", "--sync", ids[-1])
+                time.sleep(0.3)
+                return ids[-1]
+            time.sleep(0.2)
+        fail("no window named %r" % title)
+
+    def key(self, *keys):
+        for k in keys:
+            self.xdo("key", "--clearmodifiers", k)
+            time.sleep(0.3)
+
+    def type(self, text):
+        self.xdo("type", "--delay", "30", text)
+        time.sleep(0.3)
+
+    def lines(self):
+        try:
+            with open(self.log, encoding="utf-8") as f:
+                return f.read().splitlines()
+        except OSError:
+            return []
+
+    def expect(self, text, what=None, kind=None):
+        deadline = time.time() + TIMEOUT
+        while time.time() < deadline:
+            new = self.lines()[self.seen:]
+            for i, line in enumerate(new):
+                if text in line and (kind is None or line.startswith(kind + " ")):
+                    self.seen += i + 1
+                    print("ok:", what or text)
+                    return line
+            time.sleep(0.1)
+        print("\n".join(self.lines()[-30:]), file=sys.stderr)
+        fail("never got %r (%s)" % (text, what or ""))
+
+    def never(self, text, seconds=2.0):
+        time.sleep(seconds)
+        for line in self.lines()[self.seen:]:
+            if text in line:
+                fail("did not expect %r: %s" % (text, line))
+        print("ok: nothing said of %r" % text)
+
+    def requested(self, kind, check=lambda q: True, what=None):
+        deadline = time.time() + TIMEOUT
+        while time.time() < deadline:
+            try:
+                with open(self.requests, encoding="utf-8") as f:
+                    for line in f:
+                        q = json.loads(line)
+                        if q.get("@type") == kind and check(q):
+                            print("ok:", what or kind)
+                            return q
+            except OSError:
+                pass
+            time.sleep(0.1)
+        fail("Telegram was never asked for %s (%s)" % (kind, what or ""))
+
+    def job(self, text, what):
+        deadline = time.time() + TIMEOUT
+        while time.time() < deadline:
+            try:
+                with open(self.jobs, encoding="utf-8") as f:
+                    if text in f.read():
+                        print("ok:", what)
+                        return
+            except OSError:
+                pass
+            time.sleep(0.1)
+        fail("no stand-in was asked for %r (%s)" % (text, what))
+
+    def inject(self, obj):
+        with open(self.inject_file, "a", encoding="utf-8") as f:
+            f.write(json.dumps(obj) + "\n")
+
+    def tab_order(self, names, back=False):
+        for name in names:
+            self.key("shift+Tab" if back else "Tab")
+            self.expect("FOCUS " + name, "Tab reaches " + name)
+
+
+def main():
+    if len(sys.argv) < 2:
+        fail(__doc__)
+    command = sys.argv[2:] or ["sona-telegram"]
+    r = Run(sys.argv[1], command)
+    try:
+        r.setup()
+        app = r.start(command)
+
+        # No API ID yet: the window says what to do.
+        r.focus()
+        r.expect("PAGE missing", "with no API ID, the page that says what is missing")
+        r.expect("FOCUS text|What is missing", "its words take the keyboard")
+        cfg = os.path.join(r.env["XDG_CONFIG_HOME"], "sona-telegram")
+        os.makedirs(cfg, exist_ok=True)
+        with open(os.path.join(cfg, "api.json"), "w") as f:
+            json.dump({"api_id": 12345, "api_hash": "0123456789abcdef0123456789abcdef"}, f)
+        r.key("alt+c")
+
+        # Logging in: phone number, code, two-step password; mistakes said.
+        r.expect("FOCUS text|Phone number", "Check again: the phone number box")
+        data = os.path.join(r.env["XDG_DATA_HOME"], "sona-telegram")
+        mode = stat.S_IMODE(os.stat(data).st_mode)
+        if mode != 0o700:
+            fail("TDLib's folder is mode %o, not 700" % mode)
+        print("ok: TDLib's folder is only yours (700)")
+        r.type("12")
+        r.key("Return")
+        r.expect("SAY Telegram says this phone number is not right", "a wrong number is said plainly")
+        r.key("ctrl+a")
+        r.type("+1 555 555 0100")
+        r.key("Return")
+        r.expect("text message to +15555550100", "the code box says where the code went", kind="INFO")
+        r.expect("FOCUS text|Code from Telegram", "the code box")
+        r.type("11111")
+        r.key("Return")
+        r.expect("SAY That code is not right", "a wrong code is said plainly")
+        r.type("12345")
+        r.key("Return")
+        r.expect("FOCUS password text|Two-step password", "the password box")
+        r.type("apple")
+        r.key("Return")
+        r.expect("SAY That password is not right", "a wrong password is said plainly")
+        r.type("banana")
+        r.key("Return")
+        r.expect("PAGE chats", "logged in: the chats")
+        r.expect("FOCUS list item|Alice Example, 2 unread", "the first chat takes the keyboard")
+
+        # The chat list: rows, search, Tab order.
+        r.key("Down")
+        r.expect("FOCUS list item|Book Club, 1 unread, pinned", "Down: the next chat, pinned")
+        r.key("Down")
+        r.expect("FOCUS list item|Bob Example, muted", "a muted chat says so")
+        r.tab_order(["text|Search chats"])
+        r.key("ctrl+f")
+        r.type("book")
+        r.expect("SAY 1 chat found.", "searching the chats")
+        r.key("Down")
+        r.expect("FOCUS list item|Book Club", "Down from the search: the chat found")
+        r.key("ctrl+f", "Escape")
+        r.expect("SAY Search cleared.", "Escape clears the search")
+        r.key("Home")
+        r.expect("FOCUS list item|Alice Example", "Home: the first chat")
+
+        # Opening a chat: at the first unread message, which is marked read.
+        r.key("Return")
+        r.expect("PAGE chat", "Enter opens the chat")
+        r.expect("FOCUS list item|Alice Example, ", "the first unread message takes the keyboard")
+        r.seen -= 1
+        r.expect("Voice message, 7 seconds", "it is the voice message")
+        r.requested("viewMessages", lambda q: M(14) in q["message_ids"], "it is marked read")
+        r.tab_order(["text|Message", "button|Send", "button|Voice message",
+                     "button|Back to chats"])
+        r.tab_order(["button|Voice message", "button|Send", "text|Message"], back=True)
+        r.key("Escape")
+        r.expect("FOCUS list item|Alice Example, ", "Escape in the message box: back to the messages")
+
+        # A voice message: Space plays it, Escape stops it (and stays).
+        r.key("space")
+        r.job("voice-player", "Space plays the voice message")
+        r.expect("SAY Playing. Escape stops.", "playing is said")
+        r.key("Escape")
+        r.expect("SAY Stopped.", "Escape stops it")
+        r.key("F2")
+        r.expect("SAY Alice Example, ", "F2 says the message again")
+        r.seen -= 1
+        r.expect("Voice message, 7 seconds", "F2: the voice message")
+
+        # An attachment: saved in Downloads, and opened.
+        r.key("Down")
+        r.expect("FOCUS list item|Alice Example, ", "Down: the next message")
+        r.seen -= 1
+        r.expect("File: reading-list.txt", "a file")
+        r.seen -= 1
+        r.expect("Forwarded from Bob Example", "forwarded, and from whom")
+        r.key("ctrl+s")
+        r.expect("SAY Saved in Downloads as reading-list.txt.", "Control+S saves it in Downloads")
+        if not os.path.exists(os.path.join(r.env["HOME"], "Downloads", "reading-list.txt")):
+            fail("the file is not in Downloads")
+        r.key("ctrl+o")
+        r.job("xdg-open ", "Control+O opens it with xdg-open")
+
+        # Sending a message.
+        r.key("ctrl+n")
+        r.expect("FOCUS text|Message", "Control+N: the message box")
+        r.type("Hello from the test")
+        r.key("Return")
+        r.requested("sendMessage", lambda q: q["input_message_content"]["text"]["text"]
+                    == "Hello from the test", "Enter sends the message")
+        r.expect("SAY Sent.", "sending is said")
+        r.key("Escape", "ctrl+End")
+        r.expect("FOCUS list item|You, ", "Control+End: the newest, your own")
+        r.seen -= 1
+        r.expect("Hello from the test", "it is the message just sent")
+
+        # A reply.
+        r.key("Up", "Up", "Up", "Up")
+        r.expect("FOCUS list item|Alice Example, ", "Up: an older message")
+        r.seen -= 1
+        r.expect("Great, see you Friday. Edited. Reactions:", "an edited message with a reaction")
+        r.key("r")
+        r.expect("FOCUS text|Message, replying to Alice Example", "R: the message box, replying")
+        r.type("Yes, Friday")
+        r.key("Return")
+        r.requested("sendMessage", lambda q: (q.get("reply_to") or {}).get("message_id") == M(12),
+                    "the reply goes to that message")
+        r.expect("SAY Sent.", "the reply is sent")
+
+        # E on someone else's message, then on your own.
+        r.key("Escape", "ctrl+End", "Up")
+        r.expect("FOCUS list item|You, ", "Up: your first message")
+        r.key("Home")
+        r.expect("FOCUS list item|Alice Example, ", "Home: the first message")
+        r.key("e")
+        r.expect("SAY You can only edit your own text messages.", "E on someone else's message")
+        r.key("ctrl+End")
+        r.expect("FOCUS list item|You, ", "the newest, your reply")
+        r.key("e")
+        r.expect("FOCUS text|Message, editing your message", "E: editing your message")
+        r.type(" at six")
+        r.key("Return")
+        r.requested("editMessageText", lambda q: q["input_message_content"]["text"]["text"]
+                    == "Yes, Friday at six", "Enter saves the edit")
+        r.expect("SAY Saved.", "saving is said")
+
+        # Delete, after a question.
+        r.key("Escape", "ctrl+End")
+        r.expect("FOCUS list item|You, ", "the newest again")
+        r.key("Delete")
+        time.sleep(0.8)
+        r.key("alt+m")
+        r.requested("deleteMessages", lambda q: q["revoke"] is False, "Delete for me only")
+        r.expect("SAY Message deleted.", "deleting is said")
+
+        # New messages: the open chat's is read out; another chat's gets a
+        # sound and a notice; a muted chat stays quiet.
+        r.inject({"@type": "standinNewMessage", "chat_id": ALICE, "id": M(17), "sender": 2,
+                  "text": "Are you still there?"})
+        r.expect("SAY Alice Example, ", "a new message in the open chat is said")
+        r.seen -= 1
+        r.expect("Are you still there?", "its words")
+        r.requested("viewMessages", lambda q: M(17) in q["message_ids"], "and it is marked read")
+        r.inject({"@type": "standinNewMessage", "chat_id": CLUB, "id": M(43), "sender": 3,
+                  "text": "Who brings snacks?"})
+        r.expect("SOUND message-new-instant", "another chat's message: a sound")
+        r.expect("SAY Book Club, from Bob Example: Who brings snacks?", "and a notice")
+        r.inject({"@type": "standinNewMessage", "chat_id": BOB, "id": M(32), "sender": 3,
+                  "text": "Quiet one"})
+        r.never("Quiet one")
+
+        # A voice message: Control+R records, Control+R sends.
+        r.key("ctrl+r")
+        r.expect("SAY Recording. Control+R sends it", "Control+R: recording is said")
+        r.expect("RECORDING started", "the recorder starts")
+        r.job("voice-recorder", "the microphone stand-in records")
+        time.sleep(1.2)
+        r.key("ctrl+r")
+        r.requested("sendMessage", lambda q: q["input_message_content"]["@type"]
+                    == "inputMessageVoiceNote", "the voice message goes out")
+        r.expect("SAY Voice message sent", "sending it is said")
+        r.key("ctrl+r")
+        r.expect("RECORDING started", "a second recording")
+        r.key("Escape")
+        r.expect("SAY Voice message thrown away.", "Escape throws a recording away")
+
+        # Back to the chats, and help.
+        r.key("Escape")
+        r.expect("FOCUS list item|Alice Example", "Escape: back to the chats, at the chat you were in")
+        r.expect("PAGE chats", "the chats page")
+        r.key("F1")
+        r.expect("FOCUS text|Keys", "F1: the keys")
+        r.key("Escape")
+
+        # Closing the window: it keeps running, and notices still come.
+        win = r.focus()
+        subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                                     "x11_close.py"), win], env=r.env, check=True)
+        r.expect("SPEAK Sona Telegram keeps running", "closing says it keeps running")
+        r.inject({"@type": "standinNewMessage", "chat_id": ALICE, "id": M(18), "sender": 2,
+                  "text": "Ping while closed"})
+        r.expect("SPEAK Message from Alice Example: Ping while closed",
+                 "with the window closed, the notice is spoken")
+        r.job("spd-say -P message -- Message from Alice Example: Ping while closed",
+              "through speech-dispatcher's stand-in, with no screen reader here")
+        if app.poll() is not None:
+            fail("it stopped when the window closed")
+
+        # Starting it again brings the window back; Control+Q quits.
+        again = r.start(command)
+        again.wait(TIMEOUT)
+        r.focus()
+        r.key("ctrl+q")
+        app.wait(TIMEOUT)
+        r.requested("close", what="Control+Q closes TDLib and quits")
+
+        # The login entry, logged in: it keeps running with no window, and
+        # new messages are spoken.
+        bg = r.start(command + ["--background"])
+        time.sleep(3)
+        if bg.poll() is not None:
+            fail("--background stopped although you are logged in")
+        print("ok: --background keeps running while you are logged in")
+        if r.xdo("search", "--onlyvisible", "--name", "^Sona Telegram$"):
+            fail("--background opened a window")
+        r.inject({"@type": "standinNewMessage", "chat_id": CLUB, "id": M(44), "sender": 2,
+                  "text": "Started at login"})
+        r.expect("SPEAK Book Club, from Alice Example: Started at login",
+                 "started at login, a new message is spoken")
+        app = bg
+
+        # Opened from there: the window comes forward. Log out.
+        again = r.start(command)
+        again.wait(TIMEOUT)
+        r.focus()
+        r.expect("FOCUS list item|Book Club, 2 unread", "opened from the background: the chats, newest first")
+        r.key("alt+t", "l")
+        time.sleep(0.8)
+        r.key("alt+l")
+        r.requested("logOut", what="Log out, after a question")
+        r.expect("FOCUS text|Phone number", "after logging out: the phone number again")
+        r.key("ctrl+q")
+        app.wait(TIMEOUT)
+        print("ok: Control+Q quits")
+
+        # The login entry: with no session, it stops at once.
+        bg = r.start(command + ["--background"])
+        try:
+            bg.wait(TIMEOUT)
+        except subprocess.TimeoutExpired:
+            fail("--background kept running with nobody logged in")
+        print("ok: --background stops when nobody is logged in")
+        print("PASS")
+    finally:
+        r.stop()
+
+
+if __name__ == "__main__":
+    main()

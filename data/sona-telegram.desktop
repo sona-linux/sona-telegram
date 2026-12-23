@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Sona Telegram
+GenericName=Telegram messages
+Comment=Telegram chats and voice messages, made for screen readers
+Exec=sona-telegram
+Icon=sona-telegram
+Terminal=false
+Categories=Network;InstantMessaging;Chat;
+Keywords=telegram;chat;messages;voice messages;
+StartupNotify=true
