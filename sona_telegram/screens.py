@@ -18,9 +18,11 @@ from gi.repository import Atk, Gdk, GLib, Gtk  # noqa: E402
 
 from . import notices, shared, wording  # noqa: E402
 from .model import attachment  # noqa: E402
-from .widgets import TextRow, focus_list, label, read_only_text, scrolled, visible_rows  # noqa: E402
+from .widgets import (TextRow, button, button_row, describe, focus_list, framed, label,  # noqa: E402
+                      read_only_text, scrolled, visible_rows)
 
 PREFETCH = 5        # this near the end of the list, the next page is asked for
+KIND_COLUMNS = 4    # the buttons of the kinds, this many in a row
 
 
 class SharedScreens:
@@ -58,6 +60,23 @@ class SharedScreens:
         box.pack_start(lab, False, False, 0)
         box.pack_start(scrolled(self.kind_list, expand=False, height=150), False, False, 0)
 
+        # The same kinds as buttons, one for each. They are one Tab stop:
+        # the arrow keys go from one to the next, Enter or Space shows that
+        # kind, and the one shown says it is pressed.
+        self.kind_grid = Gtk.Grid(column_spacing=6, row_spacing=6, column_homogeneous=True)
+        self.kind_grid.get_accessible().set_name("Show a kind")
+        self.kind_buttons = {}
+        self.kind_handlers = {}
+        self.kind_laid_out = None
+        self.kind_roving = None
+        for kind in shared.KINDS:
+            b = Gtk.ToggleButton(label=kind[1])
+            describe(b, about="Shows the %s." % kind[1].lower())
+            b.key = kind[0]
+            self.kind_handlers[kind[0]] = b.connect("clicked", lambda btn: self.kind_button_clicked(btn.key))
+            self.kind_buttons[kind[0]] = b
+        box.pack_start(framed("Show a kind", self.kind_grid), False, False, 0)
+
         row = Gtk.Box(spacing=8)
         lab = label("_Find:", mnemonic=True, wrap=False)
         self.media_search = Gtk.SearchEntry()
@@ -67,6 +86,8 @@ class SharedScreens:
         lab.set_mnemonic_widget(self.media_search)
         row.pack_start(lab, False, False, 0)
         row.pack_start(self.media_search, True, True, 0)
+        self.media_clear = button("_Clear search", self.clear_media_search, "Escape, in the search box")
+        row.pack_start(self.media_clear, False, False, 0)
         box.pack_start(row, False, False, 0)
 
         self.media_list = Gtk.ListBox()
@@ -83,13 +104,26 @@ class SharedScreens:
         self.media_list.set_placeholder(self.media_placeholder)
         box.pack_start(scrolled(self.media_list), True, True, 0)
 
+        self.media_play_button = button("_Play", self.media_play_clicked, "Enter, on a voice message or music",
+                                        "Plays the selected voice message or music. Press it again to stop.")
+        self.item_buttons = [
+            button("_Open", self.key_media_open, "Control+O", "Opens it with the usual program."),
+            self.media_play_button,
+            button("_Save", self.key_media_save, "Control+S", "Saves it in your Downloads folder."),
+            button("Copy _link", self.key_media_copy_link, "Control+L"),
+            button("_Go to the message", self.key_media_go, "Control+G"),
+            button("Say agai_n", self.key_media_repeat, "F2"),
+            button("_More", self.media_more_clicked, "Down, at the end of the list",
+                   "Loads more of this kind."),
+        ]
+        box.pack_start(framed("The selected item", button_row(*self.item_buttons)), False, False, 0)
+
         row = Gtk.Box(spacing=8)
         self.all_chats = Gtk.CheckButton.new_with_mnemonic("Search _all chats")
+        describe(self.all_chats, "Alt+A")
         self.all_chats_handler = self.all_chats.connect("toggled", lambda *_: self.all_chats_toggled())
-        self.media_info_button = Gtk.Button.new_with_mnemonic("Chat _info")
-        self.media_info_button.connect("clicked", lambda *_: self.key_chat_info())
-        self.media_back_button = Gtk.Button.new_with_mnemonic("_Back")
-        self.media_back_button.connect("clicked", lambda *_: self.key_media_back())
+        self.media_info_button = button("Chat _info", self.key_chat_info, "Control+I")
+        self.media_back_button = button("_Back", self.key_media_back, "Escape")
         for b in (self.all_chats, self.media_info_button, self.media_back_button):
             row.pack_start(b, False, False, 0)
         box.pack_start(row, False, False, 0)
@@ -115,14 +149,10 @@ class SharedScreens:
         sc.set_vexpand(False)
         sc.set_min_content_height(130)
         box.pack_start(sc, False, False, 0)
-        row = Gtk.Box(spacing=8)
-        self.info_copy = Gtk.Button.new_with_mnemonic("Copy the _link")
-        self.info_copy.connect("clicked", lambda *_: self.key_info_copy_link())
-        self.info_media = Gtk.Button.new_with_mnemonic("Shared _media")
-        self.info_media.connect("clicked", lambda *_: self.key_shared_media())
-        row.pack_start(self.info_copy, False, False, 0)
-        row.pack_start(self.info_media, False, False, 0)
-        box.pack_start(row, False, False, 0)
+        self.info_copy = button("Copy the _link", self.key_info_copy_link, "Control+L",
+                                "Copies the chat's link, to give to someone.")
+        self.info_media = button("Shared _media", self.key_shared_media, "Control+M")
+        box.pack_start(button_row(self.info_copy, self.info_media), False, False, 0)
         self.members_label = label("Members:", wrap=False)
         box.pack_start(self.members_label, False, False, 0)
         self.member_list = Gtk.ListBox()
@@ -136,21 +166,26 @@ class SharedScreens:
         self.member_list.set_placeholder(self.member_placeholder)
         self.members_scroll = scrolled(self.member_list)
         box.pack_start(self.members_scroll, True, True, 0)
-        self.info_back_button = Gtk.Button.new_with_mnemonic("_Back")
-        self.info_back_button.connect("clicked", lambda *_: self.key_info_back())
-        row = Gtk.Box(spacing=8)
-        row.pack_start(self.info_back_button, False, False, 0)
-        box.pack_start(row, False, False, 0)
+        self.member_open = button("_Open a chat with this member", self.key_member_open,
+                                  "Enter, in the list of members")
+        self.member_more = button("Mo_re members", self.members_more_clicked, "Down, at the end of the list")
+        self.member_buttons = button_row(self.member_open, self.member_more)
+        box.pack_start(self.member_buttons, False, False, 0)
+        self.info_back_button = button("_Back", self.key_info_back, "Escape")
+        box.pack_start(button_row(self.info_back_button), False, False, 0)
         return box
 
     def screens_shown(self):
         """After show_all: what is hidden until it is needed."""
         self.info_copy.hide()
+        self.member_buttons.hide()
 
     def screens_place(self, focus):
         """Where the keyboard is, for keys.py; None when not here."""
         if focus is self.kind_list or focus.is_ancestor(self.kind_list):
             return "media_types"
+        if focus.is_ancestor(self.kind_grid):
+            return "kind_buttons"
         if focus is self.media_list or focus.is_ancestor(self.media_list):
             return "media_items"
         if focus is self.media_search:
@@ -165,12 +200,14 @@ class SharedScreens:
         page = self.stack.get_visible_child_name()
         place = self.place()
         if page == "media":
-            chain = [self.kind_list, self.media_search, self.media_list, self.all_chats,
-                     self.media_info_button, self.media_back_button]
-            here = {"media_types": self.kind_list, "media_items": self.media_list}.get(place)
+            chain = [self.kind_list, self.kind_grid, self.media_search, self.media_clear,
+                     self.media_list] + self.item_buttons + [
+                     self.all_chats, self.media_info_button, self.media_back_button]
+            here = {"media_types": self.kind_list, "kind_buttons": self.kind_grid,
+                    "media_items": self.media_list}.get(place)
         elif page == "info":
             chain = [self.info_text, self.info_copy, self.info_media, self.member_list,
-                     self.info_back_button]
+                     self.member_open, self.member_more, self.info_back_button]
             here = self.member_list if place == "members" else None
         else:
             return False
@@ -180,10 +217,14 @@ class SharedScreens:
         while True:
             i = (i + step) % len(chain)
             widget = chain[i]
+            if widget is self.kind_grid and not self.kind_laid_out:
+                continue
             if widget.get_visible() and widget.get_sensitive() and widget.get_mapped():
                 break
         if isinstance(widget, Gtk.ListBox):
             focus_list(widget)
+        elif widget is self.kind_grid:
+            self.focus_kind_button()
         else:
             widget.grab_focus()
         return True
@@ -279,6 +320,7 @@ class SharedScreens:
         want = next((r for r in rows if r.key == keep), rows[0] if rows else None)
         if want is not None:
             self.kind_list.select_row(want)
+        self.layout_kind_buttons()
 
     def kind_row_words(self, kind):
         return shared.kind_words(kind, None if self.media_all else self.media_counts.get(kind))
@@ -289,6 +331,87 @@ class SharedScreens:
     def selected_kind(self):
         row = self.kind_list.get_selected_row()
         return row.key if row is not None else None
+
+    # ----- the buttons of the kinds -----
+    def layout_kind_buttons(self):
+        """One button for each kind the list shows, in the same order."""
+        keys = [r.key for r in visible_rows(self.kind_list)]
+        if keys != self.kind_laid_out:
+            focus = self.get_focus()
+            had = getattr(focus, "key", None) if focus is not None and focus.is_ancestor(self.kind_grid) else None
+            for child in self.kind_grid.get_children():
+                self.kind_grid.remove(child)
+            for n, key in enumerate(keys):
+                b = self.kind_buttons[key]
+                self.kind_grid.attach(b, n % KIND_COLUMNS, n // KIND_COLUMNS, 1, 1)
+                b.show()
+            self.kind_laid_out = keys
+            if had is not None:
+                self.kind_roving = had if had in keys else None
+                self.sync_kind_buttons()
+                self.focus_kind_button()
+                return
+        self.sync_kind_buttons()
+
+    def sync_kind_buttons(self):
+        """Their words, which one is pressed, and which one Tab comes to."""
+        active = self.selected_kind()
+        focus = self.get_focus()
+        in_grid = focus is not None and focus.is_ancestor(self.kind_grid)
+        for key, b in self.kind_buttons.items():
+            words = self.kind_row_words(key)
+            if b.get_label() != words:
+                b.set_label(words)
+            if b.get_active() != (key == active):
+                b.handler_block(self.kind_handlers[key])
+                b.set_active(key == active)
+                b.handler_unblock(self.kind_handlers[key])
+        if not in_grid or self.kind_roving not in (self.kind_laid_out or []):
+            self.kind_roving = active if active in (self.kind_laid_out or []) else \
+                (self.kind_laid_out[0] if self.kind_laid_out else None)
+        for key, b in self.kind_buttons.items():
+            b.set_can_focus(key == self.kind_roving)
+
+    def focus_kind_button(self):
+        b = self.kind_buttons.get(self.kind_roving)
+        if b is not None:
+            b.set_can_focus(True)
+            b.grab_focus()
+
+    def kind_button_step(self, step):
+        keys = self.kind_laid_out or []
+        focus = self.get_focus()
+        here = getattr(focus, "key", None)
+        if here not in keys:
+            return
+        i = keys.index(here) + step
+        if not 0 <= i < len(keys):
+            return
+        self.kind_roving = keys[i]
+        for key, b in self.kind_buttons.items():
+            b.set_can_focus(key == self.kind_roving)
+        self.focus_kind_button()
+
+    def key_kind_button_next(self):
+        self.kind_button_step(1)
+
+    def key_kind_button_previous(self):
+        self.kind_button_step(-1)
+
+    def kind_button_clicked(self, kind):
+        """A kind's button: that kind is shown, at once."""
+        row = next((r for r in visible_rows(self.kind_list) if r.key == kind), None)
+        if row is None:
+            return
+        self.kind_list.select_row(row)
+        if self.kind_timer:
+            GLib.source_remove(self.kind_timer)
+            self.kind_timer = 0
+        if self.media is None or self.media.kind != kind or self.media.query != self.media_search.get_text().strip():
+            self.load_media()
+        self.kind_roving = kind
+        self.sync_kind_buttons()
+        self.announce("Showing %s." % shared.kind_name(kind).lower())
 
     def count_media(self, chat_id):
         self.counting = len(shared.KINDS)
@@ -303,6 +426,7 @@ class SharedScreens:
                 for row in self.kind_list.get_children():
                     if row.key == kind and not self.media_all:
                         row.set_text(self.kind_row_words(kind))
+                self.sync_kind_buttons()
                 self.counting -= 1
                 if self.counting == 0:
                     self.counted()
@@ -316,6 +440,7 @@ class SharedScreens:
         before = self.selected_kind()
         self.kind_list.invalidate_filter()
         rows = visible_rows(self.kind_list)
+        self.layout_kind_buttons()
         if not rows:
             words = "Nothing has been shared in %s yet." % self.model.chat(self.media_chat)
             self.kind_placeholder.set_text(words)
@@ -333,10 +458,12 @@ class SharedScreens:
             self.kind_list.select_row(rows[0])
             if had_focus:
                 rows[0].grab_focus()
+        self.sync_kind_buttons()
         if self.selected_kind() != before:
             self.load_media()
 
     def kind_selected(self, _list, row):
+        self.sync_kind_buttons()
         if row is None or self.stack.get_visible_child_name() != "media":
             return
         if self.media is not None and self.media.kind == row.key:
@@ -479,6 +606,42 @@ class SharedScreens:
         else:
             self.key_to_media_items()
 
+    def clear_media_search(self):
+        """The Clear search button."""
+        if self.media_search.get_text():
+            self.media_search.set_text("")
+            self.announce("Search cleared.")
+        else:
+            self.announce("The search box is empty.")
+
+    def media_play_clicked(self):
+        """The Play button: plays the selected voice message or music, or
+        stops it."""
+        if self.stop_playing():
+            self.announce("Stopped.")
+            return
+        m = self.need_item()
+        if m is None:
+            return
+        if shared.can_play(m):
+            self.play_voice(m)
+        else:
+            self.announce("Only voice messages and music play here. Open opens it with the usual program.")
+
+    def media_more_clicked(self):
+        """The More button: the next page, and the keyboard to its first."""
+        media = self.media
+        if media is None:
+            self.announce(self.media_placeholder.get_text())
+            return
+        if media.done:
+            self.announce(shared.end_words(media))
+            return
+        self.media_want_next = True
+        self.announce("Loading more.")
+        if not media.loading:
+            self.load_media(more=True)
+
     def key_media_type_letter(self):
         if not self.key_char:
             return False
@@ -505,6 +668,8 @@ class SharedScreens:
         row = self.media_list.get_selected_row()
         if row is not None:
             self.announce(row.text)
+        else:
+            self.announce("Choose something in the list first.")
 
     def need_item(self):
         m = self.selected_media()
@@ -606,6 +771,7 @@ class SharedScreens:
         self.member_list.get_accessible().set_name("Members of " + title)
         self.members_label.hide()
         self.members_scroll.hide()
+        self.member_buttons.hide()
         self.show_page("info")
         self.info_text.grab_focus()
         self.announce("Loading the chat's info.")
@@ -702,6 +868,7 @@ class SharedScreens:
             self.members_label.set_text("Members:" if kind != "A channel" else "Subscribers:")
             self.members_label.show()
             self.members_scroll.show()
+            self.member_buttons.show()
             self.member_placeholder.set_text("Loading the members.")
             self.load_members()
 
@@ -756,6 +923,7 @@ class SharedScreens:
         self.members_done = done
         self.members_label.show()
         self.members_scroll.show()
+        self.member_buttons.show()
         added = []
         for member in members:
             sender = member.get("member_id") or {}
@@ -796,6 +964,18 @@ class SharedScreens:
         self.copy(self.info_link)
         self.announce("Link copied: %s" % self.info_link)
 
+    def members_more_clicked(self):
+        """The More members button: the next page, and the keyboard to
+        its first."""
+        if self.members_done:
+            n = len(self.member_list.get_children())
+            self.announce("That is the end of the list, %s."
+                          % wording.plural(n, self.member_word(1), self.member_word(2)))
+            return
+        self.members_want_next = True
+        self.announce("Loading more.")
+        self.load_members()
+
     def key_members_maybe_more(self):
         row = self.member_list.get_selected_row()
         rows = self.member_list.get_children()
@@ -813,6 +993,7 @@ class SharedScreens:
     def key_member_open(self):
         row = self.member_list.get_selected_row()
         if row is None:
+            self.announce("Choose a member first.")
             return
         key = row.key
         if isinstance(key, tuple):

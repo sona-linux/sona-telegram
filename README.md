@@ -106,6 +106,9 @@ from, whether it was edited, its reactions, and its attachments, in words.
 Everywhere: F1 for help, F10 for the menu (Shared media, Chat info,
 Settings, Log out, Quit), Control+Q to quit.
 
+Every one of these has a button too (see Buttons, below), for the mouse,
+a touch screen, or someone helping you.
+
 None of these keys is used by Linda, Orca or the Sona desktop inside a
 window. The message list has the plain role "list", so Linda leaves its
 letter keys (R, E) to it, instead of searching the list by first letter.
@@ -144,6 +147,13 @@ the end of the list is said.
   only for one chat: Telegram does not search those across chats.)
 - Alt+I, Chat info. Escape or Alt+B: back to where you were.
 
+Under the list of kinds is a button for each kind, and the one shown
+says it is pressed. Tab comes to them once: the Left and Right arrows go
+from one to the next, and Enter or Space shows that kind. Beside the
+Search box is Clear search. Under what was shared are buttons for the
+selected item: Open, Play (Stop playing while it plays), Save, Copy
+link, Go to the message, Say again, and More, which loads more.
+
 Sona Telegram asks TDLib for these with getChatMessageCount,
 searchChatMessages and searchMessages, a page of 50 at a time.
 
@@ -163,8 +173,42 @@ number when you can see it, and how many members or subscribers it has.
   an admin, a bot, or online. More are loaded as you go down. When the
   admins hid the members, or only admins may see them, you hear that
   instead.
-- Enter on a member: your private chat with them.
+- Enter on a member, or the button Open a chat with this member
+  (Alt+O): your private chat with them. More members (Alt+R) loads more.
 - Escape or Alt+B: back to where you were.
+
+
+Buttons
+-------
+
+Every action has a button as well as its key. Each button's name is
+read first, then what it does and its key (its tooltip, which is also
+what a screen reader reads as its description). Alt and the underlined
+letter presses a button, as do Space and Enter on it.
+
+- The list of chats: Open chat (Alt+O), Shared media (Alt+M), Chat info
+  (Alt+I).
+- A chat, after the message box: Send (Alt+S), Voice message (Alt+V).
+  For the selected message: Reply (Alt+R), Edit (Alt+E), Delete (Alt+D),
+  Play (Alt+P; it says Stop playing while it plays), Open attachment
+  (Alt+O), Save attachment (Alt+A), Say again (Alt+G). Then Older
+  messages (Alt+L), Newest message (Alt+W), Find in this chat (Alt+F),
+  Shared media, Chat info (Alt+I) and Back to chats (Alt+B).
+- While you reply, edit or record, one button beside the message box
+  stops it: Stop replying, Stop editing, or Throw away the voice
+  message.
+- The search in a chat: Find, Next older match, Next newer match and
+  Close search, beside the search box.
+- Shared media: a button for each kind; Clear search (Alt+C); Open
+  (Alt+O), Play (Alt+P), Save (Alt+S), Copy link (Alt+L), Go to the
+  message (Alt+G), Say again (Alt+N), More (Alt+M); Search all chats
+  (Alt+A), Chat info (Alt+I), Back (Alt+B).
+- Chat info: Copy the link (Alt+L), Shared media (Alt+M), Open a chat
+  with this member (Alt+O), More members (Alt+R), Back (Alt+B).
+- Help, Settings, Log out and Quit are in the menu bar (F10).
+
+Tab goes through a page in the order its parts are on the screen. From
+a list, Tab leaves the list instead of going through its rows.
 
 
 New messages
@@ -215,7 +259,8 @@ and checks the login, the chats, a chat's messages, sending, replying,
 editing, deleting, voice messages, attachments, shared media of every
 kind (counts, pages, search, all chats, open, save, play, copy, go to
 the message), chat info and members, new message notices, the Tab order
-and the names a screen reader reads.
+and the names a screen reader reads. It presses every button too, and
+checks that each does what its key does.
 
 Without Nix: Python 3, PyGObject, GTK 3, GStreamer (base and good
 plugins) and TDLib's libtdjson. Run `python3 -m sona_telegram`.

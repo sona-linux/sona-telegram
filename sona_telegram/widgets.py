@@ -47,6 +47,43 @@ class TextRow(Gtk.ListBoxRow):
         self.get_accessible().set_name(text)
 
 
+def describe(widget, shortcut="", about=""):
+    """What a control does and its key, in its tooltip and as what a
+    screen reader reads after its name (its accessible description)."""
+    parts = [about] if about else []
+    if shortcut:
+        parts.append("Shortcut: %s." % shortcut)
+    tip = " ".join(parts)
+    widget.set_tooltip_text(tip or None)
+    widget.get_accessible().set_description(tip)
+
+
+def button(text, callback, shortcut="", about=""):
+    """A button with a mnemonic (text has its underscore), for one thing
+    the keys do too; shortcut names those keys."""
+    b = Gtk.Button.new_with_mnemonic(text)
+    b.connect("clicked", lambda *_: callback())
+    describe(b, shortcut, about)
+    return b
+
+
+def button_row(*buttons):
+    row = Gtk.Box(spacing=8)
+    for b in buttons:
+        row.pack_start(b, False, False, 0)
+    return row
+
+
+def framed(title, child):
+    """A group with a name: the screen reader says it when the keyboard
+    comes into it."""
+    frame = Gtk.Frame(label=title)
+    frame.get_accessible().set_name(title)
+    child.set_border_width(4)
+    frame.add(child)
+    return frame
+
+
 def scrolled(widget, expand=True, height=0):
     sc = Gtk.ScrolledWindow()
     sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
