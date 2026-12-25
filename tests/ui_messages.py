@@ -241,16 +241,15 @@ def arriving(r):
     """The open chat's new messages are read out; another chat's gives a
     sound and a notice; a muted one stays quiet."""
     r.key("ctrl+End")
-    r.inject({"@type": "standinNewMessage", "chat_id": ALICE, "id": M(17), "sender": ALICE,
-              "text": "Are you still there?"})
+    r.new(ALICE, 1017, "Are you still there?")
     if r.expect("SAY Are you still there?", "a new message in the open chat is said") != "SAY Are you still there?":
         driver.fail("a message that has just come needs no time")
-    r.requested("viewMessages", lambda q: M(17) in q["message_ids"], "and marked read")
+    r.requested("viewMessages", lambda q: M(1017) in q["message_ids"], "and marked read")
     r.key("Down")
     r.expect("FOCUS list item|Are you still there?", "it stands at the end")
     r.key("alt+l")
     r.expect("SAY New messages of the open chat are not read out.", "Alt+L: not read out any more")
-    r.inject({"@type": "standinNewMessage", "chat_id": ALICE, "id": M(18), "sender": ALICE, "text": "Hello?"})
+    r.new(ALICE, 1018, "Hello?")
     r.never("SAY Hello?")
     r.key("alt+l")
     r.expect("SAY New messages of the open chat are read out.", "Alt+L: read out again")

@@ -244,12 +244,15 @@ class Writing:
             self.mute(chat_id, 0 if self.model.is_muted(chat_id) else 366 * 86400)
 
     def join_chat(self, chat_id):
-        self.ask({"@type": "joinChat", "chat_id": chat_id}, self.joined)
+        self.ask({"@type": "joinChat", "chat_id": chat_id},
+                 lambda result: self.joined(result, chat_id, self.model.chat(chat_id)))
 
-    def joined(self, result):
-        """What Telegram says to joining a chat."""
+    def joined(self, result, chat_id, name):
+        """What Telegram says to joining a chat. (Its number may be 0: of
+        some you know nothing before you are in.)"""
         kind = result.get("@type", "")
         if kind == "chatJoinResultRequestSent":
+            self.app.asked_to_join(chat_id, name)
             self.announce("The admins have to let you in. You hear when they did.")
         elif kind == "chatJoinResultDeclined":
             self.announce("You were not let in.")

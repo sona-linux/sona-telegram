@@ -101,6 +101,8 @@ HOME=$PWD/test-home NO_AT_BRIDGE=1 %{python3} -m unittest discover -s tests
 * Fri Dec 25 2026 The Sona team <packages@sonalinux.com> - 2.0.0-1
 - The window is laid out like Unigram, with its keys, and has most of what
   Unigram can do.
+- New messages and what counts as read go by Telegram's own rules: mentions,
+  muted topics, reminders, what came while the computer was off.
 
 * Fri Dec 25 2026 The Sona team <packages@sonalinux.com> - 1.3.0-1
 - First package for Fedora.

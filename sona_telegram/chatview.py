@@ -32,12 +32,14 @@ class ChatView:
         self.unread_row = None
         self.unread_from = 0
         self.turn = 0               # goes up with every chat that is opened
+        self.viewed = set()         # the messages of the open chat that you were on
         self.older_done = self.newer_done = False
         self.loading_older = self.loading_newer = False
         self.then_step = self.then_down = 0
         self.chosen_messages = None
         self.properties = {}        # message: what may be done with it
-        self.matches, self.match_index = [], 0
+        self.matches, self.match_index = [], 0      # what the search in the chat found
+        self.more_matches = None    # asks for the ones after them
         self.pinned = []
         self.pinned_at = 0
         self.said_reply, self.said_reply_at = None, 0.0     # see key_say_replied
@@ -157,8 +159,9 @@ class ChatView:
         self.jump_buttons = Buttons("Go to")
         self.mention_button = self.jump_buttons.put(button("Next mention", self.next_mention))
         self.reaction_button = self.jump_buttons.put(button("Next reaction", self.next_reaction))
+        self.vote_button = self.jump_buttons.put(button("Next vote", self.next_vote))
         self.newest_button = self.jump_buttons.put(button("Newest message", self.key_newest, keys.shortcut("newest")))
-        for b in (self.mention_button, self.reaction_button):
+        for b in (self.mention_button, self.reaction_button, self.vote_button):
             b.set_no_show_all(True)
         box.pack_start(strip(self.jump_buttons), False, False, 0)
         box.pack_start(self.writing_part(), False, False, 0)
@@ -184,10 +187,11 @@ class ChatView:
             self.title_button.get_accessible().set_description(
                 "Opens the chat's info. Shortcut: %s." % keys.shortcut("chat_info"))
         self.topics_button.set_visible(self.model.is_forum(self.current_chat))
-        c = self.model.chats.get(self.current_chat) or {}
+        c = self.model.counts(self.current_chat)
         before = self.jump_buttons.usable()
         for b, field, what in ((self.mention_button, "unread_mention_count", "mention"),
-                               (self.reaction_button, "unread_reaction_count", "reaction")):
+                               (self.reaction_button, "unread_reaction_count", "reaction"),
+                               (self.vote_button, "unread_poll_vote_count", "vote")):
             n = c.get(field) or 0
             b.set_visible(bool(n))
             b.set_label("Next %s, %d new" % (what, n))
@@ -261,11 +265,28 @@ class ChatView:
         self.title_button.grab_focus()
 
     # ----- opening and leaving -----
-    def open_chat(self, chat_id, target=0, topic=None, focus=True):
+    def open_chat(self, chat_id, target=0, topic=None, focus=True, info=None):
         """Opens a chat, or one topic of it; at the message target, when it
-        is given."""
-        if chat_id not in self.model.chats:
-            self.ask({"@type": "getChat", "chat_id": chat_id}, lambda _c: self.open_chat(chat_id, target, topic))
+        is given. info: what Telegram knows of these comments (a
+        messageThreadInfo), when that was asked for already."""
+        first = self.asked_first(chat_id, topic) if info is None else None
+        if first is not None:
+            turn, on_trail = self.turn, self.on_trail
+
+            def got(result):
+                if turn != self.turn:
+                    return                      # you opened another one meanwhile
+                if first["@type"] == "getChat" and result.get("@type") == "error":
+                    self.announce(wording.error_words(result))
+                    return
+                if result.get("@type") == "forumTopic":
+                    self.model.keep_topic(chat_id, result)
+                elif result.get("@type") == "chat":
+                    self.model.chats.setdefault(chat_id, result)
+                self.on_trail = on_trail
+                self.open_chat(chat_id, target, topic, focus, result if first["@type"] != "getChat" else None)
+                self.on_trail = False
+            self.app.client.request(first, got)
             return
         if self.model.is_forum(chat_id) and topic is None and not target:
             c = self.model.chats[chat_id]
@@ -280,10 +301,12 @@ class ChatView:
             elif focus:
                 self.focus_messages()
             return
+        kept = chat_id == self.current_chat
         if self.current_chat:
-            self.leave_chat(keep_open=chat_id == self.current_chat)
+            self.leave_chat(keep_open=kept)
         self.turn += 1
         self.current_chat = chat_id
+        self.viewed = set()
         if chat_id in self.recent_chats:
             self.recent_chats.remove(chat_id)
         self.recent_chats.append(chat_id)
@@ -293,11 +316,12 @@ class ChatView:
         m = self.model
         # An empty topic: all messages of a group that has topics.
         m.open_chat, m.open_topic, m.messages, m.shown = chat_id, topic or None, {}, set()
+        m.thread = info if m.thread_open() and (info or {}).get("@type") == "messageThreadInfo" else {}
         self.clear_messages()
         self.properties = {}
         self.older_done = self.newer_done = False
         self.loading_older = self.loading_newer = False
-        self.matches = []
+        self.matches, self.more_matches = [], None
         self.pinned, self.pinned_at = [], 0
         self.pinned_button.hide()
         self.search_bar.hide()
@@ -313,7 +337,9 @@ class ChatView:
         self.show_inline_buttons(None)
         if focus:
             self.message_list.grab_focus()
-        self.app.client.request({"@type": "openChat", "chat_id": chat_id})
+        if not kept:                # TDLib counts how often it was opened
+            self.app.client.request({"@type": "openChat", "chat_id": chat_id})
+        self.not_marked(chat_id)
         self.writing_opened()
         self.update_bars()
         self.load_start(target)
@@ -322,6 +348,28 @@ class ChatView:
         if row is not None and self.chat_list.get_selected_row() is not row:
             self.chat_list.select_row(row)
         self.update_chat(chat_id)
+
+    def asked_first(self, chat_id, topic):
+        """What Telegram has to say before a chat can be opened: the chat;
+        how far you read these comments, or this topic."""
+        kind = (topic or {}).get("@type")
+        if chat_id not in self.model.chats:
+            return {"@type": "getChat", "chat_id": chat_id}
+        if chat_id == self.current_chat and same_topic(topic or None, self.model.open_topic):
+            return None
+        if kind == "messageTopicThread":
+            return {"@type": "getMessageThread", "chat_id": chat_id, "message_id": topic["message_thread_id"]}
+        if kind == "messageTopicForum" and "last_read_inbox_message_id" not in self.model.topic_record(
+                chat_id, topic["forum_topic_id"]):
+            return {"@type": "getForumTopic", "chat_id": chat_id, "forum_topic_id": topic["forum_topic_id"]}
+        return None
+
+    def not_marked(self, chat_id):
+        """A chat that you marked as unread is not so any more once you
+        opened it."""
+        if (self.model.chats.get(chat_id) or {}).get("is_marked_as_unread"):
+            self.app.client.request({"@type": "toggleChatIsMarkedAsUnread", "chat_id": chat_id,
+                                     "is_marked_as_unread": False})
 
     def leave_chat(self, keep_open=False):
         """What has to be put away when a chat is left."""
@@ -339,7 +387,7 @@ class ChatView:
         self.current_chat = 0
         self.turn += 1
         m = self.model
-        m.open_chat, m.open_topic, m.messages, m.shown = 0, None, {}, set()
+        m.open_chat, m.open_topic, m.messages, m.shown, m.thread = 0, None, {}, set(), {}
         self.clear_messages()
         self.update_chat(chat_id)
 
@@ -387,6 +435,9 @@ class ChatView:
                 self.loading_older = self.loading_newer = False
                 return
             got = [m for m in result.get("messages") or [] if m]
+            if not got and not offset:
+                # Above the first comment stands what they are about.
+                got = [m for m in self.model.thread.get("messages") or [] if m and m["id"] not in self.model.messages]
             added = self.model.add_history(chat_id, got)
             for m in added:
                 self.add_message_row(m, lines=False)
@@ -399,12 +450,13 @@ class ChatView:
         """The first messages: around the target, around the first unread
         one, or the newest."""
         c = self.model.chats.get(self.current_chat) or {}
+        unread = self.model.counts(self.current_chat).get("unread_count")
         read = self.model.last_read(self.current_chat)
         # Nothing new: back to where you were, when that was further up.
-        self.resume = 0 if self.model.open_topic or c.get("unread_count") else self.app.positions.get(self.current_chat)
+        self.resume = 0 if self.model.open_topic or unread else self.app.positions.get(self.current_chat)
         if self.resume >= (c.get("last_message") or {}).get("id", 0):
             self.resume = 0
-        around = target or (read if c.get("unread_count") and read else self.resume)
+        around = target or (read if unread and read else self.resume)
         rounds = []
 
         def first(_added, got):
@@ -737,16 +789,27 @@ class ChatView:
 
     # ----- read, and new ones -----
     def mark_read(self, message_id):
-        ids = self.model.unread_up_to(self.current_chat, message_id)
-        if ids:
-            self.app.client.request({"@type": "viewMessages", "chat_id": self.current_chat, "message_ids": ids,
-                                     "source": {"@type": "messageSourceForumTopicHistory" if self.model.open_topic
-                                                else "messageSourceChatHistory"},
-                                     "force_read": True})
-            if not self.model.open_topic:
-                chat = self.model.chats.get(self.current_chat)
-                if chat is not None:
-                    chat["last_read_inbox_message_id"] = max(ids)
+        """You are on a message. Telegram counts everything up to it as
+        read then; but a mention of you, a reaction or a vote as seen only
+        in the message that is named."""
+        m = self.model.find(message_id)
+        unread = self.model.unread_up_to(self.current_chat, message_id)
+        if m is None or not (unread or self.model.has_news(m) or message_id not in self.viewed):
+            return
+        self.viewed.add(message_id)
+        # One that is still on its way is no place to read up to.
+        ids = unread[-1:] if m.get("sending_state") else [message_id]
+        if not ids:
+            return
+        self.app.client.request({"@type": "viewMessages", "chat_id": self.current_chat, "message_ids": ids,
+                                 "source": {"@type": {
+                                     "messageTopicForum": "messageSourceForumTopicHistory",
+                                     "messageTopicThread": "messageSourceMessageThreadHistory"}.get(
+                                         (self.model.open_topic or {}).get("@type"), "messageSourceChatHistory")},
+                                 "force_read": True})
+        if unread:
+            self.model.read_to(self.current_chat, message_id)
+            self.update_header()
 
     def reading(self, message):
         """Whether you are where this message is, with the window in front."""
@@ -754,12 +817,15 @@ class ChatView:
                 and self.page() == "chat")
 
     def message_arrived(self, m):
-        """A new message in the chat you have open, window in front."""
-        if m.get("is_outgoing"):
+        """A new message in the chat you have open, window in front. Once
+        it is read out, it counts as read; but not while older ones wait
+        for you, for they would then count as read too."""
+        if self.model.me and self.model.user_of(m["chat_id"]) == self.model.me:
+            return                  # you put it there yourself, on another device
+        if not self.app.settings["read_open"] or self.app.settings["speak"] == "off":
             return
-        if self.app.settings["read_open"] and self.app.settings["speak"] != "off":
-            self.announce(self.words_of(m, when=False))
-        if self.newer_done:
+        self.announce(self.words_of(m, when=False))
+        if self.newer_done and (self.model.first_unread(self.current_chat) or {}).get("id") == m["id"]:
             self.mark_read(m["id"])
 
     def key_auto_read(self):
@@ -843,13 +909,17 @@ class ChatView:
             else:
                 self.announce("There are no more.")
         self.ask(dict(query, **{"@type": "searchChatMessages", "chat_id": self.current_chat, "query": "",
-                                "from_message_id": 0, "offset": 0, "limit": 20}), answer)
+                                "topic_id": self.model.open_topic, "from_message_id": 0, "offset": 0, "limit": 20}),
+                 answer)
 
     def next_mention(self):
         self.jump({"filter": {"@type": "searchMessagesFilterUnreadMention"}})
 
     def next_reaction(self):
         self.jump({"filter": {"@type": "searchMessagesFilterUnreadReaction"}})
+
+    def next_vote(self):
+        self.jump({"filter": {"@type": "searchMessagesFilterUnreadPollVote"}})
 
     # ----- search in a chat -----
     def key_find(self):
@@ -861,7 +931,7 @@ class ChatView:
 
     def close_search(self):
         self.search_bar.hide()
-        self.matches = []
+        self.matches, self.more_matches = [], None
         self.focus_messages()
 
     def key_find_in_chat(self):
@@ -869,21 +939,37 @@ class ChatView:
         if not words:
             self.announce("Type what to look for.")
             return
-        turn = self.turn
+        self.matches, self.match_index, self.more_matches = [], 0, None
 
-        def answer(result):
-            if turn != self.turn:
-                return
-            self.matches = [m["id"] for m in result.get("messages") or []]
-            self.match_index = 0
+        def first(result):
             if not self.matches:
                 self.announce("Nothing found.")
                 return
             total = max(result.get("total_count", 0), len(self.matches))
             self.announce(wording.plural(total, "message") + " found. F3 goes to the next.")
             self.go_to_message(self.matches[0])
-        self.ask({"@type": "searchChatMessages", "chat_id": self.current_chat, "topic_id": self.model.open_topic,
-                  "query": words, "from_message_id": 0, "offset": 0, "limit": 100}, answer)
+        self.find_from(self.current_chat, words, None, first)
+
+    def find_from(self, chat_id, words, place, then):
+        """Looks for words in the chat, from a place that Telegram named
+        on. It finds a hundred at most at a time; those of secret chats,
+        which it does not have, are found by TDLib itself."""
+        if self.model.is_secret(chat_id):
+            query, on = {"@type": "searchSecretMessages", "offset": place or "", "limit": 100}, "next_offset"
+        else:
+            query, on = {"@type": "searchChatMessages", "topic_id": self.model.open_topic,
+                         "from_message_id": place or 0, "offset": 0, "limit": 100}, "next_from_message_id"
+
+        found = self.matches
+
+        def answer(result):
+            if found is not self.matches:
+                return                  # you look for something else now, or are elsewhere
+            found.extend(m["id"] for m in result.get("messages") or [] if m and m["id"] not in found)
+            place = result.get(on)
+            self.more_matches = (lambda then: self.find_from(chat_id, words, place, then)) if place else None
+            then(result)
+        self.ask(dict(query, chat_id=chat_id, query=words), answer)
 
     def key_next_match(self):
         return self.step_match(1)
@@ -896,6 +982,10 @@ class ChatView:
             self.announce("Search first, with Control+F.")
             return
         new = self.match_index + step
+        if new >= len(self.matches) and self.more_matches:
+            more, self.more_matches = self.more_matches, None
+            more(lambda _result: self.step_match(step))
+            return
         if not 0 <= new < len(self.matches):
             self.announce("No more found.")
             return

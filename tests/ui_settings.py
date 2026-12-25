@@ -121,6 +121,13 @@ def notifications(r):
                 and q["notification_settings"]["mute_for"] > 0, "all private chats muted")
     r.key("space")
     r.requested("setScopeNotificationSettings", lambda q: q["notification_settings"]["mute_for"] == 0, "and not muted")
+    r.tab_to("check box|Messages that mention me, also in muted groups")
+    r.key("space")
+    r.requested("setScopeNotificationSettings", lambda q: q["scope"]["@type"] == "notificationSettingsScopeGroupChats"
+                and q["notification_settings"]["disable_mention_notifications"], "muted groups are all quiet")
+    r.expect("SAY Off.", "said")
+    r.key("space")
+    r.expect("SAY On.", "and on again")
 
 
 def privacy(r):

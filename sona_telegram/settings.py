@@ -73,9 +73,13 @@ def rules_words(rules):
 
 def rules_of(who, always, never, old=None):
     """The rules for that. The ones Sona Telegram has no words for (whole
-    groups, bots, Premium) stay as they were."""
-    keep = [r for r in (old or {}).get("rules") or [] if r.get("@type", "")[len("userPrivacySettingRule"):] in (
-        "AllowBots", "AllowPremiumUsers", "AllowChatMembers", "RestrictBots", "RestrictChatMembers")]
+    groups, bots, Premium) stay as they were. So does "not my contacts",
+    as long as it is about everybody."""
+    kinds = ["AllowBots", "AllowPremiumUsers", "AllowChatMembers", "RestrictBots", "RestrictChatMembers"]
+    if who == EVERYBODY:
+        kinds.append("RestrictContacts")
+    keep = [r for r in (old or {}).get("rules") or []
+            if r.get("@type", "")[len("userPrivacySettingRule"):] in kinds]
     rules = []
     if always:
         rules.append({"@type": "userPrivacySettingRuleAllowUsers", "user_ids": always})
@@ -311,9 +315,9 @@ class SettingsPages:
             self.announce("Sona Telegram starts when you log in." if on
                           else "Sona Telegram does not start when you log in any more.")
 
-        def scope(key, kind, on):
+        def scope(key, kind, field, value, on):
             old = dict(self.model.scopes.get(key) or {})
-            old.update({"@type": "scopeNotificationSettings", "mute_for": 0 if on else 366 * DAY})
+            old.update({"@type": "scopeNotificationSettings", field: value})
             self.ask({"@type": "setScopeNotificationSettings", "scope": {"@type": kind},
                       "notification_settings": old}, done="On." if on else "Off.")
 
@@ -329,8 +333,13 @@ class SettingsPages:
             self.add_words(box, "These count on all your devices. A chat that is muted stays quiet.")
             for key, words, kind in SCOPES:
                 self.add_check(box, "Messages in " + words.lower(), not self.model.scope_mute.get(key),
-                               lambda on, k=key, t=kind: scope(k, t, on),
+                               lambda on, k=key, t=kind: scope(k, t, "mute_for", 0 if on else 366 * DAY, on),
                                "Chats that you muted or unmuted yourself keep that.")
+            for words, field in (("Messages that mention me, also in muted groups", "disable_mention_notifications"),
+                                 ("Pinned messages, also in muted groups",
+                                  "disable_pinned_message_notifications")):
+                self.add_check(box, words, not (self.model.scopes.get("group") or {}).get(field),
+                               lambda on, f=field: scope("group", SCOPES[1][2], f, not on, on))
             self.add_check(box, "When somebody from my contacts comes to Telegram",
                            not self.model.options.get("disable_contact_registered_notifications"),
                            lambda on: self.set_option("disable_contact_registered_notifications", not on))

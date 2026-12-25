@@ -66,6 +66,45 @@ def older_and_newer(r):
     r.expect("SAY This is the first message of the chat.", "Up at the very first")
 
 
+def folder_later(r):
+    """Telegram wants a rest: the chats of a folder come a little later."""
+    r.key("alt+1")
+    r.fail_next("loadChats", "Too Many Requests: retry after 5", 429)
+    r.key("ctrl+2")
+    r.requested("loadChats", lambda q: q["chat_list"].get("chat_folder_id") == 1, "a folder, whose chats don't come")
+    r.wait_for(lambda: len(r.asked("loadChats", lambda q: q["chat_list"].get("chat_folder_id") == 1)) > 1,
+               "asked again by itself")
+    r.on("list item|Alice Example", "and they are there")
+    r.key("ctrl+1")
+
+
+def not_all(r):
+    """Telegram takes only some of the messages that you forward, or
+    none."""
+    def forward(before):
+        r.open_chat("Book Club")
+        r.key("ctrl+End", "ctrl+space")
+        r.expect("SAY Chosen. 1 message in all.", "a message")
+        r.press_to("Up", "list item|Bob Example: Welcome everyone", 8)
+        r.key("space")
+        r.expect("SAY Chosen. 2 messages in all.", "and another one")
+        before()
+        r.key("alt+f")
+        r.expect("FOCUS list item|Saved Messages", "to forward")
+        r.key("space")
+        r.tab_to("button|Forward")
+        r.key("Return")
+    forward(lambda: r.inject({"@type": "standinCan", "id": M(41), "can": {"can_be_forwarded": False}}) or time.sleep(0.4))
+    r.expect("SAY Forwarded to Saved Messages.", "one went")
+    r.expect("SAY 1 message could not be forwarded.", "and one did not: both are said")
+    r.inject({"@type": "standinCan", "id": M(41), "can": {}})
+    said = len(r.lines())
+    forward(lambda: r.fail_next("forwardMessages", "CHAT_FORWARDS_RESTRICTED"))
+    r.expect("SAY ", "Telegram says no: that is said")
+    if any("Forwarded" in x for x in r.lines()[said:]):
+        driver.fail("it said that they were forwarded: " + r.lines()[-1])
+
+
 def gone_messages(r):
     """A reply to a message that is gone, one in another chat, and one
     that you can't see but for its words."""
@@ -306,8 +345,8 @@ def mouse(r):
 
 def run(r):
     r.open()
-    driver.through(r, older_and_newer, gone_messages, progress, pictures, back_and_forward, bots_of_a_group, joining,
-                   scheduled, closing, mouse)
+    driver.through(r, older_and_newer, folder_later, gone_messages, not_all, progress, pictures, back_and_forward,
+                   bots_of_a_group, joining, scheduled, closing, mouse)
 
 
 if __name__ == "__main__":

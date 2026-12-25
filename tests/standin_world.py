@@ -209,10 +209,9 @@ def chats():
                action_bar={"@type": "chatActionBarReportAddBlock", "can_unarchive": True}),
         a_chat(CLUB, "Book Club", {"@type": "chatTypeBasicGroup", "basic_group_id": 100}, M(41), 1,
                unread_mention_count=1),
-        a_chat(NEWS, "Sona News", supergroup(200, True), M(51), can_be_deleted_for_all_users=True),
+        a_chat(NEWS, "Sona News", supergroup(200, True), M(51)),
         a_chat(TALK, "Sona News Chat", supergroup(201), M(190), 60, can_be_reported=True),
-        a_chat(USERS, "Sona Users", supergroup(300), M(420), 3, view_as_topics=True,
-               can_be_deleted_for_all_users=True, pending_join_requests={
+        a_chat(USERS, "Sona Users", supergroup(300), M(420), 3, view_as_topics=True, pending_join_requests={
                    "@type": "chatJoinRequestsInfo", "total_count": 1, "user_ids": [8]}),
     )}
 
@@ -224,11 +223,12 @@ def basic_groups():
 def supergroups():
     return {
         200: {"@type": "supergroup", "id": 200, "is_channel": True, "member_count": READERS + 1, "date": NOW - 90 * DAY,
-              "usernames": usernames("sonanews"), "status": OWNER, "has_linked_chat": True},
+              "usernames": usernames("sonanews"), "status": OWNER, "has_linked_chat": True,
+              "join_to_send_messages": True},
         201: {"@type": "supergroup", "id": 201, "is_channel": False, "member_count": 12, "date": NOW - 90 * DAY,
               "status": MEMBER, "has_linked_chat": True},
         300: {"@type": "supergroup", "id": 300, "is_channel": False, "member_count": 4, "date": NOW - 60 * DAY,
-              "usernames": usernames("sonausers"), "status": OWNER, "is_forum": True},
+              "usernames": usernames("sonausers"), "status": OWNER, "is_forum": True, "join_to_send_messages": True},
     }
 
 
@@ -282,7 +282,8 @@ def shared_media():
             "type": {"@type": "linkPreviewTypeArticle"}}), 4600),
         msg(M(37), CLUB, ALICE, {"@type": "messagePhoto", "photo": photo(513, 90000),
                                  "caption": text("The cover")}, 4500, is_pinned=True),
-        msg(M(38), CLUB, BOB, plain("@sam_tester can you bring chairs?", ("Mention", "@sam_tester")), 4400),
+        msg(M(38), CLUB, BOB, plain("@sam_tester can you bring chairs?", ("Mention", "@sam_tester")), 4400,
+            contains_unread_mention=True),
         msg(M(39), CLUB, ALICE, {"@type": "messageChatChangePhoto", "photo": {
             "@type": "chatPhoto", "id": "77", "added_date": NOW - 4300 * 60,
             "sizes": [{"@type": "photoSize", "type": "c", "width": 640, "height": 640,

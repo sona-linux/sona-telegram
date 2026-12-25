@@ -151,7 +151,8 @@ class Links:
             about.append("Its admins decide who comes in")
         if self.question("Join the %s %s?" % (kind, info.get("title", "")), wording.sentences(about) + ".",
                          (("_Join", 1),)):
-            self.ask({"@type": "joinChatByInviteLink", "invite_link": link}, self.joined)
+            self.ask({"@type": "joinChatByInviteLink", "invite_link": link},
+                     lambda result: self.joined(result, info.get("chat_id", 0), info.get("title", "")))
 
     def folder_invited(self, info, link):
         missing = info.get("missing_chat_ids") or []

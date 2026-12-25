@@ -25,6 +25,10 @@ def as_words(r):
     r.expect("SAY It says: See you at six.", "and said when they come")
     r.key("Up", "Down")
     r.expect("See you at six.", "the message has them too", kind="FOCUS")
+    r.choose("Write down what it says")
+    r.expect("SAY It says: See you at six.", "once more: said at once")
+    if len(r.asked("recognizeSpeech")) != 1:
+        driver.fail("Telegram was asked twice")
 
 
 def captions(r):
@@ -180,7 +184,7 @@ def joining(r):
     """A channel that you found by its link: read, then joined."""
     r.inject({"@type": "updateSupergroup", "supergroup": {
         "@type": "supergroup", "id": 201, "is_channel": False, "member_count": 12, "has_linked_chat": True,
-        "status": {"@type": "chatMemberStatusLeft"}}})
+        "join_to_send_messages": True, "status": {"@type": "chatMemberStatusLeft"}}})
     r.open_chat("Sona News Chat")
     r.tab_to("button|Join")
     r.key("space")

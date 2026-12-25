@@ -39,6 +39,27 @@ def back_again(r):
     r.never("While you were away")
     r.connection("Ready")
     r.expect("SAY 3 new messages on Telegram, in 2 chats.", "how many came, and in how many chats")
+    r.connection("Updating")
+    r.new(CLUB, 123, "Read on the phone", BOB)
+    r.new(CLUB, 124, "Written yesterday", BOB, date=world.NOW - 86400)
+    r.inject({"@type": "updateChatReadInbox", "chat_id": CLUB, "last_read_inbox_message_id": M(123), "unread_count": 1})
+    r.connection("Ready")
+    r.expect("SAY 1 new message on Telegram, in 1 chat.", "but not what you read on another device")
+
+
+def from_telegram(r):
+    """What Telegram itself wants you to know."""
+    def tell(kind, words):
+        r.inject({"@type": "updateServiceNotification", "type": kind, "content": world.plain(words)})
+    tell("NEWS", "New terms of service.")
+    r.expect("TEXT New terms of service.", "shown in a window")
+    r.key("Escape")
+    r.on("list item|", "Escape closes it")
+    tell("AUTH_KEY_DROP_DUPLICATE", "Somebody else may use this login.")
+    r.expect("FOCUS button|Cancel", "when somebody else may have this login: a question")
+    r.tab_to("button|Log out", back=True)
+    r.key("Escape")
+    r.on("list item|", "Escape: you stay")
 
 
 def people(r):
@@ -75,10 +96,11 @@ def mentions(r):
     r.expect("FOCUS list item|Bob Example: @sam_tester can you bring chairs?", "Next mention goes there")
     r.requested("searchChatMessages", lambda q: (q.get("filter") or {}).get("@type") == "searchMessagesFilterUnreadMention"
                 and q["chat_id"] == CLUB, "Telegram knows where")
-    r.inject({"@type": "updateMessageMentionRead", "chat_id": CLUB, "message_id": M(38), "unread_mention_count": 0})
+    r.requested("viewMessages", lambda q: q["chat_id"] == CLUB and q["message_ids"] == [M(38)],
+                "you are on it: seen, though newer ones were read before")
     r.key("Tab")
     r.expect("FOCUS button|", "the buttons of the message")
-    r.wait_for(lambda: not any("Next mention" in x for x in go_round(r)), "read: the button is gone")
+    r.wait_for(lambda: not any("Next mention" in x for x in r.go_round()), "and the button is gone")
     r.inject({"@type": "updateMessageUnreadReactions", "chat_id": CLUB, "message_id": M(42),
               "unread_reaction_count": 1, "unread_reactions": [
                   {"@type": "unreadReaction", "type": {"@type": "reactionTypeEmoji", "emoji": "\u2764"},
@@ -87,18 +109,6 @@ def mentions(r):
     r.press_to("Tab", "button|Next reaction, 1 new", 20)
     r.key("space")
     r.expect("SAY There are no more.", "nothing there after all: said")
-
-
-def go_round(r):
-    """All the Tab stops, from here round to here."""
-    first = r.last_focus()
-    out = [first]
-    for _ in range(40):
-        r.key("Tab")
-        if r.last_focus() == first:
-            break
-        out.append(r.last_focus())
-    return out
 
 
 def voices(r):
@@ -164,7 +174,7 @@ def edits(r):
 
 def run(r):
     r.open()
-    driver.through(r, many, back_again, people, mentions, voices, once, edits)
+    driver.through(r, many, back_again, from_telegram, people, mentions, voices, once, edits)
 
 
 if __name__ == "__main__":

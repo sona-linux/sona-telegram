@@ -11,6 +11,8 @@ from .pages import PageList
 class Topics:
     """Topics of a group (a part of window.Window)."""
 
+    topic_list = (0, None)      # the group whose topics are shown, and its PageList
+
     def topic_name(self, topic):
         kind = (topic or {}).get("@type")
         if kind == "messageTopicForum":
@@ -48,13 +50,34 @@ class Topics:
     def open_topics(self, chat_id, leave=False):
         """The list of a group's topics, as a page. With leave, the open
         topic is closed: you come from it, and go on to the chats."""
+        order = []
+
+        def ask(then, date=0, message_id=0, topic_id=0):
+            self.ask({"@type": "getForumTopics", "chat_id": chat_id, "query": "", "offset_date": date,
+                      "offset_message_id": message_id, "offset_forum_topic_id": topic_id, "limit": 100}, then)
+
+        def keep(result):
+            """Keeps the topics that came; those that are new here."""
+            new = [tid for tid in (self.model.keep_topic(chat_id, t) for t in result.get("topics") or [])
+                   if tid not in order]
+            order.extend(new)
+            total = result.get("total_count", 0)
+            if new and not 0 < total <= len(order):
+                ask(more, result.get("next_offset_date", 0), result.get("next_offset_message_id", 0),
+                    result.get("next_offset_forum_topic_id", 0))
+            return new
+
+        def more(result):
+            """A large group gives its topics a hundred at a time: the rest
+            comes while you are on the list."""
+            shown, lst = self.topic_list
+            if shown == chat_id and lst.get_parent() is not None:
+                for tid in keep(result):
+                    lst.put(tid, self.topic_words(chat_id, tid))
+
         def got(result):
-            known = self.model.topics.setdefault(chat_id, {})
-            order = []
-            for t in result.get("topics") or []:
-                tid = (t.get("info") or {}).get("forum_topic_id")
-                known[tid] = t
-                order.append(tid)
+            keep(result)
+            self.not_marked(chat_id)
             manage = self.model.may(chat_id, "can_manage_topics")
             here = (self.model.open_topic or {}).get("forum_topic_id") if self.current_chat == chat_id else None
             if leave and self.current_chat == chat_id:
@@ -78,12 +101,11 @@ class Topics:
                 if row is not None:
                     lst.list.select_row(row)
             self.open_page("Topics of " + self.model.chat(chat_id), fill)
-        self.ask({"@type": "getForumTopics", "chat_id": chat_id, "query": "", "offset_date": 0,
-                  "offset_message_id": 0, "offset_forum_topic_id": 0, "limit": 100}, got)
+        ask(got)
 
     def topic_changed(self, chat_id, tid):
         """New words for the topic's row, when the list is there."""
-        shown, lst = getattr(self, "topic_list", (0, None))
+        shown, lst = self.topic_list
         if chat_id == shown and lst.get_parent() is not None and lst.row_of(tid) is not None:
             lst.put(tid, self.topic_words(chat_id, tid))
 
@@ -99,6 +121,7 @@ class Topics:
             ("Open", lambda: self.open_chat(chat_id, topic={"@type": "messageTopicForum", "forum_topic_id": tid})),
             manage and ("Unpin" if t.get("is_pinned") else "Pin", lambda: self.ask(
                 dict(q, **{"@type": "toggleForumTopicIsPinned", "is_pinned": not t.get("is_pinned")}), again)),
+            t.get("unread_count") and ("Mark as read", lambda: self.topic_seen(chat_id, tid, True)),
             ("Unmute" if muted else "Mute", lambda: self.ask(dict(q, **{
                 "@type": "setForumTopicNotificationSettings", "notification_settings": dict(
                     t.get("notification_settings") or {}, **{"@type": "chatNotificationSettings",
@@ -110,6 +133,25 @@ class Topics:
                 dict(q, **{"@type": "toggleForumTopicIsClosed", "is_closed": not info.get("is_closed")}), again)),
             None, self.model.may(chat_id, "can_delete_messages") and not info.get("is_general") and (
                 "Delete...", lambda: self.delete_topic(chat_id, tid))]
+
+    def topic_seen(self, chat_id, tid, say=False):
+        """All messages of a topic count as read."""
+        topic = self.model.topic_record(chat_id, tid)
+        last = (topic.get("last_message") or {}).get("id")
+        if last and topic.get("unread_count"):
+            self.model.topic_read(topic, last)
+            self.ask({"@type": "viewMessages", "chat_id": chat_id, "message_ids": [last],
+                      "source": {"@type": "messageSourceForumTopicHistory"}, "force_read": True},
+                     done="Marked as read." if say else "")
+            self.topic_changed(chat_id, tid)
+
+    def topics_seen(self, chat_id):
+        """All messages in all topics of a group count as read."""
+        def got(result):
+            for t in result.get("topics") or []:
+                self.topic_seen(chat_id, self.model.keep_topic(chat_id, t))
+        self.ask({"@type": "getForumTopics", "chat_id": chat_id, "query": "", "offset_date": 0,
+                  "offset_message_id": 0, "offset_forum_topic_id": 0, "limit": 100}, got, fail=False)
 
     def new_topic(self, chat_id):
         name = self.ask_text("New topic", "Name of the topic", ok="_Make it")
