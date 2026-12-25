@@ -62,10 +62,11 @@ class Actions:
 
     def allowed(self, m):
         """The properties of a message, waited for when they are not here."""
-        got = self.properties.get(m["id"])
+        here = m["chat_id"] == self.current_chat        # (they are kept for the open chat only)
+        got = self.properties.get(m["id"]) if here else None
         if got is None:
             got = self.ask_now({"@type": "getMessageProperties", "chat_id": m["chat_id"], "message_id": m["id"]})
-            if got is not None:
+            if got is not None and here:
                 self.properties[m["id"]] = got
         return got or {}
 
@@ -556,11 +557,18 @@ class Actions:
 
     def key_forward_message(self):
         found = [m for m in self.acted_on() if not wording.is_service(m)]
-        if not found:
-            return
+        went = self.forward(found) if found else None
+        if went:
+            self.stop_choosing_messages(quiet=True)
+        if went is not None:
+            self.focus_messages()
+
+    def forward(self, found):
+        """Asks where these messages of one chat go. None: they may not be
+        forwarded; False: you chose no chat."""
         if any(not self.allowed(m).get("can_be_forwarded", True) for m in found[:20]):
             self.announce("This chat does not let its messages be forwarded.")
-            return
+            return None
 
         ids = sorted(m["id"] for m in found)
         parts = [ids[n:n + AT_ONCE] for n in range(0, len(ids), AT_ONCE)]
@@ -593,35 +601,41 @@ class Actions:
                         "@type": "forwardMessages", "chat_id": chat_id, "from_chat_id": found[0]["chat_id"],
                         "message_ids": part, "options": {"@type": "messageSendOptions"},
                         "send_copy": checks["copy"], "remove_caption": False}, answer)
-        if self.where_to("Forward %s" % (wording.plural(len(found), "message") if len(found) > 1 else "to"), "_Forward",
-                         go, many=True, comment="Your words with it", checks=[("copy", "Without saying whose it is")]):
-            self.stop_choosing_messages(quiet=True)
-        self.focus_messages()
+        return self.where_to("Forward %s" % (wording.plural(len(found), "message") if len(found) > 1 else "to"),
+                             "_Forward", go, many=True, comment="Your words with it",
+                             checks=[("copy", "Without saying whose it is")])
 
     def key_delete(self):
         found = self.acted_on()
-        if not found:
-            return
+        if found and self.delete(found):
+            self.stop_choosing_messages(quiet=True)
+
+    def delete(self, found):
+        """Asks, and deletes these messages of one chat; whether it does."""
         can = [self.allowed(m) for m in found[:100]]
         me = all(c.get("can_be_deleted_only_for_self", True) for c in can)
         everyone = all(c.get("can_be_deleted_for_all_users", True) for c in can)
         if not me and not everyone:
             self.announce("You can't delete that.")
-            return
+            return False
         chat_id = found[0]["chat_id"]
+        one = len(found) == 1
+        about = [wording.shorten(self.model.message_words(found[0]), 200)] if one else []
         both = "Delete for _everyone" if not self.model.is_private(chat_id) else "Delete for _both of us"
         if self.model.user_of(chat_id) == self.model.me or not (me and everyone):
             buttons = [("_Delete", 1 if everyone else 2)]
+            if self.model.user_of(chat_id) != self.model.me:
+                about.append("%s for everyone." % ("It goes" if one else "They go") if everyone else
+                             "%s only for you: the others keep %s." % (
+                                 ("It goes", "it") if one else ("They go", "them")))
         else:
             buttons = [(both, 1), ("Delete for _me only", 2)]
-        answer = self.question(
-            "Delete this message?" if len(found) == 1 else "Delete %s?" % wording.plural(len(found), "message"),
-            wording.shorten(self.model.message_words(found[0]), 200) if len(found) == 1 else "", buttons)
-        if not answer:
-            return
-        self.stop_choosing_messages(quiet=True)
-        self.ask({"@type": "deleteMessages", "chat_id": chat_id, "message_ids": [m["id"] for m in found],
-                  "revoke": answer == 1}, done="Message deleted." if len(found) == 1 else "Deleted.")
+        answer = self.question("Delete this message?" if one else "Delete %s?" % wording.plural(len(found), "message"),
+                               wording.sentences(about), buttons)
+        if answer:
+            self.ask({"@type": "deleteMessages", "chat_id": chat_id, "message_ids": [m["id"] for m in found],
+                      "revoke": answer == 1}, done="Message deleted." if len(found) == 1 else "Deleted.")
+        return bool(answer)
 
     def report_chat(self, chat_id, ids=(), option="", text=""):
         """Telegram asks one question after the other, until it knows."""

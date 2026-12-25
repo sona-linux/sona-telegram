@@ -231,7 +231,9 @@ what was shared; more are loaded as you go down.
 
 - Enter: open it, or play it. Control+O: open it with the usual program.
   Control+S: save it. Control+L: copy a link. Control+G: go to the
-  message. F2: say it again.
+  message. Delete: delete it, after a question. F2: say it again.
+- The menu key, or the buttons under the list: all of these, and
+  Forward.
 - Typing a letter, or Control+F: the Search box.
 - Alt+A, Search all chats: the same kinds from all your chats.
 

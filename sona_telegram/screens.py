@@ -114,6 +114,7 @@ class SharedScreens:
         self.media_list.connect("row-selected", self.media_selected)
         self.media_list.connect("row-activated", lambda *_: self.key_media_activate())
         self.media_list.connect("focus-in-event", self.empty_list_focused)
+        menus.on_menu_key(self.media_list, self.media_menu)
         self.media_placeholder = label("Loading.")
         self.media_placeholder.show()
         self.media_list.set_placeholder(self.media_placeholder)
@@ -127,6 +128,8 @@ class SharedScreens:
             button("_Save", self.key_media_save, "Control+S", "Saves it in your Downloads folder."),
             button("Copy _link", self.key_media_copy_link, "Control+L"),
             button("_Go to the message", self.key_media_go, "Control+G"),
+            button("Fo_rward...", self.media_forward, "Alt+R", "To another chat."),
+            button("_Delete...", self.key_media_delete, "Delete"),
             button("Say agai_n", self.key_media_repeat, "F2"),
             button("_More", self.media_more_clicked, "Down, at the end of the list",
                    "Loads more of this kind."),
@@ -795,6 +798,32 @@ class SharedScreens:
             self.go_to_message(mid)
         else:
             self.open_chat(chat_id, target=mid)
+
+    def media_forward(self):
+        m = self.need_item()
+        if m is not None:
+            self.forward([m])
+
+    def key_media_delete(self):
+        m = self.need_item()
+        if m is not None:
+            self.delete([m])
+
+    def media_menu(self):
+        """What can be done with the selected item."""
+        m = self.need_item()
+        if m is None:
+            return []
+        can, file, link = self.allowed(m), attachment(m)[0], shared.link_url(m)
+        return [
+            shared.can_play(m) and ("Play", lambda: self.play_voice(m), "Enter"),
+            (file or link) and ("Open", self.key_media_open, "Control+O"),
+            file and m.get("can_be_saved", True) and ("Save", self.key_media_save, "Control+S"),
+            link and ("Copy link", self.key_media_copy_link, "Control+L"),
+            ("Go to the message", self.key_media_go, "Control+G"),
+            can.get("can_be_forwarded") and ("Forward...", self.media_forward),
+            (can.get("can_be_deleted_only_for_self") or can.get("can_be_deleted_for_all_users")) and (
+                "Delete...", self.key_media_delete, "Delete")]
 
     # ---------- Chat info ----------
     def open_info(self, chat_id):

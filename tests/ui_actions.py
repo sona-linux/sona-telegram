@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The rarer things in the menu of a message: a voice message as words,
-changing a caption, links to messages, who has seen it, reporting, ending
-a poll, sticker sets, logging in on a website, deleting all of somebody's
+changing a message and a caption, links to messages, who has seen it,
+reporting, ending a poll, sticker sets, logging in on a website, deleting all of somebody's
 messages, and joining. One of the window tests: ui_test.py runs them all.
 
     python3 tests/ui_actions.py tests/standin_td.py [COMMAND]
@@ -13,7 +13,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import driver  # noqa: E402
-from standin_world import ALICE, BOB, BOT, CLUB, M, NEWS, TALK, USERS  # noqa: E402
+from standin_world import ALICE, BOB, BOT, CLUB, M, ME, NEWS, TALK, USERS, photo, sticker, text  # noqa: E402
 
 
 def as_words(r):
@@ -55,6 +55,55 @@ def captions(r):
     r.expect("SAY Saved.", "said")
     r.key("alt+2")
     r.expect("FOCUS list item|You, not seen: File: plan.txt, 4 bytes: The new plan. Edited. Sent ", "the message has them")
+
+
+def editing(r):
+    """What a changed message keeps: how its link is shown, and where the
+    words of a photo stand. A message that is one emoji."""
+    def mine(number, content, words):
+        r.new(ALICE, number, content, sender=ME, is_outgoing=True)
+        r.key("alt+2", "End")
+        r.wait_for(lambda: words in r.last_focus() or r.key("End"), "your message: " + words)
+        r.key("BackSpace")
+        r.expect("FOCUS text|Message, editing your message", "to change")
+    r.open_chat("Alice Example")
+    look = {"@type": "linkPreviewOptions", "is_disabled": False, "url": "https://sona.example/new",
+            "force_small_media": True, "force_large_media": False, "show_above_text": True}
+    mine(1620, {"@type": "messageText", "text": text("Read https://sona.example/new now"), "link_preview_options": look},
+         "Read https://sona.example/new now")
+    r.key("End")
+    r.type(" please")
+    r.key("Return")
+    r.requested("editMessageText", lambda q: q["input_message_content"]["text"]["text"].endswith("now please")
+                and q["input_message_content"]["link_preview_options"] == look, "its link is shown as it was")
+    r.expect("SAY Saved.", "said")
+    r.key("alt+2")
+    r.expect("now please", "at the message", kind="FOCUS")
+    r.key("BackSpace")
+    r.expect("FOCUS text|Message, editing your message", "to change once more")
+    r.key("ctrl+a")
+    r.type("Nothing to read")
+    r.key("Return")
+    r.requested("editMessageText", lambda q: q["input_message_content"]["text"]["text"] == "Nothing to read"
+                and not q["input_message_content"].get("link_preview_options"), "without the link: nothing about it")
+    r.expect("SAY Saved.", "said")
+    mine(1621, {"@type": "messagePhoto", "photo": photo(8621, 5000), "caption": text("From the hill"),
+               "show_caption_above_media": True, "has_spoiler": False, "is_secret": False}, "From the hill")
+    r.key("ctrl+a")
+    r.type("From the bridge")
+    r.key("Return")
+    r.requested("editMessageCaption", lambda q: q["caption"]["text"] == "From the bridge" and q[
+        "show_caption_above_media"], "the words of a photo stay above it")
+    r.expect("SAY Saved.", "said")
+    mine(1622, {"@type": "messageAnimatedEmoji", "emoji": "\U0001F389", "animated_emoji": {
+        "@type": "animatedEmoji", "sticker": sticker(8622, "\U0001F389"), "sticker_width": 512, "sticker_height": 512,
+        "fitzpatrick_type": 0}}, "\U0001F389")
+    r.key("End")
+    r.type(" for you")
+    r.key("Return")
+    r.requested("editMessageText", lambda q: q["input_message_content"]["text"]["text"] == "\U0001F389 for you",
+                "one emoji can be changed like other words")
+    r.expect("SAY Saved.", "said")
 
 
 def seen(r):
@@ -193,7 +242,7 @@ def joining(r):
 
 def run(r):
     r.open()
-    driver.through(r, as_words, captions, seen, talk, poll, stickers, website, all_from, joining)
+    driver.through(r, as_words, captions, editing, seen, talk, poll, stickers, website, all_from, joining)
 
 
 if __name__ == "__main__":

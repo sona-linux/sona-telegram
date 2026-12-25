@@ -341,6 +341,16 @@ def admins(r):
         "can_change_info"] and q["status"]["rights"]["can_delete_messages"], "one right more, the others stay")
     r.expect("SAY Saved.", "said")
     r.key("Escape", "Escape", "Escape")
+    # Among the members: an admin's rights are what counts for them.
+    r.to_chat("Sona Users")
+    r.key("ctrl+i")
+    r.expect("SAY Sona Users A ", "the group's info")
+    r.press_to("Tab", "list item|", 14, "its members")
+    r.press_to("Down", "list item|Alice Example, admin", 4)
+    said = r.entries()
+    if "Admin rights..." not in said or "What they may do..." in said:
+        driver.fail("the menu of an admin: %s" % said)
+    r.key("Escape")
 
 
 def small_group(r):

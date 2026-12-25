@@ -65,6 +65,7 @@ class Dialogs:
 
     def question(self, words, more="", buttons=(("_Yes", 1),)):
         """Asks; the number of the button, or 0. Cancel has the keyboard."""
+        notices.test_log("ASK", " ".join((words + " " + more).split()))
         d = self.dialog(Gtk.MessageDialog(transient_for=self, modal=True,
                                           message_type=Gtk.MessageType.QUESTION, text=words))
         if more:

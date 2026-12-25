@@ -218,6 +218,8 @@ def media_action(place, key, lower, ctrl, shift, alt):
             return "media_activate"
         if key in DOWN:
             return "media_maybe_more"
+        if key == "Delete":
+            return "media_delete"
         # A letter or digit starts a search (the list has the role "list",
         # so Linda leaves letters to it).
         if len(key) == 1 and key.isalnum():
@@ -355,11 +357,11 @@ In the list of what was shared, each item says what it is first, then who sent i
 More are loaded as you go down. At the end, you hear that it is the end of the list.
 Enter: open it, or play it. Voice messages and music play here: Enter again pauses them, and Escape stops them.
 Control+O: open it with the usual program. Control+S: save it in your Downloads folder. Control+L: copy the link, for links.
-Control+G: go to the message in the chat.
-F2: say the item again.
+Control+G: go to the message in the chat. Delete: delete it, after a question.
+F2: say the item again. The menu key, or Shift+F10: everything you can do with it.
 Typing a letter, or Control+F, goes to the Search box: what you type there finds the items with those words. Enter or Down goes back to the list. Escape clears the search.
 Alt+A, Search all chats: the same kinds, from all your chats. Each item then also says which chat it is in.
-Under what was shared are buttons for the selected item: Open, Play (it says Stop playing while it plays), Save, Copy link, Go to the message, Say again, and More, which loads more. Clear search is beside the Search box. Each button says its key.
+Under what was shared are buttons for the selected item: Open, Play (it says Stop playing while it plays), Save, Copy link, Go to the message, Forward, Delete, Say again, and More, which loads more. Clear search is beside the Search box. Each button says its key.
 Control+I: the chat's info.
 Escape: back to where you were.
 F1: this help. Control+Q: quit."""
