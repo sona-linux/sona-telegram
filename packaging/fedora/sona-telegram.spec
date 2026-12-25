@@ -39,6 +39,9 @@ Requires:       tdlib >= 1.8.70
 Requires:       xdg-utils
 # Speaking of new messages while the window is closed (spd-say).
 Requires:       speech-dispatcher-utils
+# Music in the M4A format, and other sounds that GStreamer's own parts
+# don't know.
+Recommends:     gstreamer1-plugin-libav
 # The sound of a new message (canberra-gtk-play), and where Downloads is.
 Recommends:     libcanberra-gtk3
 Recommends:     sound-theme-freedesktop

@@ -53,9 +53,14 @@ class Playing:
         what = "voice message" if is_voice(m) else "music"
         speed = self.app.settings["speed"] if is_voice(m) else 1.0
 
-        def ended():
+        def ended(fine):
             self.now_playing = None
             self.playing_changed()
+            if not fine:
+                # A kind of sound that nothing here knows.
+                self.announce("The %s can't be played here." % what)
+                self.open_attachment(m)
+                return
             following = self.next_voice(m)
             if following is not None:
                 self.play_voice(following, quiet=True)

@@ -38,7 +38,7 @@ class Command:
         if self.proc.poll() is None:
             return True
         if self.on_end:
-            self.on_end()
+            self.on_end(self.proc.returncode == 0)
         return False
 
     def pause(self, on):
@@ -70,14 +70,16 @@ class Player:
         return self.current is not None
 
     def play(self, path, on_end=None):
+        """Plays the sound of a file, and calls on_end(fine) after it: fine
+        is False when it can't be played."""
         self.stop()
         self.paused = False
         self.started, self.offset = time.monotonic(), 0.0
 
-        def ended():
+        def ended(fine=True):
             self.current = None
             if on_end:
-                on_end()
+                on_end(fine)
         command = os.environ.get("SONA_TELEGRAM_PLAY_COMMAND")
         if command:
             self.current = Command(command, path, ended)
@@ -87,6 +89,8 @@ class Player:
         pipe = Gst.ElementFactory.make("playbin", None)
         if pipe is None:
             return False
+        # Only the sound, also of a file that has a picture in it.
+        Gst.util_set_object_arg(pipe, "flags", "audio+soft-volume")
         # Faster without a higher voice.
         tempo = Gst.ElementFactory.make("scaletempo", None)
         if tempo is not None:
@@ -105,7 +109,7 @@ class Player:
                 return
             if msg.type in (Gst.MessageType.EOS, Gst.MessageType.ERROR):
                 self.let_go()
-                ended()
+                ended(msg.type == Gst.MessageType.EOS)
             elif msg.type == Gst.MessageType.ASYNC_DONE and faster[0]:
                 # The speed can only be set once it plays.
                 faster[0] = False

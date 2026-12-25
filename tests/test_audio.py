@@ -93,8 +93,9 @@ class Playing(unittest.TestCase):
         self.player = audio.Player()
         self.addCleanup(self.player.stop)
 
-    def end(self):
+    def end(self, fine):
         self.ended += 1
+        self.fine = fine
 
     def wait(self, seconds, until=lambda: False):
         """Time goes by, and the player's own messages are handled."""
@@ -122,7 +123,7 @@ class Playing(unittest.TestCase):
         # Further than there is: just before the end, and then it ends.
         self.assertTrue(5.5 < self.player.jump(60) < 6, "not at the end")
         self.wait(5, lambda: self.ended)
-        self.assertEqual(self.ended, 1)
+        self.assertEqual((self.ended, self.fine), (1, True))
         self.assertFalse(self.player.playing)
         self.assertEqual(self.player.position(), 0.0)
 
@@ -174,8 +175,21 @@ class Playing(unittest.TestCase):
             f.write(b"This is no sound at all. " * 200)
         self.start(path)
         self.wait(5, lambda: self.ended)
-        self.assertEqual(self.ended, 1)
+        self.assertEqual((self.ended, self.fine), (1, False))
         self.assertFalse(self.player.playing)
+
+    def test_music_as_telegram_has_it(self):
+        """The kinds of files that music comes in; m4a needs a part of
+        GStreamer that not every computer has."""
+        here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sounds")
+        for name, element in (("tone.mp3", "mpg123audiodec"), ("tone.m4a", "avdec_aac")):
+            with self.subTest(name):
+                if Gst.ElementFactory.find(element) is None:
+                    self.skipTest(element + " is not here")
+                self.ended = 0
+                self.start(os.path.join(here, name))
+                self.wait(5, lambda: self.ended)
+                self.assertEqual((self.ended, self.fine), (1, True))
 
     def test_many_leave_nothing_open(self):
         """Each file that was played, stopped or not, is let go."""
