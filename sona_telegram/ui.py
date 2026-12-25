@@ -779,7 +779,9 @@ class Window(SharedScreens, Gtk.ApplicationWindow):
 
     def remove_messages(self, ids):
         selected = self.message_list.get_selected_row()
-        had_focus = selected is not None and selected.has_focus()
+        # is_focus, not has_focus: the question "Delete this message?" may
+        # still be in front when Telegram has deleted it.
+        had_focus = selected is not None and selected.is_focus()
         for i in ids:
             row = self.message_rows.pop(i, None)
             if row is None:
