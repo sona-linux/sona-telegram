@@ -232,9 +232,7 @@ def folders(r):
 
 def run(r):
     r.open()
-    for part in (profile, number, password, privacy, storage, devices, stickers, folders):
-        print("--", part.__name__)
-        part(r)
+    driver.through(r, profile, number, password, privacy, storage, devices, stickers, folders)
 
 
 if __name__ == "__main__":

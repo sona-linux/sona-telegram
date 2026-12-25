@@ -152,6 +152,7 @@ def website(r):
     r.choose("Buttons", "Quiz a friend")
     r.expect("FOCUS text|Message", "a button that puts words in the box")
     r.on("text|Message", "the keyboard is there")
+    r.requested("getInlineQueryResults", lambda q: q["query"] == "paris", "and the bot is asked")
 
 
 def all_from(r):
@@ -188,9 +189,7 @@ def joining(r):
 
 def run(r):
     r.open()
-    for part in (as_words, captions, seen, talk, poll, stickers, website, all_from, joining):
-        print("--", part.__name__)
-        part(r)
+    driver.through(r, as_words, captions, seen, talk, poll, stickers, website, all_from, joining)
 
 
 if __name__ == "__main__":

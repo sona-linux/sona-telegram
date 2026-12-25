@@ -85,9 +85,7 @@ def numbers(r):
 
 def run(r):
     r.open()
-    for part in (message, bot, stickers, folder, proxy, other, numbers):
-        print("--", part.__name__)
-        part(r)
+    driver.through(r, message, bot, stickers, folder, proxy, other, numbers)
 
 
 if __name__ == "__main__":

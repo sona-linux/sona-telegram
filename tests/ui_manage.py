@@ -167,9 +167,7 @@ def channel(r):
 
 def run(r):
     r.open()
-    for part in (names, invites, joining, members, removing, lately, channel):
-        print("--", part.__name__)
-        part(r)
+    driver.through(r, names, invites, joining, members, removing, lately, channel)
 
 
 if __name__ == "__main__":

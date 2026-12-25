@@ -22,7 +22,8 @@ class Sending:
                 ("Music...", self.send_music), None,
                 not secret and ("Poll...", self.make_poll),
                 premium and not secret and ("Checklist...", self.make_checklist),
-                ("Contact...", self.send_contact), ("Place...", self.send_place)]
+                ("Contact...", self.send_contact), ("Place...", self.send_place),
+                not secret and ("With a bot's help...", self.choose_inline)]
 
     def key_attach(self):
         if self.may_write():
@@ -305,6 +306,22 @@ class Sending:
         return "GIF %d%s, %s" % (n + 1, ": " + name if name and not name.isdigit() else "",
                                  wording.duration_words(a.get("duration")))
 
+    def send_found(self, chat_id, query_id, result_id, done="Sent.", hide=False, failed=None):
+        """Sends one of the things that a bot found."""
+        query = {"@type": "sendInlineQueryResultMessage", "chat_id": chat_id, "topic_id": self.sending_topic(),
+                 "reply_to": self.reply_object(), "options": {"@type": "messageSendOptions"}, "query_id": query_id,
+                 "result_id": result_id, "hide_via_bot": hide}
+        self.stop_reply_edit(quiet=True)
+
+        def answer(result):
+            if result.get("@type") == "error":
+                if failed:
+                    failed()
+                self.announce("Not sent. " + wording.error_words(result))
+            else:
+                self.announce(done)
+        self.app.client.request(query, answer)
+
     def search_gifs(self):
         words = self.ask_text("Search for GIFs", "What should it show", ok="_Search")
         if not words or not words.strip():
@@ -322,11 +339,7 @@ class Sending:
             got = self.choose("GIFs for " + words, items, "_Send", name="GIFs")
             self.composer.grab_focus()
             if got:
-                self.ask({"@type": "sendInlineQueryResultMessage", "chat_id": chat_id,
-                          "topic_id": self.sending_topic(), "reply_to": self.reply_object(),
-                          "options": {"@type": "messageSendOptions"}, "query_id": result.get("inline_query_id", "0"),
-                          "result_id": got[0], "hide_via_bot": True}, done="GIF sent.")
-                self.stop_reply_edit(quiet=True)
+                self.send_found(chat_id, result.get("inline_query_id", "0"), got[0], "GIF sent.", hide=True)
 
         def chat(result):
             self.ask({"@type": "getInlineQueryResults", "bot_user_id": (result.get("type") or {}).get("user_id", 0),

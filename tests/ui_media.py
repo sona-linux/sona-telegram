@@ -229,9 +229,7 @@ def subscribers(r):
 
 def run(r):
     r.open()
-    for part in (kinds, links, playing, many, person, group, subscribers):
-        print("--", part.__name__)
-        part(r)
+    driver.through(r, kinds, links, playing, many, person, group, subscribers)
 
 
 if __name__ == "__main__":

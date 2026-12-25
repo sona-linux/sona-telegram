@@ -746,14 +746,24 @@ class Actions:
         elif kind == "inlineKeyboardButtonTypeLoginUrl":
             self.log_in_at(m, what)
         elif kind == "inlineKeyboardButtonTypeSwitchInline":
-            names = ((self.model.users.get((m.get("sender_id") or {}).get("user_id")) or {}).get("usernames")
-                     or {}).get("active_usernames") or [""]
-            self.composer.get_buffer().insert_at_cursor("@%s %s" % (names[0], what.get("query", "")))
-            self.composer.grab_focus()
+            self.switch_inline(m, what)
         elif kind == "inlineKeyboardButtonTypeDisabled":
             self.announce("This button is switched off.")
         else:
             self.announce("This button needs one of Telegram's own programs.")
+
+    def switch_inline(self, m, what):
+        """A button that asks the bot for something in the message box of
+        this chat, or of one that you choose."""
+        bot = self.model.users.get(m.get("via_bot_user_id") or (m.get("sender_id") or {}).get("user_id")) or {}
+        name = ((bot.get("usernames") or {}).get("active_usernames") or [""])[0]
+        if (what.get("target_chat") or {}).get("@type") == "targetChatChosen":
+            got = self.choose_chats("For which chat", "_Choose", many=False, only=lambda c: not self.model.can_write(c))
+            if not got:
+                self.focus_messages()
+                return
+            self.open_chat(got[0])
+        self.start_inline(name, what.get("query", ""))
 
     def button_answered(self, result):
         if result.get("text"):

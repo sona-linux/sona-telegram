@@ -191,9 +191,7 @@ def pinning(r):
 
 def run(r):
     r.open()
-    for part in (links, look, polls, words, several, quoting, pinning):
-        print("--", part.__name__)
-        part(r)
+    driver.through(r, links, look, polls, words, several, quoting, pinning)
 
 
 if __name__ == "__main__":

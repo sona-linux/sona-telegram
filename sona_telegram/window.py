@@ -25,6 +25,7 @@ from .actions import Actions  # noqa: E402
 from .chatlist import ChatList  # noqa: E402
 from .chatview import ChatView  # noqa: E402
 from .dialogs import Dialogs  # noqa: E402
+from .inline import InlineBots  # noqa: E402
 from .links import Links  # noqa: E402
 from .login import TITLE, Login  # noqa: E402
 from .manage import Manage  # noqa: E402
@@ -73,8 +74,8 @@ def key_parts(event):
             bool(state & Gdk.ModifierType.SHIFT_MASK), bool(state & Gdk.ModifierType.MOD1_MASK))
 
 
-class Window(ChatList, ChatView, Writing, Sending, Playing, Actions, Links, Pages, People, Topics, Manage,
-             SettingsPages, SharedScreens, Login, Dialogs, Gtk.ApplicationWindow):
+class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions, Links, Pages, People, Topics,
+             Manage, SettingsPages, SharedScreens, Login, Dialogs, Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title=TITLE)
         self.app = app

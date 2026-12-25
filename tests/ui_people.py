@@ -121,9 +121,7 @@ def links(r):
 
 def run(r):
     r.open()
-    for part in (contacts, new_contact, groups, stranger, links):
-        print("--", part.__name__)
-        part(r)
+    driver.through(r, contacts, new_contact, groups, stranger, links)
 
 
 if __name__ == "__main__":

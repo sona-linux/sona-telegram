@@ -126,6 +126,78 @@ def suggestions(r):
     r.key("ctrl+a", "BackSpace")
 
 
+def inline_bots(r):
+    """A bot that helps in any chat: what it finds comes as suggestions,
+    and one is sent."""
+    r.open_chat("Alice Example")
+    r.key("alt+d")
+    r.type("@gif cat")
+    r.expect("SAY GIF. Dancing cat, 1 of 3. Tab sends it.", "a bot's name and words: what it found")
+    r.requested("getInlineQueryResults", lambda q: q["bot_user_id"] == 7 and q["query"] == "cat" and q["chat_id"] == ALICE,
+                "asked of the bot")
+    r.key("Down")
+    r.expect("SAY GIF. Sleeping dog, 2 of ", "Down: the next one")
+    r.requested("getInlineQueryResults", lambda q: q["offset"] == "3", "near the end: more of them")
+    r.settle()
+    r.key("Down", "Down")
+    r.expect("SAY GIF. Singing bird, 4 of 6", "they are in the list")
+    r.key("Tab")
+    r.requested("sendInlineQueryResultMessage", lambda q: q["result_id"] == "gSinging bird" and q["query_id"] == "99" and
+                q["chat_id"] == ALICE and not q["hide_via_bot"], "Tab sends it")
+    r.expect("SAY Sent.", "said")
+    r.on("text|Message", "still in the message box")
+    r.type("@quiz_test_bot ")
+    r.expect("SAY Make your own quiz, button, 1 of 3. Tab sends it.", "without words: a button of the bot")
+    r.type("riv")
+    r.expect("SAY Rivers. Five questions.", "words: what fits")
+    r.key("Down")
+    r.expect("SAY Rivers. Five questions, 1 of 1", "Down says it again")
+    r.key("Return")
+    r.requested("sendInlineQueryResultMessage", lambda q: q["result_id"] == "a1", "Enter sends the one you went to")
+    r.type("@quiz_test_bot zebra")
+    r.expect("SAY Nothing found.", "nothing fits")
+    r.key("ctrl+a")
+    r.type("@quiz_test_bot please fail")
+    r.expect("SAY The bot did not answer in time.", "a bot that does not answer")
+    r.key("ctrl+a")
+    r.type("@quiz_test_bot cap")
+    r.expect("SAY Capitals. Ten questions", "another one")
+    r.key("Escape")
+    r.expect("SAY Suggestions closed.", "Escape closes them")
+    r.fail_next("sendInlineQueryResultMessage", "CHAT_SEND_INLINE_FORBIDDEN")
+    r.key("BackSpace")
+    r.expect("SAY Capitals. Ten questions", "back with the next letter")
+    r.key("Tab")
+    r.expect("SAY Not sent. ", "one that can't be sent")
+    r.key("ctrl+a")
+    r.type("@alice_example hello")
+    r.never("Nothing found.", 0.8)
+    r.key("Return")
+    r.requested("sendMessage", lambda q: text_of(q) == "@alice_example hello", "a person's name is no bot's")
+    r.type("books")
+    r.press_to("shift+Tab", "button|Attach")
+    r.choose("With a bot's help...", key="space")
+    r.expect("FOCUS list item|Quiz Bot, @quiz_test_bot", "the bots you used come first")
+    r.key("Down")
+    r.expect("FOCUS list item|GIFs, @gif", "then well known ones")
+    r.key("Return")
+    r.expect("SAY GIF. Dancing cat, 1 of 3. Tab sends it.", "what was in the box is what it looks for")
+    r.requested("getInlineQueryResults", lambda q: q["query"] == "books", "asked")
+    r.key("ctrl+a", "BackSpace")
+    r.press_to("shift+Tab", "button|Attach")
+    r.choose("With a bot's help...", key="space")
+    r.expect("FOCUS list item|Quiz Bot", "again")
+    r.key("Return")
+    r.expect("SAY Type what @quiz_test_bot should look for.", "with an empty box")
+    r.expect("SAY Make your own quiz, button", "its button")
+    r.key("Tab")
+    r.requested("sendBotStartMessage", lambda q: q["parameter"] == "new", "Tab presses it: the bot starts")
+    r.expect("FOCUS list|Messages in Quiz Bot", "in its chat")
+    r.open_chat("Alice Example")
+    r.key("alt+d", "Down", "ctrl+a", "BackSpace")       # its name waited there, as a draft
+    r.expect("FOCUS text|Message", "back in the first chat")
+
+
 def later(r):
     """Without a sound, at a time, when they are online."""
     r.open_chat("Alice Example")
@@ -352,9 +424,7 @@ def pictures(r):
 
 def run(r):
     r.open()
-    for part in (formatting, drafts, suggestions, later, attach, pasting, forms, voice, pictures):
-        print("--", part.__name__)
-        part(r)
+    driver.through(r, formatting, drafts, suggestions, inline_bots, later, attach, pasting, forms, voice, pictures)
 
 
 if __name__ == "__main__":

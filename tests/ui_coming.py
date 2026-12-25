@@ -164,9 +164,7 @@ def edits(r):
 
 def run(r):
     r.open()
-    for part in (many, back_again, people, mentions, voices, once, edits):
-        print("--", part.__name__)
-        part(r)
+    driver.through(r, many, back_again, people, mentions, voices, once, edits)
 
 
 if __name__ == "__main__":

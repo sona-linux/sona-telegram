@@ -216,9 +216,7 @@ def others(r):
 
 def run(r):
     r.open()
-    for part in (pages, profile, reading, notifications, privacy, folders, others):
-        print("--", part.__name__)
-        part(r)
+    driver.through(r, pages, profile, reading, notifications, privacy, folders, others)
 
 
 if __name__ == "__main__":

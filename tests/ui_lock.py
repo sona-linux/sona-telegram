@@ -119,9 +119,7 @@ def forgotten(r):
 
 def run(r):
     r.open()
-    for part in (setting, locking, a_link_meanwhile, starting, forgotten):
-        print("--", part.__name__)
-        part(r)
+    driver.through(r, setting, locking, a_link_meanwhile, starting, forgotten)
 
 
 if __name__ == "__main__":

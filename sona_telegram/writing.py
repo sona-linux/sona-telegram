@@ -48,6 +48,7 @@ class Writing:
         self.typing_told = 0.0
         self.filling = False
         self.keyboard = None
+        self.inline_part()
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
 
         row = Gtk.Box(spacing=8)
@@ -409,7 +410,11 @@ class Writing:
         self.suggest_timer = GLib.timeout_add(SUGGEST_AFTER, self.suggest_now)
 
     def token(self):
-        """(sign, letters) being typed at the cursor, or None."""
+        """(sign, letters) being typed at the cursor, or ("inline", what a
+        bot is asked for), or None."""
+        inline = self.inline_wanted()
+        if inline:
+            return "inline", inline
         buf = self.composer.get_buffer()
         before = buf.get_text(buf.get_start_iter(), buf.get_iter_at_mark(buf.get_insert()), False)
         found = TOKEN.search(before)
@@ -427,6 +432,9 @@ class Writing:
             self.forget_suggestions()
             return False
         sign, letters = token
+        if sign == "inline":
+            self.suggest_inline(*letters)
+            return False
         self.suggest_token = sign + letters
         if sign == ":":
             self.show_suggestions(token, [(emoji.words(e, name), e, None) for e, name in emoji.find(letters)[:20]])
@@ -467,7 +475,8 @@ class Writing:
                                  else None}, members)
 
     def show_suggestions(self, token, found):
-        """found: (words, what is put in the box, a tag for it)."""
+        """found: (words, what is put in the box, a tag for it; or what is
+        done instead, when it is not for the box)."""
         if self.token() != token:
             return
         new = not self.suggestions
@@ -479,7 +488,7 @@ class Writing:
         words = said_of(found[0][0])
         if len(found) > 1:
             words += ", 1 of %d" % len(found)
-        self.announce(words + (". Tab takes it." if new else "."))
+        self.announce(words + ("." if not new else ". Tab sends it." if callable(found[0][2]) else ". Tab takes it."))
 
     def draw_suggestions(self):
         shown = self.suggestions[max(0, self.suggested - 2):self.suggested + 6]
@@ -490,6 +499,7 @@ class Writing:
 
     def forget_suggestions(self):
         self.suggestions, self.suggested, self.stepped = [], 0, False
+        self.inline_key = None
         self.suggest_label.hide()
 
     def step_suggestion(self, by):
@@ -500,6 +510,7 @@ class Writing:
         self.draw_suggestions()
         self.announce("%s, %d of %d" % (said_of(self.suggestions[self.suggested][0]), self.suggested + 1,
                                         len(self.suggestions)))
+        self.more_inline()
         return True
 
     def key_next_suggestion(self):
@@ -509,6 +520,10 @@ class Writing:
         if not self.suggestions:
             return False
         words, put, tag = self.suggestions[self.suggested]
+        if callable(tag):
+            self.forget_suggestions()
+            tag()
+            return True
         buf = self.composer.get_buffer()
         end = buf.get_iter_at_mark(buf.get_insert())
         start = buf.get_iter_at_offset(end.get_offset() - len(self.suggest_token))

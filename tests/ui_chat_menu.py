@@ -192,9 +192,7 @@ def dangerous(r):
 
 def run(r):
     r.open()
-    for part in (chat_menu, folders, archive, several, dangerous):
-        print("--", part.__name__)
-        part(r)
+    driver.through(r, chat_menu, folders, archive, several, dangerous)
 
 
 if __name__ == "__main__":

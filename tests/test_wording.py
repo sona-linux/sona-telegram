@@ -4,6 +4,7 @@ import datetime
 import unittest
 
 import helpers
+import standin_world as world
 from sona_telegram import wording
 
 NOW = datetime.datetime(2026, 12, 22, 15, 30)
@@ -73,6 +74,29 @@ class Times(unittest.TestCase):
         self.assertEqual(wording.size_words(1_250_000_000), "1.2 gigabytes")
         self.assertEqual(wording.size_words(4_000_000_000_000), "4000 gigabytes")
         self.assertEqual(wording.size_words(1), "1 byte")
+
+    def test_what_a_bot_found(self):
+        def words(kind, **more):
+            return wording.found_words(dict({"@type": "inlineQueryResult" + kind, "id": "1"}, **more))
+        self.assertEqual(words("Article", title="Texas", description="A state in the south of the United States."),
+                         "Texas. A state in the south of the United States.")
+        self.assertEqual(words("Animation", title="", animation=world.animation(1, "a.mp4")), "GIF")
+        self.assertEqual(words("Photo", title="A cat", description="", photo=world.photo(1, 5)), "Photo. A cat")
+        self.assertEqual(words("Sticker", sticker=world.sticker(1, "\U0001f600")), "Sticker \U0001f600")
+        self.assertEqual(words("VoiceNote", title="Hello", voice_note=world.voice(1, 7)),
+                         "Voice message, 7 seconds. Hello")
+        self.assertEqual(words("Video", title="Waves", description="The sea", video={"duration": 65}),
+                         "Video, 1 minute 5 seconds. Waves. The sea")
+        self.assertEqual(words("Audio", audio={"performer": "Holst", "title": "Mars", "duration": 60}),
+                         "Audio: Holst, Mars, 1 minute")
+        self.assertEqual(words("Document", title="Notes", description="", document={
+            "file_name": "notes.pdf", "document": world.a_file(1, 2000)}), "File: notes.pdf, 2 kilobytes. Notes")
+        self.assertEqual(words("Venue", venue={"title": "Library", "address": "Main Street 1"}),
+                         "Place: Library, Main Street 1")
+        self.assertEqual(words("Location", title="Here", location={}), "Location. Here")
+        self.assertEqual(words("Contact", contact={"first_name": "Ann", "last_name": "", "phone_number": ""}),
+                         "Contact: Ann")
+        self.assertEqual(words("Game", game={"title": "Chess"}), "Game: Chess")
         self.assertEqual(wording.size_words(0), "")
         self.assertEqual(wording.number(1234567), "1,234,567")
 

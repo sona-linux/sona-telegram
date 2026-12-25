@@ -136,9 +136,7 @@ def narrow(r):
 
 def run(r):
     r.open()
-    for part in (tab_order, rows, search, moving, narrow):
-        print("--", part.__name__)
-        part(r)
+    driver.through(r, tab_order, rows, search, moving, narrow)
 
 
 if __name__ == "__main__":

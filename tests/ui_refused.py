@@ -232,9 +232,7 @@ def not_with_this(r):
 
 def run(r):
     r.open()
-    for part in (no_chat, no_words, blocked, reader, secret, starting, bot_buttons, recording, not_with_this):
-        print("--", part.__name__)
-        part(r)
+    driver.through(r, no_chat, no_words, blocked, reader, secret, starting, bot_buttons, recording, not_with_this)
 
 
 if __name__ == "__main__":

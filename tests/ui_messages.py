@@ -262,9 +262,7 @@ def arriving(r):
 
 def run(r):
     r.open()
-    for part in (opening, buttons, playing, replying, editing, deleting, copying, searching, arriving):
-        print("--", part.__name__)
-        part(r)
+    driver.through(r, opening, buttons, playing, replying, editing, deleting, copying, searching, arriving)
 
 
 if __name__ == "__main__":

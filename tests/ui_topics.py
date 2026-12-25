@@ -150,9 +150,7 @@ def bot(r):
 
 def run(r):
     r.open()
-    for part in (topics, comments, long_chat, bot):
-        print("--", part.__name__)
-        part(r)
+    driver.through(r, topics, comments, long_chat, bot)
 
 
 if __name__ == "__main__":

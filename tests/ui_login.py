@@ -205,8 +205,7 @@ def run(r):
     r.setup()
     r.app = r.program()
     r.focus()
-    for part in (first_start, by_email, log_in, closed, in_background, log_out, forgot, nobody):
-        part(r)
+    driver.through(r, first_start, by_email, log_in, closed, in_background, log_out, forgot, nobody)
 
 
 if __name__ == "__main__":

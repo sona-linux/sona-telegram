@@ -515,15 +515,28 @@ class Messages:
         return {"@type": "httpUrl", "url": "https://quiz.example/login?id=1&hash=abc"}
 
     def do_getInlineQueryResults(self, q):
+        more = {}
+        if q["query"] == "please fail":
+            raise self.error(400, "BOT_RESPONSE_TIMEOUT")
         if q["bot_user_id"] == 7:
-            results = [{"@type": "inlineQueryResultAnimation", "id": "g%d" % n, "title": name,
-                        "animation": world.animation(550 + n, name + ".mp4")} for n, name in enumerate(
-                            ("Dancing cat", "Sleeping dog"))]
+            names = ("Dancing cat", "Sleeping dog", "Running horse", "Singing bird", "Swimming fish", "Jumping goat")
+            names = names[3:] if q["offset"] == "3" else names[:3]
+            results = [{"@type": "inlineQueryResultAnimation", "id": "g" + name, "title": name,
+                        "animation": world.animation(550 + n, name + ".mp4")} for n, name in enumerate(names)]
+            more["next_offset"] = "3" if q["offset"] != "3" else ""
         else:
+            if not q["query"]:
+                more["button"] = {"@type": "inlineQueryResultsButton", "text": "Make your own quiz", "type": {
+                    "@type": "inlineQueryResultsButtonTypeStartBot", "parameter": "new"}}
             results = [{"@type": "inlineQueryResultArticle", "id": "a%d" % n, "title": name, "description": about}
                        for n, (name, about) in enumerate((("Capitals", "Ten questions"), ("Rivers", "Five questions")))
                        if q["query"].lower() in name.lower()]
-        return {"@type": "inlineQueryResults", "inline_query_id": "99", "results": results}
+        return dict({"@type": "inlineQueryResults", "inline_query_id": "99", "results": results}, **more)
+
+    def do_getTopChats(self, q):
+        bots = [self.do_createPrivateChat({"user_id": BOT})["id"]] if q["category"][
+            "@type"] == "topChatCategoryInlineBots" else []
+        return {"@type": "chats", "total_count": len(bots), "chat_ids": bots}
 
     def do_sendInlineQueryResultMessage(self, q):
         content = {"@type": "messageAnimation", "animation": world.animation(550, "cat.mp4"),

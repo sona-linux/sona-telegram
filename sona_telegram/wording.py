@@ -413,6 +413,14 @@ def service_words(content, names, sender=""):
     return None
 
 
+def found_words(result):
+    """One of the things that a bot found for you (inline.py)."""
+    kind = result.get("@type", "")[len("inlineQueryResult"):]
+    field = "voice_note" if kind == "VoiceNote" else kind.lower()
+    what = media_words({"@type": "message" + kind, field: result.get(field)}, None)
+    return sentences([what, result.get("title"), shorten(result.get("description"))])
+
+
 def is_service(message):
     content = (message or {}).get("content") or {}
     return media_words(content, _Nobody) is None
@@ -668,6 +676,7 @@ ERRORS = (
     ("PHONE_NUMBER_INVALID", "Telegram says this phone number is not right. "
                              "Type it with the country code, for example +1 for the United States."),
     ("PHONE_NUMBER_BANNED", "Telegram has blocked this phone number."),
+    ("BOT_RESPONSE_TIMEOUT", "The bot did not answer in time."),
     ("PHONE_NUMBER_FLOOD", "Telegram asked for too many codes for this number. Try again later."),
     ("PHONE_CODE_INVALID", "That code is not right. Check it, and type it again."),
     ("PHONE_CODE_EMPTY", "Type the code Telegram sent you."),

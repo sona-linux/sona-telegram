@@ -298,9 +298,7 @@ def empty(r):
 
 def run(r):
     r.open()
-    for part in (stepping, styles, leaving, media, going_away, forms, pictures, failing, empty):
-        print("--", part.__name__)
-        part(r)
+    driver.through(r, stepping, styles, leaving, media, going_away, forms, pictures, failing, empty)
 
 
 if __name__ == "__main__":

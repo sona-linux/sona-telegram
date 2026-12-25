@@ -206,9 +206,7 @@ def end(r):
 
 def run(r):
     r.open()
-    for part in (header, adding, bars, info, contact, secret, topics, folders, end):
-        print("--", part.__name__)
-        part(r)
+    driver.through(r, header, adding, bars, info, contact, secret, topics, folders, end)
 
 
 if __name__ == "__main__":

@@ -130,9 +130,7 @@ def larger(r):
 
 def run(r):
     r.open()
-    for part in (group, links_and_time, channel, larger):
-        print("--", part.__name__)
-        part(r)
+    driver.through(r, group, links_and_time, channel, larger)
 
 
 if __name__ == "__main__":
