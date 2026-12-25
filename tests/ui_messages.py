@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import driver  # noqa: E402
 from standin_world import ALICE, BOB, CLUB, M  # noqa: E402
 
-VOICE = "FOCUS list item|Voice message, 7 seconds. Received "
+VOICE = "FOCUS list item|Voice message, 7 seconds, not played. Received "
 LIST = "Forwarded from Bob Example. File: reading-list.txt, 2 kilobytes: The list for next month. Received "
 
 
