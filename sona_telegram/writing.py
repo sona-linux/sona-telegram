@@ -31,6 +31,16 @@ STYLE_WORDS = {"bold": "Bold", "italic": "Italic", "underline": "Underlined", "s
                "mono": "Like code", "spoiler": "Hidden", "quote": "Quote"}
 
 
+def same_reply(one, other):
+    """Whether two replies (InputMessageReplyTo objects, or None) are to
+    the same words of the same message."""
+    def key(reply):
+        reply = reply or {}
+        return (reply.get("message_id", 0), reply.get("chat_id", 0),
+                wording.text_of((reply.get("quote") or {}).get("text")))
+    return key(one) == key(other)
+
+
 class Writing:
     """The message box (a part of window.Window)."""
 
@@ -38,6 +48,7 @@ class Writing:
         self.reply_to = 0
         self.reply_chat = 0             # the chat that message is in, when it is another one
         self.reply_quote = None
+        self.forced = 0                 # the message that a bot wants an answer to, while you reply to it
         self.editing = 0
         self.record_pending = False
         self.styles_now = set()         # styles for what is typed next
@@ -98,7 +109,7 @@ class Writing:
             if w is not sc:
                 w.set_valign(Gtk.Align.CENTER)
         box.pack_start(self.write_row, False, False, 0)
-        self.keyboard_buttons = Buttons("The bot's buttons")
+        self.keyboard_buttons = Buttons("The bot's buttons")    # self.keyboard is the message they are of
         self.keyboard_buttons.set_no_show_all(True)
         box.pack_start(strip(self.keyboard_buttons), False, False, 0)
         self.bottom_label = label("")
@@ -118,11 +129,10 @@ class Writing:
         draft = self.model.draft(self.current_chat)
         content = (draft or {}).get("content") or {}
         self.fill_box(content.get("text") if content.get("@type") == "draftMessageContentText" else None)
-        reply = (draft or {}).get("reply_to") or {}
-        if reply.get("@type") == "inputMessageReplyToMessage" and reply.get("message_id"):
-            self.reply_to = reply["message_id"]
-            self.show_state("Replying to a message.", "Message, replying")
+        self.draft_reply((draft or {}).get("reply_to") or {})
         self.update_writing()
+        # Also the message that a bot wants an answer to, when it is not
+        # answered yet.
         chat = self.model.chats.get(self.current_chat) or {}
         if chat.get("reply_markup_message_id"):
             turn = self.turn
@@ -133,6 +143,25 @@ class Writing:
             self.app.client.request({"@type": "getMessage", "chat_id": self.current_chat,
                                      "message_id": chat["reply_markup_message_id"]}, got)
         self.commands_wanted()
+
+    def draft_reply(self, reply):
+        """What the draft is a reply to: a message here or in another
+        chat, perhaps some of its words. Telegram says whose it is."""
+        number, turn = reply.get("message_id"), self.turn
+        if not number:
+            return
+        self.reply_to, self.reply_chat, self.reply_quote = number, reply.get("chat_id", 0), reply.get("quote")
+        self.show_state("Replying to a message.", "Message, replying")
+
+        def got(m):
+            if turn != self.turn or self.reply_to != number:
+                return
+            if m.get("@type") == "message":
+                self.show_reply(m, self.reply_quote)
+            elif m.get("code") == 404:
+                self.stop_reply_edit(quiet=True)        # it was deleted
+        self.app.client.request({"@type": "getMessage", "chat_id": self.reply_chat or self.current_chat,
+                                 "message_id": number}, got)
 
     def writing_left(self):
         if self.app.recorder.recording or self.record_pending:
@@ -151,11 +180,13 @@ class Writing:
         formatted = entities.from_buffer(self.composer.get_buffer())
         old = self.model.draft(chat_id)
         before = wording.text_of(((old or {}).get("content") or {}).get("text"))
-        if formatted["text"] == before and bool(old and old.get("reply_to")) == bool(self.reply_to):
+        # (That a bot wants an answer is no draft of yours.)
+        reply = self.reply_object() if formatted["text"] or not self.forced else None
+        if formatted["text"] == before and same_reply(reply, (old or {}).get("reply_to")):
             return
         draft = None
-        if formatted["text"] or self.reply_to:
-            draft = {"@type": "draftMessage", "reply_to": self.reply_object(), "date": int(time.time()),
+        if formatted["text"] or reply:
+            draft = {"@type": "draftMessage", "reply_to": reply, "date": int(time.time()),
                      "content": {"@type": "draftMessageContentText", "text": formatted,
                                  "link_preview_options": {"@type": "linkPreviewOptions"}},
                      "effect_id": 0}
@@ -597,6 +628,10 @@ class Writing:
             self.announce(self.bottom_label.get_text() or "You can't write here.")
             return
         self.stop_reply_edit(quiet=True)
+        self.show_reply(m, quote)
+        self.composer.grab_focus()
+
+    def show_reply(self, m, quote=None):
         self.reply_to = m["id"]
         self.reply_quote = quote
         who = wording.sender_words(m, self.model)
@@ -604,7 +639,6 @@ class Writing:
                                wording.content_words(m.get("content"), self.model, who), 60)
         who = "yourself" if m.get("is_outgoing") else who
         self.show_state("Replying to %s: %s" % (who, said), "Message, replying to " + who)
-        self.composer.grab_focus()
 
     def key_reply_previous(self):
         return self.reply_step(-1)
@@ -698,10 +732,14 @@ class Writing:
         self.composer.grab_focus()
 
     def stop_reply_edit(self, quiet=False):
+        """quiet: something else comes in its place, or you leave the
+        chat. Else you want it gone."""
         was = "Reply stopped." if self.reply_to else "Edit stopped." if self.editing else ""
         if self.editing:
             self.fill_box(None)
-        self.reply_to, self.reply_chat, self.reply_quote, self.editing = 0, 0, None, 0
+        if self.forced and not quiet:
+            self.bot_answered(self.forced)
+        self.reply_to, self.reply_chat, self.reply_quote, self.editing, self.forced = 0, 0, None, 0, 0
         if not self.app.recorder.recording:
             self.state_label.hide()
         self.composer.get_accessible().set_name("Message")
@@ -710,6 +748,11 @@ class Writing:
         if was and not quiet:
             self.announce(was)
         return bool(was)
+
+    def reply_sent(self):
+        if self.forced:
+            self.bot_answered(self.forced)
+        self.stop_reply_edit(quiet=True)
 
     # ----- sending -----
     def reply_object(self):
@@ -720,19 +763,22 @@ class Writing:
                     "message_id": self.reply_to, "quote": self.reply_quote}
         return {"@type": "inputMessageReplyToMessage", "message_id": self.reply_to, "quote": self.reply_quote}
 
-    def send_content(self, content, plan=None, silent=False, done="Sent.", failed=None, topic=None, chat_id=0):
+    def send_content(self, content, plan=None, silent=False, done="Sent.", failed=None, topic=None, chat_id=0,
+                     answers=0):
         """Sends one content, or a list of them as an album, to the open
-        chat and topic, or to another chat. plan: a MessageSchedulingState."""
+        chat and topic, or to another chat. plan: a MessageSchedulingState.
+        answers: a message it is a reply to, whatever you reply to."""
         options = {"@type": "messageSendOptions", "disable_notification": silent, "scheduling_state": plan}
         here = chat_id in (0, self.current_chat)
-        query = {"chat_id": chat_id or self.current_chat, "reply_to": self.reply_object() if here else None,
+        reply = {"@type": "inputMessageReplyToMessage", "message_id": answers} if answers else self.reply_object()
+        query = {"chat_id": chat_id or self.current_chat, "reply_to": reply if here else None,
                  "topic_id": topic or (self.model.open_topic if here else None), "options": options}
         if isinstance(content, list):
             query.update({"@type": "sendMessageAlbum", "input_message_contents": content})
         else:
             query.update({"@type": "sendMessage", "input_message_content": content})
         if here and not self.editing:
-            self.stop_reply_edit(quiet=True)
+            self.reply_sent()
 
         def answer(result):
             if result.get("@type") == "error":
@@ -790,16 +836,23 @@ class Writing:
 
     def save_edit(self, formatted):
         m = self.model.find(self.editing) or {}
-        kind, _old = editable(m, {"can_be_edited": True})
+        kind, old = editable(m, {"can_be_edited": True})
+        content = m.get("content") or {}
         q = {"chat_id": self.current_chat, "message_id": self.editing}
         if kind == "caption":
-            q.update({"@type": "editMessageCaption", "caption": formatted})
+            q.update({"@type": "editMessageCaption", "caption": formatted,
+                      "show_caption_above_media": content.get("show_caption_above_media", False)})
         elif not formatted["text"]:
             self.announce("The message box is empty. Delete takes a message away.")
             return
         else:
+            # How its link is shown stays as it was, unless that link goes.
+            look = content.get("link_preview_options")
+            url = (look or {}).get("url")
+            if url and url in wording.text_of(old) and url not in formatted["text"]:
+                look = None
             q.update({"@type": "editMessageText", "input_message_content": {
-                "@type": "inputMessageText", "text": formatted}})
+                "@type": "inputMessageText", "text": formatted, "link_preview_options": look}})
         turn, number = self.turn, self.editing
         self.stop_reply_edit(quiet=True)
         self.composer.grab_focus()
@@ -982,34 +1035,84 @@ class Writing:
 
     # ----- a bot's buttons -----
     def show_keyboard(self, message):
-        """The buttons a bot shows under the message box, or none."""
+        """What a bot's message wants under the message box: its buttons,
+        and that you answer it; or nothing. The buttons of a keyboard that
+        was used, and is not for good, wait behind one button."""
         markup = (message or {}).get("reply_markup") or {}
-        self.keyboard = message if markup.get("@type") == "replyMarkupShowKeyboard" else None
+        kind = markup.get("@type")
+        self.keyboard = message if kind == "replyMarkupShowKeyboard" else None
+        if self.keyboard and not markup.get("is_personal"):
+            self.put_keyboard([("Show the bot's buttons", self.open_keyboard)])
+        else:
+            self.put_keyboard(self.keyboard_rows())
+        self.composer.set_tooltip_text(markup.get("input_field_placeholder") or None)
+        if kind == "replyMarkupForceReply" or markup.get("force_reply"):
+            self.force_reply(message)
+
+    def keyboard_rows(self):
+        return [(b.get("text", ""), lambda b=b: self.keyboard_pressed(b))
+                for row in ((self.keyboard or {}).get("reply_markup") or {}).get("rows") or [] for b in row]
+
+    def open_keyboard(self):
+        self.put_keyboard(self.keyboard_rows())
+
+    def put_keyboard(self, buttons):
+        """These buttons instead of those that are there. The keyboard
+        stays with them, or goes to the message box."""
+        focus = self.get_focus()
+        had = focus is not None and focus.is_ancestor(self.keyboard_buttons)
+        if had:
+            self.set_focus(None)
         for b in self.keyboard_buttons.get_children():
             self.keyboard_buttons.remove(b)
         self.keyboard_buttons.settle()
-        if markup.get("@type") == "replyMarkupForceReply" and self.model.find(message.get("id")):
-            self.reply_with(message)
-        if self.keyboard:
-            for row in markup.get("rows") or []:
-                for b in row:
-                    self.keyboard_buttons.put(button(b.get("text", ""), lambda b=b: self.keyboard_pressed(b))).show()
-        self.keyboard_buttons.set_visible(bool(self.keyboard) and self.write_row.get_visible())
+        for words, do in buttons:
+            self.keyboard_buttons.put(button(words, do)).show()
+        self.keyboard_buttons.set_visible(bool(buttons) and self.write_row.get_visible())
+        if had and not (buttons and self.keyboard_buttons.focus()):
+            self.composer.grab_focus()
+
+    def force_reply(self, message):
+        """A bot wants an answer to its message: what you write next is a
+        reply to it, unless you are at something else."""
+        if self.reply_to == message["id"]:
+            self.forced = message["id"]         # in your draft already
+        elif not self.reply_to and not self.editing and self.write_row.get_visible():
+            self.forced = message["id"]
+            self.show_reply(message)
+            if self.composer.is_focus():
+                self.announce("Replying to %s." % wording.sender_words(message, self.model))
+
+    def bot_answered(self, message_id):
+        """What a bot asked for with this message is done, or you don't
+        want to: it does not ask again, and buttons for one press close."""
+        self.ask({"@type": "deleteChatReplyMarkup", "chat_id": self.current_chat, "message_id": message_id},
+                 fail=False)
 
     def keyboard_pressed(self, b):
         kind = (b.get("type") or {}).get("@type", "")
         message = self.keyboard or {}
+        markup = message.get("reply_markup") or {}
+        used = True
         if kind == "keyboardButtonTypeText":
-            self.send_content({"@type": "inputMessageText", "text": entities.plain(b.get("text", ""))})
-            if (message.get("reply_markup") or {}).get("one_time"):
-                self.show_keyboard(None)
-            self.composer.grab_focus()
+            # In a group the bot sees it only when it is a reply.
+            answers = markup.get("force_reply") or not self.model.is_private(self.current_chat)
+            self.send_content({"@type": "inputMessageText", "text": entities.plain(b.get("text", ""))},
+                              answers=message["id"] if answers else 0)
         elif kind == "keyboardButtonTypeRequestPhoneNumber":
-            if self.question("Send your phone number to this bot?", buttons=(("_Send", 1),)):
+            used = self.question("Send your phone number to this bot?", buttons=(("_Send", 1),))
+            if used:
                 self.send_my_contact()
         elif kind == "keyboardButtonTypeRequestLocation":
-            self.send_place()
+            used = self.send_place()
         elif kind == "keyboardButtonTypeRequestPoll":
-            self.make_poll()
+            used = self.make_poll("quiz" if b["type"].get("force_quiz") else
+                                  "regular" if b["type"].get("force_regular") else "")
         else:
             self.announce("This button needs one of Telegram's own programs.")
+            return
+        if used and markup.get("one_time"):
+            self.bot_answered(message["id"])
+            self.show_keyboard(dict(message, reply_markup=dict(markup, is_personal=False, force_reply=False)))
+        if used:
+            self.composer.grab_focus()

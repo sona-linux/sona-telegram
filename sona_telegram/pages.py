@@ -82,13 +82,14 @@ class PageList(Gtk.Box):
         if empty and inside:
             self.list.grab_focus()
 
-    def put(self, key, words):
-        """A row; one that is there gets the new words."""
+    def put(self, key, words, at=-1):
+        """A row; one that is there gets the new words, and stays where it
+        is. at: the place of a new one; -1 is the end."""
         row = self.row_of(key)
         if row is None:
             row = TextRow(key, words)
             row.show_all()
-            self.list.add(row)
+            self.list.insert(row, at)
             if row.get_index() == 0:
                 self.settle()
         elif row.text != words:
@@ -185,7 +186,7 @@ class Pages:
         if self.place() in keys.LEFT_PLACES or page not in KEPT + ("chat",):
             self.under = [("left", None)]
         elif page == "chat":
-            self.under = [("chat", None)]
+            self.under = [("chat", self.composer.is_focus())]       # whether you were writing
         else:
             self.under.append((page, getattr(self, "keep_" + page)()))
 
@@ -200,6 +201,9 @@ class Pages:
         what, kept = self.under.pop() if self.under else ("left", None)
         if what in KEPT:
             getattr(self, "bring_" + what)(kept)
+        elif what == "chat" and self.current_chat and kept and self.write_row.get_visible():
+            self.show_right("chat")
+            self.composer.grab_focus()
         elif what == "chat" and self.current_chat:
             self.focus_messages()
         else:
@@ -253,13 +257,18 @@ class Pages:
 
     def focus_place(self):
         """Where the keyboard is on a page: (a list row's key, a name, how
-        many Tab stops from the start)."""
+        many Tab stops from the start, {list's name: its selected row's key})."""
         focus = self.get_focus()
         if focus is None:
             return None
         stops = tab_stops(self.page_body) if self.page_body is not None else []
         at = next((n for n, w in enumerate(stops) if w is focus or focus.is_ancestor(w)), 0)
-        return focus.key if isinstance(focus, TextRow) else None, focus.get_accessible().get_name() or "", at
+        return (focus.key if isinstance(focus, TextRow) else None, focus.get_accessible().get_name() or "", at,
+                {l.name: l.key() for l in self.page_lists()})
+
+    def page_lists(self):
+        """The lists on the page on top."""
+        return [w for w in self.page_body.get_children() if isinstance(w, PageList)] if self.page_body else []
 
     def draw_page(self, again=False, stay=False):
         """Makes the page on top anew; the keyboard goes where it was. With
@@ -283,6 +292,11 @@ class Pages:
         if not again:
             notices.test_log("TITLE", title)
             self.announce(title)
+        for one in self.page_lists() if place else ():
+            # What the buttons under a list are for: the same row as before.
+            row = one.row_of(place[3].get(one.name))
+            if row is not None:
+                one.list.select_row(row)
         if stay:
             return
         if place is None:
@@ -308,8 +322,20 @@ class Pages:
         first = key is None and not name
         start = name.split(":")[0] + ":" if ":" in (name or "") else ""
 
+        def named(w):
+            words = w.get_accessible().get_name() or ""
+            if first or name and words == name:
+                found.append(w)
+            elif start and words.startswith(start):
+                near.append(w)
+
         def look(w):
             if not w.get_visible():
+                return
+            if isinstance(w, Buttons):
+                # Any of them, not only the one that Tab comes to.
+                for b in w.usable() if name else filter(None, [w.current]):
+                    named(b)
                 return
             if isinstance(w, PageList):
                 if w.find is not None and name and w.find.get_accessible().get_name() == name:
@@ -326,11 +352,7 @@ class Pages:
                 look(w.buttons)
                 return
             if w.get_can_focus() and w.get_sensitive() and not isinstance(w, Gtk.ScrolledWindow):
-                words = w.get_accessible().get_name() or ""
-                if first or name and words == name:
-                    found.append(w)
-                elif start and words.startswith(start):
-                    near.append(w)
+                named(w)
                 return
             if isinstance(w, Gtk.Container):
                 w.forall(look)
@@ -383,13 +405,32 @@ class Pages:
         box.pack_start(b, False, False, 0)
         return b
 
+    def switched(self, changed, value, back):
+        """A box was switched, and changed(value) does what it is for.
+        back() puts the box back: when changed says False (you thought
+        better of it), or Telegram refuses what it asks."""
+        self.put_back = back
+        try:
+            if changed(value) is False:
+                back()
+        finally:
+            self.put_back = None
+
     def add_check(self, box, words, on, changed, about=""):
         """changed(on) when it is switched."""
         w = Gtk.CheckButton(label=words)
         w.set_active(bool(on))
         if about:
             describe(w, about=about)
-        w.connect("toggled", lambda w: changed(w.get_active()))
+
+        def toggled(_w):
+            now = w.get_active()
+
+            def back():
+                with w.handler_block(number):
+                    w.set_active(not now)
+            self.switched(changed, now, back)
+        number = w.connect("toggled", toggled)
         box.pack_start(w, False, False, 0)
         return w
 
@@ -399,7 +440,17 @@ class Pages:
         lab = label(words + ":", wrap=False)
         combo = choice_box(words, choices, active)
         lab.set_mnemonic_widget(combo)
-        combo.connect("changed", lambda c: changed(c.get_active_id()))
+        now = [combo.get_active_id()]
+
+        def chosen(_c):
+            was, now[0] = now[0], combo.get_active_id()
+
+            def back():
+                now[0] = was
+                with combo.handler_block(number):
+                    combo.set_active_id(was)
+            self.switched(changed, now[0], back)
+        number = combo.connect("changed", chosen)
         row.pack_start(lab, False, False, 0)
         row.pack_start(combo, False, False, 0)
         box.pack_start(row, False, False, 0)

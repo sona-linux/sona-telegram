@@ -48,6 +48,7 @@ class SharedScreens:
         self.media_chat = 0
         self.media_all = False
         self.media_counts = {}
+        self.kind_stays = None      # you deleted the last one of this kind: it stays while you are here
         self.media = None
         self.media_rows = {}
         self.media_want_next = False
@@ -114,6 +115,7 @@ class SharedScreens:
         self.media_list.connect("row-selected", self.media_selected)
         self.media_list.connect("row-activated", lambda *_: self.key_media_activate())
         self.media_list.connect("focus-in-event", self.empty_list_focused)
+        menus.on_menu_key(self.media_list, self.media_menu)
         self.media_placeholder = label("Loading.")
         self.media_placeholder.show()
         self.media_list.set_placeholder(self.media_placeholder)
@@ -127,6 +129,8 @@ class SharedScreens:
             button("_Save", self.key_media_save, "Control+S", "Saves it in your Downloads folder."),
             button("Copy _link", self.key_media_copy_link, "Control+L"),
             button("_Go to the message", self.key_media_go, "Control+G"),
+            button("Fo_rward...", self.media_forward, "Alt+R", "To another chat."),
+            button("D_elete...", self.key_media_delete, "Delete"),
             button("Say agai_n", self.key_media_repeat, "F2"),
             button("_More", self.media_more_clicked, "Down, at the end of the list",
                    "Loads more of this kind."),
@@ -178,6 +182,7 @@ class SharedScreens:
         self.info_manage = put(button("Mana_ge", lambda: self.open_manage(self.info_chat),
                                       about="Its name, its link, what members may do, its admins."))
         self.info_stories = put(button("_Stories", self.info_stories_clicked))
+        self.info_add = put(button("A_dd members...", lambda: self.add_members(self.info_chat, self.members_added)))
         self.info_common = put(button("_Groups you share", self.groups_in_common))
         self.info_more = put(button("Mo_re", self.info_options, about="Everything you can do with this chat."))
         box.pack_start(strip(self.info_buttons), False, False, 0)
@@ -215,8 +220,8 @@ class SharedScreens:
 
     def screens_shown(self):
         """After show_all: what is hidden until it is needed."""
-        for b in (self.info_copy, self.info_contact, self.info_manage, self.info_stories, self.info_common,
-                  self.member_buttons):
+        for b in (self.info_copy, self.info_contact, self.info_manage, self.info_add, self.info_stories,
+                  self.info_common, self.member_buttons):
             b.hide()
 
     def screens_place(self, focus):
@@ -292,6 +297,7 @@ class SharedScreens:
         self.media = None
         self.media_search.set_text("")
         self.media_counts = {k[0]: -1 for k in shared.KINDS}
+        self.kind_stays = None
         self.kind_placeholder.set_text("Counting.")
         self.fill_kinds()
         self.media_heading_words()
@@ -358,7 +364,7 @@ class SharedScreens:
         return shared.kind_words(kind, None if self.media_all else self.media_counts.get(kind))
 
     def kind_shown(self, row):
-        return self.media_all or self.media_counts.get(row.key) != 0
+        return self.media_all or self.media_counts.get(row.key) != 0 or row.key == self.kind_stays
 
     def selected_kind(self):
         row = self.kind_list.get_selected_row()
@@ -539,7 +545,8 @@ class SharedScreens:
             return
         if not more or self.media is None:
             query = self.media_search.get_text().strip()
-            self.media = shared.MediaList(0 if self.media_all else self.media_chat, kind, query)
+            self.media = shared.MediaList(0 if self.media_all else self.media_chat, kind, query,
+                                          not self.media_all and self.model.is_secret(self.media_chat))
             self.empty_media_list()
             self.media_placeholder.set_text("Loading %s." % wording.small(shared.kind_name(kind)))
         media = self.media
@@ -618,9 +625,18 @@ class SharedScreens:
             self.load_media(more=True)
 
     def media_deleted(self, chat_id, ids):
-        for media in [self.media] + [kept["media"] for what, kept in self.under if what == "media"]:
-            if media is not None:
-                media.forget(chat_id, ids)
+        media = self.media
+        for one in [kept["media"] for what, kept in self.under if what == "media"]:
+            if one is not None:
+                one.forget(chat_id, ids)
+        if media is not None and media.forget(chat_id, ids):
+            self.kind_stays = media.kind
+            if not media.items and media.done:
+                self.media_placeholder.set_text(shared.none_words(media.kind, media.all_chats, media.query))
+            elif not media.items and not media.loading:
+                self.load_media(more=True)
+            if not media.all_chats and not self.counting:
+                self.count_media(chat_id)
         for mid in ids:
             row = self.media_rows.pop((chat_id, mid), None)
             if row is not None:
@@ -764,7 +780,9 @@ class SharedScreens:
         m = self.need_item()
         if m is None:
             return
-        if attachment(m)[0]:
+        if attachment(m)[0] and not m.get("can_be_saved", True):
+            self.announce("This can't be saved: whoever sent it, or this chat, does not allow it.")
+        elif attachment(m)[0]:
             self.save_attachment(m)
         elif shared.link_url(m):
             self.announce("A link has no file to save. Control+L copies it.")
@@ -793,6 +811,32 @@ class SharedScreens:
             self.go_to_message(mid)
         else:
             self.open_chat(chat_id, target=mid)
+
+    def media_forward(self):
+        m = self.need_item()
+        if m is not None:
+            self.forward([m])
+
+    def key_media_delete(self):
+        m = self.need_item()
+        if m is not None:
+            self.delete([m])
+
+    def media_menu(self):
+        """What can be done with the selected item."""
+        m = self.need_item()
+        if m is None:
+            return []
+        can, file, link = self.allowed(m), attachment(m)[0], shared.link_url(m)
+        return [
+            shared.can_play(m) and ("Play", lambda: self.play_voice(m), "Enter"),
+            (file or link) and ("Open", self.key_media_open, "Control+O"),
+            file and m.get("can_be_saved", True) and ("Save", self.key_media_save, "Control+S"),
+            link and ("Copy link", self.key_media_copy_link, "Control+L"),
+            ("Go to the message", self.key_media_go, "Control+G"),
+            can.get("can_be_forwarded") and ("Forward...", self.media_forward),
+            (can.get("can_be_deleted_only_for_self") or can.get("can_be_deleted_for_all_users")) and (
+                "Delete...", self.key_media_delete, "Delete")]
 
     # ---------- Chat info ----------
     def open_info(self, chat_id):
@@ -1080,7 +1124,9 @@ class SharedScreens:
         common = m.full_of(chat_id).get("group_in_common_count") if person else 0
         runs = m.my_status(chat_id).get("@type") in ("chatMemberStatusCreator", "chatMemberStatusAdministrator")
         for b, on in ((self.info_open, True), (self.info_mute, not me), (self.info_copy, bool(self.info_link)),
-                      (self.info_contact, person), (self.info_manage, runs), (self.info_common, bool(common)),
+                      (self.info_contact, person), (self.info_manage, runs),
+                      (self.info_add, not m.is_private(chat_id) and m.may_invite(chat_id)),
+                      (self.info_common, bool(common)),
                       (self.info_stories, any(self.ways_to_stories(chat_id)))):
             b.set_visible(on)
         for b, words in ((self.info_mute, "_Unmute" if m.is_muted(chat_id) else "M_ute"),
@@ -1153,9 +1199,23 @@ class SharedScreens:
             m.may(chat_id, "can_promote_members") and not me and status != "chatMemberStatusCreator" and (
                 "Admin rights..." if status == "chatMemberStatusAdministrator" else "Make them an admin...",
                 lambda: self.edit_rights(chat_id, user_id)),
-            may and m.kind(chat_id) == "group" and m.type_of(chat_id).get("supergroup_id") and (
+            # (An admin's rights are what counts for them: this would take them away.)
+            may and status != "chatMemberStatusAdministrator" and m.kind(chat_id) == "group"
+            and m.type_of(chat_id).get("supergroup_id") and (
                 "What they may do...", lambda: self.restrict_member(chat_id, user_id, row.member, again)),
             may and ("Remove...", lambda: self.remove_member(chat_id, user_id, again))]
+
+    def members_added(self, ids):
+        """People who came in by the button on this page: into the list."""
+        gen = self.info_gen
+
+        def got(member):
+            if gen == self.info_gen and self.page() == "info" and (member.get("status") or {}).get("@type") not in (
+                    "chatMemberStatusLeft", "chatMemberStatusBanned"):
+                self.show_members([member], self.members_done)
+        for user_id in ids:
+            self.ask({"@type": "getChatMember", "chat_id": self.info_chat,
+                      "member_id": {"@type": "messageSenderUser", "user_id": user_id}}, got, fail=False)
 
     def member_again(self, chat_id, user_id):
         """After something was done with a member: what their row says

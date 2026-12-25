@@ -130,6 +130,7 @@ class Model:
         self.saved = {}          # Saved Messages by where they are from: savedMessagesTopic
         self.stories = {}        # chat: the stories it has now (chatActiveStories)
         self.options = {}
+        self.reactions = []         # the emoji that everybody can react with
         self.scopes = {}         # private/group/channel: its notification settings
         self.scope_mute = {"private": 0, "group": 0, "channel": 0}
         self.me = 0
@@ -281,6 +282,12 @@ class Model:
     def my_status(self, chat_id):
         """What you are in a group or channel (a chatMemberStatus)."""
         return self.group_of(chat_id).get("status") or {}
+
+    def rights_in(self, chat_id):
+        """All that says what you may do in a chat, to see that it changed."""
+        chat = self.chats.get(chat_id) or {}
+        return (self.my_status(chat_id), chat.get("permissions"), chat.get("has_protected_content"),
+                self.options.get("is_premium"))
 
     def may(self, chat_id, right):
         """Whether you may do something in a group or channel: as its owner,
@@ -753,6 +760,10 @@ class Model:
     def of_user(self, user_id):
         return [cid for cid, c in self.chats.items() if (c.get("type") or {}).get("user_id") == user_id]
 
+    def on_updateActiveEmojiReactions(self, u):
+        self.reactions = u.get("emojis") or []
+        return []
+
     def on_updateUser(self, u):
         user = u.get("user") or {}
         self.users[user.get("id")] = user
@@ -1123,6 +1134,8 @@ def editable(message, can=None):
         return "", None
     if kind == "messageText":
         return "text", c.get("text")
+    if kind == "messageAnimatedEmoji":
+        return "text", {"@type": "formattedText", "text": c.get("emoji", ""), "entities": []}
     if kind in ("messagePhoto", "messageVideo", "messageDocument", "messageAudio", "messageVoiceNote",
                 "messageAnimation"):
         return "caption", c.get("caption") or {"@type": "formattedText", "text": "", "entities": []}

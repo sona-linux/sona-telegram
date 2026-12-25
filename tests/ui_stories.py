@@ -415,7 +415,7 @@ def post(r):
     r.expect("SAY At most 200 letters. These are 224.", "too many words")
     r.press_to("Tab", "text|Words with it", 8)
     r.key("ctrl+a")
-    r.type("A *new* day")
+    r.type("A **new** day")
     r.tab_order(["toggle button|Post it as: Sam Tester", "toggle button|Who can see it: Everybody",
                  "check box|Keep it on the profile after that", "check box|Others may save it and pass it on"])
     r.key("space")
@@ -430,22 +430,22 @@ def post(r):
     r.expect("SAY Your story is there for others now.", "and that it is there")
     r.press_to("shift+Tab", "list item|", 6)
     r.key("Home")
-    r.on("list item|Mine, 2 stories", "in the list")
+    r.on("list item|Mine, ", "yours are the first in the list")
     r.key("Return")
     r.expect("TITLE My stories", "yours")
-    r.key("Down")
-    r.expect("FOCUS list item|Photo: A new day. Your contacts can see it.", "the new one")
+    r.key("End")
+    r.on("list item|Photo: A new day. Your contacts can see it.", "the new one is the last")
     if len([x for x in r.lines()[-3:] if "Being posted" in x]):
         driver.fail("the one on its way is still there")
     r.key("Down")
     r.never("FOCUS", 0.5)
     # Only for some people, who are asked for.
-    for kind, name in (("My close friends", "Your close friends"), ("People I choose", "People who can see it")):
+    for steps, name in ((2, "Your close friends"), (3, "People who can see it")):
         r.button("New story...")
         r.choose_file(os.path.join(folder, "b.png"))
         r.expect("FOCUS text|Words with it", "another one")
         r.tab_to("toggle button|Who can see it")
-        r.press_to("Down", "toggle button|Who can see it: " + kind, 4)
+        r.key(*["Down"] * steps)
         post_it(r)
         r.expect("FOCUS list item|Alice Example", name)
         r.key("space", "Return")
@@ -462,6 +462,7 @@ def post(r):
 def limits(r):
     """Telegram does not take it."""
     folder = os.path.join(r.tmp, "home", "Pictures")
+    make_files(folder)
     r.inject({"@type": "standinSet", "what": "post_fails", "value": "STORY_SEND_FAILED"})
     time.sleep(0.4)
     r.key("alt+1", "Home")

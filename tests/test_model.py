@@ -197,6 +197,38 @@ class Rules(unittest.TestCase):
         self.assertEqual(m.can_write(GROUP), "join")
         self.assertTrue(m.outside(GROUP) and not m.outside(FORUM) and not m.outside(ALICE))
 
+    def test_rights_that_change(self):
+        m = self.m
+        self.supergroup(1, "Member")
+        before = m.rights_in(GROUP)
+        m.apply({"@type": "updateChatTitle", "chat_id": GROUP, "title": "Readers and writers"})
+        self.assertEqual(m.rights_in(GROUP), before, "its name says nothing about your rights")
+        for change in (
+                {"@type": "updateChatPermissions", "chat_id": GROUP, "permissions": {"can_pin_messages": True}},
+                {"@type": "updateChatHasProtectedContent", "chat_id": GROUP, "has_protected_content": True},
+                {"@type": "updateSupergroup", "supergroup": {
+                    "id": 1, "status": {"@type": "chatMemberStatusAdministrator", "rights": {}}}},
+                {"@type": "updateOption", "name": "is_premium", "value": {
+                    "@type": "optionValueBoolean", "value": True}}):
+            m.apply(change)
+            self.assertNotEqual(m.rights_in(GROUP), before, change["@type"])
+            before = m.rights_in(GROUP)
+
+    def test_what_can_be_edited(self):
+        mine, theirs = self.message(is_outgoing=True), self.message()
+        self.assertEqual(model.editable(mine)[0], "text")
+        self.assertEqual(model.editable(theirs), ("", None))
+        self.assertEqual(model.editable(theirs, {"can_be_edited": True})[0], "text", "an admin, and a post")
+        self.assertEqual(model.editable(mine, {"can_be_edited": False}), ("", None), "too old")
+        self.assertEqual(model.editable(None), ("", None))
+        for content, kind, words in (
+                ({"@type": "messageAnimatedEmoji", "emoji": "\U0001F389"}, "text", "\U0001F389"),
+                ({"@type": "messagePhoto"}, "caption", ""),
+                ({"@type": "messageVideo", "caption": {"@type": "formattedText", "text": "Look"}}, "caption", "Look")):
+            got = model.editable(dict(mine, content=content))
+            self.assertEqual((got[0], got[1]["text"]), (kind, words))
+        self.assertEqual(model.editable(dict(mine, content={"@type": "messagePoll"})), ("", None))
+
     # ----- the row of a chat -----
     def test_how_your_last_message_stands(self):
         def words(**more):

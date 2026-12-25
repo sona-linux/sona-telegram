@@ -38,11 +38,13 @@ class Chats:
         self.opened = set()     # the chats that are open
         self.cleared = {}       # chat: the last message before it was emptied
         self.secret_chats = {}  # number: its state
+        self.folder_links = {}  # folder: the links to it
+        self.main_place = 0     # where "All chats" stands among the folders
         self.basic_groups = world.basic_groups()
         self.supergroups = world.supergroups()
 
     def ready_chats(self):
-        self.after("updateChatFolders", chat_folders=self.folder_infos(), main_chat_list_position=0)
+        self.after("updateChatFolders", chat_folders=self.folder_infos(), main_chat_list_position=self.main_place)
         for g in self.basic_groups.values():
             self.after("updateBasicGroup", basic_group=g)
         for g in self.supergroups.values():
@@ -356,7 +358,7 @@ class Chats:
                 "is_shareable": f.get("is_shareable", False)}
 
     def folders_changed(self):
-        self.send("updateChatFolders", chat_folders=self.folder_infos(), main_chat_list_position=0)
+        self.send("updateChatFolders", chat_folders=self.folder_infos(), main_chat_list_position=self.main_place)
         for chat_id in self.chats:
             self.move(chat_id)
 
@@ -388,6 +390,10 @@ class Chats:
         self.folders_changed()
 
     def do_reorderChatFolders(self, q):
+        """Without Telegram Premium "All chats" stays the first one."""
+        if not 0 <= q["main_chat_list_position"] <= len(self.folders):
+            raise self.error(400, "Invalid main chat list position specified")
+        self.main_place = q["main_chat_list_position"] if self.premium else 0
         self.folders = {n: self.folders[n] for n in q["chat_folder_ids"]}
         self.folders_changed()
 
@@ -400,9 +406,19 @@ class Chats:
     def do_getChatsForChatFolderInviteLink(self, q):
         return {"@type": "chats", "total_count": 1, "chat_ids": [world.NEWS]}
 
+    def do_getChatFolderInviteLinks(self, q):
+        self.do_getChatFolder(q)
+        return {"@type": "chatFolderInviteLinks", "invite_links": self.folder_links.get(q["chat_folder_id"], [])}
+
     def do_createChatFolderInviteLink(self, q):
-        return {"@type": "chatFolderInviteLink", "invite_link": "https://t.me/addlist/Folder1", "name": q["name"],
-                "chat_ids": q["chat_ids"]}
+        there = self.folder_links.setdefault(q["chat_folder_id"], [])
+        there.append({"@type": "chatFolderInviteLink", "invite_link": "https://t.me/addlist/Folder%d" % (len(there) + 1),
+                      "name": q["name"], "chat_ids": q["chat_ids"]})
+        return there[-1]
+
+    def do_deleteChatFolderInviteLink(self, q):
+        there = self.folder_links.get(q["chat_folder_id"], [])
+        self.folder_links[q["chat_folder_id"]] = [x for x in there if x["invite_link"] != q["invite_link"]]
 
     def do_checkChatFolderInviteLink(self, q):
         return {"@type": "chatFolderInviteLinkInfo", "missing_chat_ids": [world.TALK], "added_chat_ids": [],

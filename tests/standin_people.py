@@ -21,6 +21,8 @@ class People:
                       USERS: "Help each other with Sona."}
         self.slow = {}
         self.linked = {NEWS: TALK, TALK: NEWS}
+        self.hides_old = set()  # the groups whose new members don't see the old messages
+        self.for_comments = [USERS]
         self.links = {USERS: [invite("https://t.me/+SonaUsers", primary=True, member_count=2),
                               invite("https://t.me/+Second", "For the club", member_limit=10, member_count=1)],
                       NEWS: [invite("https://t.me/+SonaNews", primary=True)]}
@@ -76,7 +78,8 @@ class People:
                 "member_count": g["member_count"], "administrator_count": 2, "can_get_members": True,
                 "linked_chat_id": self.linked.get(chat_id, 0), "slow_mode_delay": self.slow.get(chat_id, 0),
                 "invite_link": first if g["status"] == OWNER else None, "can_get_statistics": chat_id == NEWS,
-                "is_all_history_available": True, "has_pinned_stories": self.keeps_stories(chat_id)}
+                "is_all_history_available": chat_id not in self.hides_old,
+                "has_pinned_stories": self.keeps_stories(chat_id)}
 
     def do_getBasicGroupFullInfo(self, q):
         chat_id = -q["basic_group_id"]
@@ -151,6 +154,9 @@ class People:
 
     def do_addChatMembers(self, q):
         failed = []
+        t = self.chat(q["chat_id"])["type"]
+        if len(q["user_ids"]) > (100 if t.get("is_channel") else 20 if "supergroup_id" in t else 1):
+            raise self.error(400, "USERS_TOO_MUCH")
         for uid in q["user_ids"]:
             if uid == BOB and q["chat_id"] == NEWS:
                 failed.append({"@type": "failedToAddMember", "user_id": uid})
@@ -239,6 +245,11 @@ class People:
     def do_getGroupsInCommon(self, q):
         return self.some_chats(self.shared_groups(q["user_id"]) if not q["offset_chat_id"] else [])
 
+    def do_searchUserByToken(self, q):
+        if q["token"] != "erin-token":
+            raise self.error(400, "IMPORT_TOKEN_INVALID")
+        return self.users[8]
+
     def do_searchUserByPhoneNumber(self, q):
         digits = "".join(ch for ch in q["phone_number"] if ch.isdigit())
         for u in self.users.values():
@@ -318,11 +329,15 @@ class People:
         return self.supergroups[self.chat(chat_id)["type"]["supergroup_id"]]
 
     def do_setChatTitle(self, q):
+        if not 0 < len(q["title"]) <= 128:
+            raise self.error(400, "CHAT_TITLE_INVALID")
         self.change(q["chat_id"], "updateChatTitle", title=q["title"])
         self.arrived(msg(self.new_id(), q["chat_id"], world.ME, {
             "@type": "messageChatChangeTitle", "title": q["title"]}, 0, True))
 
     def do_setChatDescription(self, q):
+        if len(q["description"]) > 255:
+            raise self.error(400, "CHAT_ABOUT_TOO_LONG")
         self.about[q["chat_id"]] = q["description"]
 
     def do_setChatPermissions(self, q):
@@ -349,6 +364,17 @@ class People:
         g["usernames"] = world.usernames(q["username"]) if q["username"] else None
         self.send("updateSupergroup", supergroup=g)
 
+    def do_toggleSupergroupIsAllHistoryAvailable(self, q):
+        chat_id = self.supergroup_chat(q["supergroup_id"])
+        if q["is_all_history_available"]:
+            self.hides_old.discard(chat_id)
+        elif self.do_getSupergroup(q).get("is_forum"):
+            raise self.error(400, "Message history can't be hidden in forum and channel direct messages supergroups")
+        elif self.linked.get(chat_id):
+            raise self.error(400, "Message history can't be hidden in discussion supergroups")
+        else:
+            self.hides_old.add(chat_id)
+
     def do_toggleSupergroupIsForum(self, q):
         g = self.do_getSupergroup(q)
         g["is_forum"] = q["is_forum"]
@@ -370,13 +396,25 @@ class People:
                     message_auto_delete_time=q["message_auto_delete_time"])
 
     def do_setChatAvailableReactions(self, q):
-        self.change(q["chat_id"], "updateChatAvailableReactions", available_reactions=q["available_reactions"])
+        """In a channel "all" becomes some: each that there is."""
+        now = q["available_reactions"]
+        if not 1 <= now["max_reaction_count"] <= 11:
+            raise self.error(400, "REACTIONS_COUNT_INVALID")
+        if self.chat(q["chat_id"])["type"].get("is_channel") and now["@type"].endswith("All"):
+            now = {"@type": "chatAvailableReactionsSome", "max_reaction_count": now["max_reaction_count"], "reactions": [
+                {"@type": "reactionTypeEmoji", "emoji": e} for e in world.REACTIONS]}
+        self.change(q["chat_id"], "updateChatAvailableReactions", available_reactions=now)
 
     def do_getSuitableDiscussionChats(self, q):
-        return self.some_chats([USERS])
+        return self.some_chats(self.for_comments)
 
     def do_setChatDiscussionGroup(self, q):
-        self.linked[q["chat_id"]] = q["discussion_chat_id"]
+        group = q["discussion_chat_id"]
+        if group and self.chat(group)["type"]["@type"] != "chatTypeSupergroup":
+            raise self.error(400, "Discussion chat is not a supergroup")
+        if group in self.hides_old:
+            raise self.error(400, "MEGAGROUP_PREHISTORY_HIDDEN")
+        self.linked[q["chat_id"]] = group
 
     # ----- links into a group -----
     def do_getChatInviteLinks(self, q):
@@ -399,6 +437,8 @@ class People:
 
     def do_editChatInviteLink(self, q):
         x = self.link(q)
+        if x["is_primary"]:
+            raise self.error(400, "INVITE_PERMANENT_NOT_CHANGEABLE")
         x.update(name=q["name"], member_limit=q["member_limit"], expiration_date=q["expiration_date"],
                  creates_join_request=q["creates_join_request"])
         return x

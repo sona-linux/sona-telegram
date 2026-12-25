@@ -13,6 +13,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import driver  # noqa: E402
+import standin_world as world  # noqa: E402
 from standin_world import ALICE, BOB, CAROL, CLUB, M  # noqa: E402
 
 
@@ -73,9 +74,49 @@ def polls(r):
     r.on("list item|Poll", "back")
     r.choose("Take back your vote")
     r.expect("SAY Your vote is taken back.", "and back")
+
+
+def many_voters(r):
+    """Telegram tells fifty at a time who voted: all are asked for, up to
+    200 for each choice; and a page that does not come is said."""
+    poll = world.poll("77", "Come to the picnic?", ("Yes", "No", "Perhaps"), 235, mine=True)
+    r.new(BOB, 1077, {"@type": "messagePoll", "poll": poll, "description": world.text("")}, BOB)
+    r.expect("SAY Poll: Come to the picnic?", "a poll with many votes")
+    r.world_is("voters", list(range(1001, 1231)), ["77", 0])
+    r.world_is("voters", list(range(1301, 1306)), ["77", 1])
+    r.key("alt+2")
+    r.expect("FOCUS list item|Poll: Come to the picnic?", "at it")
+    r.choose("Who voted...")
+    r.expect("FOCUS text|Who voted", "who voted for what")
+    said = "\n".join(r.lines()[-12:])
+    # (The stand-in tells fifteen at a time: 210 are the first that are enough.)
+    for words in ("Yes: Reader 1, ", "Reader 210, and 20 more", "No: Reader 301, Reader 302, Reader 303, Reader 304, "
+                  "Reader 305", "Perhaps: nobody"):
+        if words not in said:
+            driver.fail("%r is not among who voted: %s" % (words, said[-1500:]))
+    print("ok: up to 200 of each choice, and how many more")
+    asked = [q for q in r.asked("getPollVoters") if q["message_id"] == M(1077)]
+    if any(q["limit"] > 50 for q in asked) or len({(q["option_id"], q["offset"]) for q in asked}) != len(asked):
+        driver.fail("the voters were not asked for one after the other: %s" % asked)
+    r.key("Escape")
+    r.fail_next("getPollVoters", "Too Many Requests: retry after 5", 429)
+    r.choose("Who voted...")
+    r.expect("SAY Telegram asks you to wait 5 seconds before trying again.", "when Telegram does not tell: said")
+    r.gone(BOB, 1077)
+
+
+def tasks(r):
+    """The tasks of a checklist. Only with Telegram Premium can they be
+    marked."""
+    r.key("Home")
     r.at("Checklist: Picnic. 1 of 2 done. Bread; Cheese, done")
+    if "Tasks..." in r.entries():
+        driver.fail("tasks are offered without Telegram Premium")
     r.key("space")
-    r.expect("FOCUS list item|Bread", "Space: the tasks of a checklist")
+    r.expect("SAY Only people with Telegram Premium can mark tasks as done.", "without Premium Space says so")
+    r.premium()
+    r.choose("Tasks...")
+    r.expect("FOCUS list item|Bread", "with it: the tasks of a checklist")
     r.key("space")
     r.expect("SAY Chosen. 2 in all.", "Space marks one")
     r.tab_to("button|Save")
@@ -83,6 +124,27 @@ def polls(r):
     r.expect("SAY Saved.", "saved")
     r.requested("markChecklistTasksAsDone", lambda q: q["marked_as_done_task_ids"] == [1] and not q[
         "marked_as_not_done_task_ids"], "Bread is done")
+    r.on("list item|Checklist: Picnic. ", "back at it")
+    r.key("space")
+    r.expect("FOCUS list item|Bread, chosen", "both are done now")
+    r.key("space", "Down", "space")
+    r.expect("SAY Not chosen. 0 in all.", "none is done after all")
+    r.tab_to("button|Save")
+    r.key("Return")
+    r.requested("markChecklistTasksAsDone", lambda q: q["marked_as_not_done_task_ids"] == [1, 2] and not q[
+        "marked_as_done_task_ids"], "that can be saved too")
+    r.inject({"@type": "standinCan", "id": M(1078), "can": {"can_mark_tasks_as_done": False}})
+    r.new(BOB, 1078, {"@type": "messageChecklist", "list": {
+        "@type": "checklist", "title": world.text("My own"), "tasks": [
+            {"@type": "checklistTask", "id": 1, "text": world.text("Rest")}]}}, BOB)
+    r.expect("SAY Checklist: My own. 0 of 1 done. Rest", "a checklist that only they may mark")
+    r.key("alt+2")
+    r.expect("FOCUS list item|Checklist: My own.", "at it")
+    r.key("space")
+    r.expect("SAY You can't mark the tasks of this checklist.", "Space says so")
+    r.gone(BOB, 1078)
+    r.premium(False)
+    r.key("Home")
 
 
 def words(r):
@@ -170,6 +232,10 @@ def quoting(r):
     r.key("Return")
     r.expect("FOCUS text|Message, replying to Bob Example", "the message box, replying")
     r.type("What about it?")
+    r.open_chat("Alice Example")
+    r.open_chat("Bob Example")
+    r.key("alt+d")
+    r.expect("FOCUS text|Message, replying to Bob Example", "the draft knows whom it answers")
     r.key("Return")
     r.requested("sendMessage", lambda q: ((q.get("reply_to") or {}).get("quote") or {}).get("text", {}).get(
         "text") == "Look", "the reply has the quoted words")
@@ -181,6 +247,10 @@ def quoting(r):
     r.key("Return")
     r.expect("FOCUS text|Message, replying to Bob Example", "that chat opens, replying")
     r.type("See this")
+    r.open_chat("Bob Example")
+    r.open_chat("Alice Example")
+    r.key("alt+d")
+    r.expect("FOCUS text|Message, replying to Bob Example", "the draft knows it, also in another chat")
     r.key("Return")
     r.requested("sendMessage", lambda q: q["chat_id"] == ALICE and (q.get("reply_to") or {}).get(
         "@type") == "inputMessageReplyToExternalMessage" and q["reply_to"]["chat_id"] == BOB, "to Bob's message")
@@ -209,7 +279,7 @@ def pinning(r):
 
 def run(r):
     r.open()
-    driver.through(r, links, look, polls, words, to_a_contact, several, quoting, pinning)
+    driver.through(r, links, look, polls, many_voters, tasks, words, to_a_contact, several, quoting, pinning)
 
 
 if __name__ == "__main__":

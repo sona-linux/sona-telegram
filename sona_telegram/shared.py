@@ -68,16 +68,18 @@ def kind_words(kind, count=None):
 class MediaList:
     """One kind of shared media, a page at a time. chat_id 0 means all
     chats. next_query() is the request for the next page, and add() takes
-    its answer: the messages new to the list."""
+    its answer: the messages new to the list. secret: Telegram does not
+    have what is in the chat; words in it are found by TDLib itself."""
 
-    def __init__(self, chat_id, kind, query=""):
+    def __init__(self, chat_id, kind, query="", secret=False):
         self.chat_id = chat_id
         self.kind = kind
         self.query = query
+        self.by_itself = secret and bool(query)
         self.items = []
         self.ids = set()
         self.next_from = 0          # searchChatMessages: the next from_message_id
-        self.next_offset = ""       # searchMessages: the next offset
+        self.next_offset = ""       # searchMessages, searchSecretMessages: the next offset
         self.done = False
         self.loading = False
         self.total = None
@@ -91,6 +93,9 @@ class MediaList:
             return {"@type": "searchMessages", "chat_list": None, "query": self.query,
                     "offset": self.next_offset, "limit": PAGE, "filter": a_filter(self.kind),
                     "chat_type_filter": None, "min_date": 0, "max_date": 0}
+        if self.by_itself:
+            return {"@type": "searchSecretMessages", "chat_id": self.chat_id, "query": self.query,
+                    "offset": self.next_offset, "limit": PAGE, "filter": a_filter(self.kind)}
         return {"@type": "searchChatMessages", "chat_id": self.chat_id, "query": self.query,
                 "sender_id": None, "from_message_id": self.next_from, "offset": 0,
                 "limit": PAGE, "filter": a_filter(self.kind)}
@@ -106,7 +111,7 @@ class MediaList:
                 self.ids.add(key)
                 self.items.append(m)
                 added.append(m)
-        if self.all_chats:
+        if self.all_chats or self.by_itself:
             self.next_offset = (result or {}).get("next_offset") or ""
             self.done = not self.next_offset or not got
         else:
@@ -115,8 +120,10 @@ class MediaList:
         return added
 
     def forget(self, chat_id, ids):
-        """These messages are deleted."""
+        """These messages are deleted; whether any of them was here."""
+        before = len(self.items)
         self.items = [m for m in self.items if m.get("chat_id") != chat_id or m.get("id") not in ids]
+        return len(self.items) != before
 
     def find(self, chat_id, message_id):
         for m in self.items:

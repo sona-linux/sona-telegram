@@ -199,7 +199,8 @@ def forms(r):
     r.expect("SAY Place sent.", "sent")
     sent(r, "inputMessageVenue", lambda c: c["venue"]["title"] == "The library" and c["venue"][
         "address"] == "Main Street 1" and round(c["venue"]["location"]["latitude"], 4) == 41.8781, "with its name")
-    r.key("alt+shift+a")
+    r.open_chat("Quiz Bot")
+    r.key("alt+d", "alt+shift+a")
     r.choose("Poll...", key="")
     r.expect("FOCUS text|Question", "a poll")
     r.key("Return")
@@ -211,7 +212,7 @@ def forms(r):
     r.type("y")
     r.tab_to("button|Send")
     r.key("Return")
-    r.expect("SAY A choice has at most 100 letters.", "choices are short")
+    r.expect("SAY A choice has at most 100 letters, this one has 101.", "choices are short")
     r.press_to("Tab", "text|Choices, one on each line", 12)
     r.key("ctrl+a", "BackSpace")
     for n in range(11):
@@ -222,7 +223,8 @@ def forms(r):
     r.expect("SAY A poll has at most 10 choices.", "and not too many")
     r.key("Escape")
     r.on("text|Message", "Escape: no poll")
-    r.key("alt+shift+a")
+    r.open_chat("Alice Example")
+    r.key("alt+d", "alt+shift+a")
     r.choose("Contact...", key="")
     r.expect("FOCUS list item|You, your own number", "your own number")
     r.key("Return")

@@ -52,7 +52,8 @@ def from_telegram(r):
     def tell(kind, words):
         r.inject({"@type": "updateServiceNotification", "type": kind, "content": world.plain(words)})
     tell("NEWS", "New terms of service.")
-    r.expect("TEXT New terms of service.", "shown in a window")
+    r.expect("TEXT New terms of service.", "what Telegram says")
+    r.expect("FOCUS text|Telegram says", "in a window")
     r.key("Escape")
     r.on("list item|", "Escape closes it")
     tell("AUTH_KEY_DROP_DUPLICATE", "Somebody else may use this login.")

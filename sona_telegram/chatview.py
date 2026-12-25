@@ -38,6 +38,7 @@ class ChatView:
         self.then_step = self.then_down = 0
         self.chosen_messages = None
         self.properties = {}        # message: what may be done with it
+        self.rights = None          # what the chat's rights were when these were asked for
         self.matches, self.match_index = [], 0      # what the search in the chat found
         self.more_matches = None    # asks for the ones after them
         self.pinned = []
@@ -318,7 +319,7 @@ class ChatView:
         m.open_chat, m.open_topic, m.messages, m.shown = chat_id, topic or None, {}, set()
         m.thread = info if m.thread_open() and (info or {}).get("@type") == "messageThreadInfo" else {}
         self.clear_messages()
-        self.properties = {}
+        self.properties, self.rights = {}, m.rights_in(chat_id)
         self.older_done = self.newer_done = False
         self.loading_older = self.loading_newer = False
         self.matches, self.more_matches = [], None

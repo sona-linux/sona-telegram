@@ -21,6 +21,8 @@ from .widgets import button, read_only_text  # noqa: E402
 
 TWICE = 1.0         # Left again within so many seconds goes to the message
 AT_ONCE = 100       # Telegram forwards so many messages at a time
+VOTERS = 50         # it tells so many who voted for a choice at a time,
+MOST_VOTERS = 200   # and so many names of them are enough
 
 
 class Actions:
@@ -60,10 +62,11 @@ class Actions:
 
     def allowed(self, m):
         """The properties of a message, waited for when they are not here."""
-        got = self.properties.get(m["id"])
+        here = m["chat_id"] == self.current_chat        # (they are kept for the open chat only)
+        got = self.properties.get(m["id"]) if here else None
         if got is None:
             got = self.ask_now({"@type": "getMessageProperties", "chat_id": m["chat_id"], "message_id": m["id"]})
-            if got is not None:
+            if got is not None and here:
                 self.properties[m["id"]] = got
         return got or {}
 
@@ -179,12 +182,15 @@ class Actions:
         buttons = [(b.get("text", ""), lambda b=b: self.press_button(m, b)) for b in wording.buttons_of(m)]
         post = m.get("is_channel_post")
         text = bool(wording.text_of(content.get("text")) or wording.text_of(content.get("caption")))
+        secret = self.model.is_secret(m["chat_id"])
+        marks = can.get("can_mark_tasks_as_done") and self.model.options.get("is_premium")
         return [
-            not service and ("React...", self.react_clicked),
+            not service and not secret and ("React...", self.react_clicked),
             (can.get("can_get_viewers") or can.get("can_get_read_date")) and ("Seen by...", lambda: self.seen_by(m)),
             None,
             not service and writes and ("Reply", self.key_reply, keys.shortcut("reply")),
-            text and writes and can.get("can_be_replied", True) and ("Quote part of it...", lambda: self.quote_part(m)),
+            text and writes and not secret and can.get("can_be_replied", True) and (
+                "Quote part of it...", lambda: self.quote_part(m)),
             can.get("can_be_replied_in_another_chat") and ("Reply in another chat...", lambda: self.reply_elsewhere(m)),
             can.get("can_be_edited") and editable(m, can)[0] and ("Edit", self.key_edit, keys.shortcut("edit")),
             can.get("can_get_message_thread") and ("Show the comments" if post else "Show the replies",
@@ -201,7 +207,7 @@ class Actions:
             kind == "messagePoll" and can.get("can_be_edited") and not poll.get("is_closed") and (
                 "Stop the poll...", lambda: self.stop_poll(m)),
             kind == "messagePoll" and poll.get("can_get_voters") and ("Who voted...", lambda: self.poll_voters(m)),
-            kind == "messageChecklist" and ("Tasks...", lambda: self.tick_tasks(m)),
+            kind == "messageChecklist" and marks and ("Tasks...", lambda: self.tick_tasks(m)),
             None,
             can_play(m) and ("Play", lambda: self.play_here(m), "Space"),
             attachment(m)[0] and (("Open in another program", lambda: self.open_attachment(m)) if can_play(m)
@@ -218,7 +224,7 @@ class Actions:
             len(links) == 1 and ("Open the link: " + wording.shorten(links[0][0], 50), links[0][1], "Space"),
             len(links) > 1 and ("Links", links), ("Buttons", buttons), None,
             text and m.get("can_be_saved", True) and ("Copy", self.key_copy, keys.shortcut("copy")),
-            text and ("Translate", lambda: self.translate(m)),
+            text and not secret and ("Translate", lambda: self.translate(m)),
             has_hidden(m) and m["id"] not in self.model.shown and ("Show what is hidden", lambda: self.reveal(m)),
             ("Select", self.key_select_message, keys.shortcut("select_message")),
             ("Say when, and who has seen it", self.key_say_details, keys.shortcut("say_details")),
@@ -400,7 +406,9 @@ class Actions:
 
     def seen_words(self, m, can):
         if can.get("can_get_viewers"):
-            got = self.ask_now({"@type": "getMessageViewers", "chat_id": m["chat_id"], "message_id": m["id"]}) or {}
+            got = self.ask_now({"@type": "getMessageViewers", "chat_id": m["chat_id"], "message_id": m["id"]})
+            if got is None:
+                return "Telegram did not say who has seen it"
             viewers = got.get("viewers") or []
             if not viewers:
                 return "Nobody has seen it yet"
@@ -514,7 +522,7 @@ class Actions:
         tv.grab_focus()
         self.announce("Select the words with Shift and the arrow keys, then press Tab and Enter.")
         buf = tv.get_buffer()
-        answer = d.run()
+        answer = self.answer_of(d)
         bounds = buf.get_selection_bounds()
         start, end = (bounds[0].get_offset(), bounds[1].get_offset()) if bounds else (0, len(text))
         d.destroy()
@@ -555,6 +563,9 @@ class Actions:
             answer = 1
         elif private:
             answer = self.question("Pin this message?", buttons=(("Pin for _both of us", 1), ("Pin for _me only", 2)))
+        elif self.model.kind(m["chat_id"]) == "channel":
+            answer = self.question("Pin this message?", "Everybody sees it above the messages. Nobody is told.",
+                                   (("_Pin it", 3),))
         else:
             answer = self.question("Pin this message?", buttons=(("Pin, and _tell everybody", 1), ("_Pin quietly", 3)))
         if answer:
@@ -563,11 +574,18 @@ class Actions:
 
     def key_forward_message(self):
         found = [m for m in self.acted_on() if not wording.is_service(m)]
-        if not found:
-            return
+        went = self.forward(found) if found else None
+        if went:
+            self.stop_choosing_messages(quiet=True)
+        if went is not None:
+            self.focus_messages()
+
+    def forward(self, found):
+        """Asks where these messages of one chat go. None: they may not be
+        forwarded; False: you chose no chat."""
         if any(not self.allowed(m).get("can_be_forwarded", True) for m in found[:20]):
             self.announce("This chat does not let its messages be forwarded.")
-            return
+            return None
 
         ids = sorted(m["id"] for m in found)
         parts = [ids[n:n + AT_ONCE] for n in range(0, len(ids), AT_ONCE)]
@@ -600,35 +618,41 @@ class Actions:
                         "@type": "forwardMessages", "chat_id": chat_id, "from_chat_id": found[0]["chat_id"],
                         "message_ids": part, "options": {"@type": "messageSendOptions"},
                         "send_copy": checks["copy"], "remove_caption": False}, answer)
-        if self.where_to("Forward %s" % (wording.plural(len(found), "message") if len(found) > 1 else "to"), "_Forward",
-                         go, many=True, comment="Your words with it", checks=[("copy", "Without saying whose it is")]):
-            self.stop_choosing_messages(quiet=True)
-        self.focus_messages()
+        return self.where_to("Forward %s" % (wording.plural(len(found), "message") if len(found) > 1 else "to"),
+                             "_Forward", go, many=True, comment="Your words with it",
+                             checks=[("copy", "Without saying whose it is")])
 
     def key_delete(self):
         found = self.acted_on()
-        if not found:
-            return
+        if found and self.delete(found):
+            self.stop_choosing_messages(quiet=True)
+
+    def delete(self, found):
+        """Asks, and deletes these messages of one chat; whether it does."""
         can = [self.allowed(m) for m in found[:100]]
         me = all(c.get("can_be_deleted_only_for_self", True) for c in can)
         everyone = all(c.get("can_be_deleted_for_all_users", True) for c in can)
         if not me and not everyone:
             self.announce("You can't delete that.")
-            return
+            return False
         chat_id = found[0]["chat_id"]
+        one = len(found) == 1
+        about = [wording.shorten(self.model.message_words(found[0]), 200)] if one else []
         both = "Delete for _everyone" if not self.model.is_private(chat_id) else "Delete for _both of us"
         if self.model.user_of(chat_id) == self.model.me or not (me and everyone):
             buttons = [("_Delete", 1 if everyone else 2)]
+            if self.model.user_of(chat_id) != self.model.me:
+                about.append("%s for everyone." % ("It goes" if one else "They go") if everyone else
+                             "%s only for you: the others keep %s." % (
+                                 ("It goes", "it") if one else ("They go", "them")))
         else:
             buttons = [(both, 1), ("Delete for _me only", 2)]
-        answer = self.question(
-            "Delete this message?" if len(found) == 1 else "Delete %s?" % wording.plural(len(found), "message"),
-            wording.shorten(self.model.message_words(found[0]), 200) if len(found) == 1 else "", buttons)
-        if not answer:
-            return
-        self.stop_choosing_messages(quiet=True)
-        self.ask({"@type": "deleteMessages", "chat_id": chat_id, "message_ids": [m["id"] for m in found],
-                  "revoke": answer == 1}, done="Message deleted." if len(found) == 1 else "Deleted.")
+        answer = self.question("Delete this message?" if one else "Delete %s?" % wording.plural(len(found), "message"),
+                               wording.sentences(about), buttons)
+        if answer:
+            self.ask({"@type": "deleteMessages", "chat_id": chat_id, "message_ids": [m["id"] for m in found],
+                      "revoke": answer == 1}, done="Message deleted." if len(found) == 1 else "Deleted.")
+        return bool(answer)
 
     def report_chat(self, chat_id, ids=()):
         self.report({"@type": "reportChat", "chat_id": chat_id, "message_ids": list(ids)})
@@ -682,20 +706,40 @@ class Actions:
             self.ask({"@type": "stopPoll", "chat_id": m["chat_id"], "message_id": m["id"]}, done="The poll is over.")
 
     def poll_voters(self, m):
-        poll = (m.get("content") or {}).get("poll") or {}
-        lines = []
-        for n, o in enumerate(poll.get("options") or []):
-            got = self.ask_now({"@type": "getPollVoters", "chat_id": m["chat_id"], "message_id": m["id"],
-                                "option_id": n, "offset": 0, "limit": 50}) or {}
-            who = [self.sender_name(v.get("voter_id")) for v in got.get("voters") or []]
-            lines.append("%s: %s" % (wording.text_of(o.get("text")), ", ".join(who) or "nobody"))
-        self.text_dialog("Who voted", "\n".join(lines))
+        """Who voted for what. Telegram tells some of them at a time."""
+        options = ((m.get("content") or {}).get("poll") or {}).get("options") or []
+        who, count = [[] for _ in options], [0] * len(options)
+
+        def words(n):
+            more = count[n] - len(who[n])
+            return "%s: %s" % (wording.text_of(options[n].get("text")), ", ".join(
+                who[n] + (["and %s more" % wording.number(more)] if more > 0 and who[n] else [])) or "nobody")
+
+        def ask(n):
+            if n == len(options):
+                self.text_dialog("Who voted", "\n".join(words(i) for i in range(n)))
+                return
+
+            def got(result):
+                voters = result.get("voters") or []
+                count[n] = max(count[n], result.get("total_count", 0))
+                who[n].extend(self.sender_name(v.get("voter_id")) for v in voters)
+                ask(n if voters and len(who[n]) < min(count[n], MOST_VOTERS) else n + 1)
+            self.ask({"@type": "getPollVoters", "chat_id": m["chat_id"], "message_id": m["id"], "option_id": n,
+                      "offset": len(who[n]), "limit": VOTERS}, got)
+        ask(0)
 
     def tick_tasks(self, m):
+        if not self.allowed(m).get("can_mark_tasks_as_done"):
+            self.announce("You can't mark the tasks of this checklist.")
+            return
+        if not self.model.options.get("is_premium"):
+            self.announce("Only people with Telegram Premium can mark tasks as done.")
+            return
         tasks = ((m.get("content") or {}).get("list") or {}).get("tasks") or []
         done = [t["id"] for t in tasks if t.get("completed_by") or t.get("completion_date")]
         got = self.choose("Tasks", [(t["id"], wording.text_of(t.get("text"))) for t in tasks], "_Save", many=True,
-                          chosen=done, name="Tasks, chosen ones are done")
+                          chosen=done, name="Tasks, chosen ones are done", none=True)
         if got is not None:
             self.ask({"@type": "markChecklistTasksAsDone", "chat_id": m["chat_id"], "message_id": m["id"],
                       "marked_as_done_task_ids": [i for i in got if i not in done],
@@ -709,6 +753,10 @@ class Actions:
         self.announce(self.words_of(m))
 
     def translate(self, m):
+        """By Telegram: what is in a secret chat never goes there."""
+        if self.model.is_secret(m["chat_id"]):
+            self.announce("What is in a secret chat can't be translated: Telegram would have to read it.")
+            return
         self.translated({"@type": "translateMessageText", "chat_id": m["chat_id"], "message_id": m["id"]})
 
     def translated(self, query):

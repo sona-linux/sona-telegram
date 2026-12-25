@@ -17,6 +17,8 @@ class Account:
         self.blocked = [user_id(DAVE)]
         self.password = PASSWORD
         self.recovery = self.new_recovery = ""
+        self.new_password = None        # one that waits for the code from the email
+        self.mails = 0                  # how many emails were sent
         self.account_days = 365
         self.sessions = world.sessions()
         self.session_days = 180
@@ -31,6 +33,11 @@ class Account:
         for scope, settings in self.scopes.items():
             self.after("updateScopeNotificationSettings", scope={"@type": "notificationSettingsScope" + scope},
                        notification_settings=settings)
+
+    def do_confirmSession(self, q):
+        for s in self.sessions:
+            if s["id"] == str(q["session_id"]):
+                s["is_unconfirmed"] = False
 
     def do_setOption(self, q):
         if q.get("value") is not None:
@@ -117,25 +124,42 @@ class Account:
         return self.password_state()
 
     def do_setPassword(self, q):
+        """With a recovery email, nothing counts until the code from the
+        email is typed."""
         if q["old_password"] != self.password:
             raise self.error(400, "PASSWORD_HASH_INVALID")
+        if q["set_recovery_email_address"] and q["new_recovery_email_address"]:
+            self.new_password, self.new_recovery = q["new_password"], q["new_recovery_email_address"]
+            self.mails += 1
+            return self.password_state()
         self.password = q["new_password"]
-        if q["set_recovery_email_address"]:
-            self.new_recovery = q["new_recovery_email_address"]
         if not self.password:
             self.recovery = self.new_recovery = ""
+        return self.password_state()
+
+    def do_resendRecoveryEmailAddressCode(self, q):
+        if not self.new_recovery:
+            raise self.error(400, "EMAIL_HASH_EXPIRED")
+        self.mails += 1
+        return self.password_state()
+
+    def do_cancelRecoveryEmailAddressVerification(self, q):
+        self.new_password, self.new_recovery = None, ""
         return self.password_state()
 
     def do_setRecoveryEmailAddress(self, q):
         if q["password"] != self.password:
             raise self.error(400, "PASSWORD_HASH_INVALID")
         self.new_recovery = q["new_recovery_email_address"]
+        self.mails += 1
         return self.password_state()
 
     def do_checkRecoveryEmailAddressCode(self, q):
         if q["code"] != "123456":
             raise self.error(400, "CODE_INVALID")
         self.recovery, self.new_recovery = self.new_recovery, ""
+        if self.new_password is not None:
+            self.password, self.new_password = self.new_password, None
         return self.password_state()
 
     def do_getAccountTtl(self, q):

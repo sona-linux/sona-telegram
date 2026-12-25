@@ -16,11 +16,14 @@ class Sending:
 
     # ----- the menu of Attach -----
     def attach_entries(self):
-        premium = bool(self.model.options.get("is_premium"))
-        secret = self.model.is_secret(self.current_chat)
+        m, chat_id = self.model, self.current_chat
+        premium = bool(m.options.get("is_premium"))
+        secret = m.is_secret(chat_id)
+        # Two people have no polls: only you alone, or you and a bot.
+        polls = not m.is_private(chat_id) or not secret and (m.is_bot(chat_id) or m.user_of(chat_id) == m.me)
         return [("Photo or video...", self.send_photo), ("File...", self.key_send_file, keys.shortcut("send_file")),
                 ("Music...", self.send_music), None,
-                not secret and ("Poll...", self.make_poll),
+                polls and ("Poll...", self.make_poll),
                 premium and not secret and ("Checklist...", self.make_checklist),
                 ("Contact...", self.send_contact), ("Place...", self.send_place),
                 not secret and ("With a bot's help...", self.choose_inline)]
@@ -68,14 +71,17 @@ class Sending:
             " and %d more" % (len(paths) - 5) if len(paths) > 5 else "")
         fields = [("long", "caption", "Caption", self.composer_text())]
         if seen:
-            fields += [("check", "as_files", "Send as files, just as they are", as_files),
-                       ("check", "hidden", "Hide it until it is pressed", False)]
+            fields.append(("check", "as_files", "Send as files, just as they are", as_files))
+            if not self.model.is_secret(self.current_chat):
+                fields.append(("check", "hidden", "Hide it until it is pressed", False))
         if any(k in ("photo", "video") for k in kinds) and self.can_go_away():
             fields.append(("choice", "goes", "After they opened it", "", [
                 ("", "it stays"), ("0", "it is gone, they see it once")] + [
                     (str(n), "it goes away in %s" % wording.duration_words(n)) for n in (3, 10, 30, 60)]))
         fields.append(("check", "silent", "Without a sound", False))
-        got = self.form("Send " + self.files_words(kinds), fields, "_Send", about=names)
+        most = int(self.model.options.get("message_caption_length_max") or 1024)
+        got = self.form("Send " + self.files_words(kinds), fields, "_Send", about=names,
+                        check=lambda v: wording.too_long("A caption", v["caption"], most))
         if got is None:
             self.composer.grab_focus()
             return
@@ -111,8 +117,11 @@ class Sending:
         return got if (got or {}).get("@type") == "formattedText" else formatted
 
     # ----- a poll, a checklist -----
-    def make_poll(self):
+    def make_poll(self, only=""):
+        """Whether one was sent. only: "quiz" or "regular", when a bot
+        wants just that. In a channel nobody ever sees who voted."""
         limit = int(self.model.options.get("poll_answer_count_max") or 10)
+        channel = self.model.kind(self.current_chat) == "channel"
 
         def lines(values):
             return [x.strip() for x in values["choices"].splitlines() if x.strip()]
@@ -120,42 +129,55 @@ class Sending:
         def check(values):
             if not values["question"].strip():
                 return "Type the question."
+            wrong = wording.too_long("A question", values["question"], 255)
+            if wrong:
+                return wrong
             n = len(lines(values))
             if n < 2:
                 return "Type at least two choices, each on its own line."
             if n > limit:
                 return "A poll has at most %d choices." % limit
-            if any(len(x) > 100 for x in lines(values)):
-                return "A choice has at most 100 letters."
-            return ""
-        got = self.form("New poll", [
-            ("text", "question", "Question", ""), ("long", "choices", "Choices, one on each line", ""),
-            ("check", "hidden", "Nobody sees who voted for what", True),
-            ("check", "many", "People can choose several", False),
-            ("check", "quiz", "A quiz, with right answers", False)], "_Send", check=check)
+            return max(wording.too_long("A choice", x, 100) for x in lines(values))
+        fields = [("text", "question", "Question", ""), ("long", "choices", "Choices, one on each line", ""),
+                  not channel and ("check", "hidden", "Nobody sees who voted for what", True),
+                  ("check", "many", "People can choose several", False),
+                  not only and ("check", "quiz", "A quiz, with right answers", False)]
+        got = self.form("New quiz" if only == "quiz" else "New poll", [f for f in fields if f], "_Send", check=check)
         if got is None:
-            return
+            return False
         choices = lines(got)
+        quiz = got.get("quiz", only == "quiz")
         kind = {"@type": "inputPollTypeRegular", "allow_adding_options": False}
-        if got["quiz"]:
+        if quiz:
             right = self.choose("Which answers are right?", list(enumerate(choices)), many=got["many"])
             if right is None:
-                return
-            why = self.ask_text("Quiz", "What people read after a wrong answer", ok="_Send",
-                                about="You can leave this empty.")
+                return False
+            why = self.form("Quiz", [("text", "why", "What people read after a wrong answer", "")], "_Send",
+                            about="You can leave this empty.",
+                            check=lambda v: wording.too_long("This text", v["why"], 200))
             if why is None:
-                return
-            kind = {"@type": "inputPollTypeQuiz", "correct_option_ids": right, "explanation": self.parsed(why)}
+                return False
+            kind = {"@type": "inputPollTypeQuiz", "correct_option_ids": right, "explanation": self.parsed(why["why"])}
         self.send_content({"@type": "inputMessagePoll", "question": entities.make(got["question"], []),
                            "options": [{"@type": "inputPollOption", "text": entities.plain(c)} for c in choices],
-                           "is_anonymous": got["hidden"], "allows_multiple_answers": got["many"],
-                           "allows_revoting": not got["quiz"], "type": kind}, done="Poll sent.")
+                           "is_anonymous": got.get("hidden", True), "allows_multiple_answers": got["many"],
+                           "allows_revoting": not quiz, "type": kind}, done="Poll sent.")
+        return True
 
     def make_checklist(self):
+        limits = {k: int(self.model.options.get("checklist_" + k) or n) for k, n in (
+            ("title_length_max", 255), ("task_count_max", 30), ("task_text_length_max", 100))}
+
         def check(values):
+            tasks = [x.strip() for x in values["tasks"].splitlines() if x.strip()]
             if not values["title"].strip():
                 return "Type a title."
-            return "" if values["tasks"].strip() else "Type at least one task."
+            if not tasks:
+                return "Type at least one task."
+            if len(tasks) > limits["task_count_max"]:
+                return "A checklist has at most %d tasks." % limits["task_count_max"]
+            return wording.too_long("A title", values["title"], limits["title_length_max"]) or max(
+                wording.too_long("A task", x, limits["task_text_length_max"]) for x in tasks)
         got = self.form("New checklist", [
             ("text", "title", "Title", ""), ("long", "tasks", "Tasks, one on each line", ""),
             ("check", "add", "Others can add tasks", True), ("check", "mark", "Others can mark tasks as done", True)],
@@ -189,6 +211,7 @@ class Sending:
         self.with_contacts(chosen)
 
     def send_place(self):
+        """Whether one was sent."""
         def check(values):
             return "" if files.place_of(values["where"]) else \
                 "Type where it is, like 40.7128, -74.0060, or paste its address from a map in the browser."
@@ -197,7 +220,7 @@ class Sending:
             ("text", "name", "Name, if it has one", ""), ("text", "address", "Street address", "")],
             "_Send", check=check)
         if got is None:
-            return
+            return False
         lat, lon = files.place_of(got["where"])
         where = {"@type": "location", "latitude": lat, "longitude": lon, "horizontal_accuracy": 0}
         if got["name"].strip():
@@ -206,6 +229,7 @@ class Sending:
                 "provider": "", "id": "", "type": ""}}, done="Place sent.")
         else:
             self.send_content({"@type": "inputMessageLocation", "location": where}, done="Place sent.")
+        return True
 
     # ----- emoji, stickers, GIFs -----
     def emoji_menu(self):
@@ -311,7 +335,7 @@ class Sending:
         query = {"@type": "sendInlineQueryResultMessage", "chat_id": chat_id, "topic_id": self.model.open_topic,
                  "reply_to": self.reply_object(), "options": {"@type": "messageSendOptions"}, "query_id": query_id,
                  "result_id": result_id, "hide_via_bot": hide}
-        self.stop_reply_edit(quiet=True)
+        self.reply_sent()
 
         def answer(result):
             if result.get("@type") == "error":

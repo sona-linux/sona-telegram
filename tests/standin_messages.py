@@ -24,6 +24,8 @@ class Messages:
         self.favorite_stickers = [world.sticker(540, "\u2764")]
         self.recent_stickers = [world.sticker(541, "\U0001F602")]
         self.gifs = [world.animation(542, "cat.mp4")]
+        self.voters = {}                # (poll, its choice): who voted for it, besides you
+        self.started = []               # the names of bots that a link may start by itself
         self.next_file = 600
 
     # ----- reading -----
@@ -187,14 +189,15 @@ class Messages:
         mine, failed = m["is_outgoing"], bool(m.get("sending_state"))
         service = kind in ("messageChatAddMembers", "messageChatChangePhoto", "messageCall",
                            "messageForumTopicCreated", "messageSupergroupChatCreate", "messagePinMessage")
-        runs = q["chat_id"] in (NEWS, USERS)
+        runs = (self.supergroups.get(chat["type"].get("supergroup_id")) or {}).get("status", {}).get("@type") in (
+            "chatMemberStatusCreator", "chatMemberStatusAdministrator")
         return dict({
                 "@type": "messageProperties",
                 "can_be_copied": not service, "can_be_forwarded": not service and not failed and m["can_be_saved"],
                 "can_be_deleted_only_for_self": private or q["chat_id"] == world.CLUB,
                 "can_be_deleted_for_all_users": mine or private or runs,
                 "can_be_edited": (mine or q["chat_id"] == NEWS) and not failed and kind in (
-                    "messageText", "messagePhoto", "messageDocument", "messagePoll"),
+                    "messageText", "messageAnimatedEmoji", "messagePhoto", "messageDocument", "messagePoll"),
                 "can_be_pinned": not service and (private or runs), "can_be_replied": not service,
                 "can_be_replied_in_another_chat": not service, "can_be_saved": m["can_be_saved"],
                 "can_get_link": chat["type"]["@type"] == "chatTypeSupergroup",
@@ -240,8 +243,11 @@ class Messages:
 
     # ----- reactions, polls, lists -----
     def do_getMessageAvailableReactions(self, q):
+        secret = self.chat(q["chat_id"])["type"]["@type"] == "chatTypeSecret"
+
         def some(emoji):
-            return [{"@type": "availableReaction", "type": {"@type": "reactionTypeEmoji", "emoji": e}} for e in emoji]
+            return [{"@type": "availableReaction", "type": {"@type": "reactionTypeEmoji", "emoji": e}}
+                    for e in emoji if not secret]
         return {"@type": "availableReactions", "top_reactions": some("\U0001F44D\u2764\U0001F525\U0001F389"),
                 "recent_reactions": some("\U0001F602"),
                 "popular_reactions": some("\U0001F622\U0001F92F\U0001F44F\U0001F64F\U0001F914")}
@@ -309,11 +315,23 @@ class Messages:
         self.send("updatePoll", poll=poll)
 
     def do_getPollVoters(self, q):
-        o = self.poll_of(q)["options"][q["option_id"]]
-        voters = [{"@type": "pollVoter", "voter_id": user_id(ME)}] if o.get("is_chosen") else []
-        return {"@type": "pollVoters", "total_count": len(voters), "voters": voters}
+        """Fewer at a time than asked for; and only one after the other."""
+        poll = self.poll_of(q)
+        if not poll.get("can_get_voters"):
+            raise self.error(400, "Poll results can't be received")
+        o = poll["options"][q["option_id"]]
+        every = [ME] * bool(o.get("is_chosen")) + self.voters.get((poll["id"], q["option_id"]), [])
+        page = every[q["offset"]:q["offset"] + min(q["limit"], FEW)]
+        for uid in page:
+            if uid not in self.users:
+                self.users[uid] = world.reader(uid)
+                self.send("updateUser", user=self.users[uid])
+        return {"@type": "pollVoters", "total_count": len(every) if page else 0, "voters": [
+            {"@type": "pollVoter", "voter_id": user_id(uid)} for uid in page]}
 
     def do_markChecklistTasksAsDone(self, q):
+        if not self.premium:
+            raise self.error(400, "PREMIUM_ACCOUNT_REQUIRED")
         m = self.message(q)
         for t in m["content"]["list"]["tasks"]:
             if t["id"] in q["marked_as_done_task_ids"]:
@@ -335,7 +353,30 @@ class Messages:
         self.new_content(m)
 
     def do_translateMessageText(self, q):
+        if self.chat(q["chat_id"])["type"]["@type"] == "chatTypeSecret":
+            self.problem("what is in a secret chat was sent to be translated")
         return world.text("In %s: hello" % q["to_language_code"])
+
+    # ----- the keyboard of a bot -----
+    def show_markup(self, chat_id, m):
+        """A message whose keyboard, or wish for an answer, is the chat's
+        from now on; or None."""
+        self.chats[chat_id]["reply_markup_message_id"] = m["id"] if m else 0
+        self.send("updateChatReplyMarkup", chat_id=chat_id, reply_markup_message=m)
+
+    def do_deleteChatReplyMarkup(self, q):
+        """As delete_dialog_reply_markup in MessagesManager.cpp."""
+        if self.chat(q["chat_id"]).get("reply_markup_message_id") != q["message_id"]:
+            return
+        m = self.message(q)
+        markup = m["reply_markup"]
+        if markup["@type"] != "replyMarkupShowKeyboard":
+            self.show_markup(q["chat_id"], None)
+        elif not markup.get("one_time"):
+            raise self.error(400, "Do not need to delete non one-time keyboard")
+        elif markup.get("is_personal") or markup.get("force_reply"):
+            markup.update(is_personal=False, force_reply=False)
+            self.show_markup(q["chat_id"], m)
 
     # ----- pinning -----
     def do_pinChatMessage(self, q):
@@ -363,6 +404,9 @@ class Messages:
         chat_id = m["chat_id"]
         self.messages.setdefault(chat_id, []).append(m)
         self.send("updateNewMessage", message=m)
+        markup = m.get("reply_markup") or {}
+        if markup.get("is_personal") or markup.get("force_reply"):
+            self.show_markup(chat_id, m)
         self.became_last(m)
         if m["is_outgoing"]:
             return
@@ -395,7 +439,7 @@ class Messages:
             return a_file(self.next_file, os.path.getsize(path), path), os.path.basename(path)
         return a_file((given or {}).get("id") or self.next_file, 1000), fallback
 
-    def content_of(self, c):
+    def content_of(self, c, chat_id):
         """What a sent content becomes as a message's."""
         kind = c["@type"]
         caption = c.get("caption") or world.text("")
@@ -404,7 +448,10 @@ class Messages:
                 raise self.error(400, "Message must be non-empty")
             if "please refuse" in c["text"]["text"]:
                 raise self.error(400, "MESSAGE_TOO_LONG")
-            return {"@type": "messageText", "text": c["text"]}
+            if c["text"]["text"] in ("\U0001F389", "\u2764"):
+                return {"@type": "messageAnimatedEmoji", "emoji": c["text"]["text"], "animated_emoji": {
+                    "@type": "animatedEmoji", "sticker": world.sticker(548, c["text"]["text"])}}
+            return {"@type": "messageText", "text": c["text"], "link_preview_options": c.get("link_preview_options")}
         if kind == "inputMessagePhoto":
             f, _ = self.file_of(c["photo"]["photo"])
             return {"@type": "messagePhoto", "caption": caption, "has_spoiler": c.get("has_spoiler", False), "photo": {
@@ -440,6 +487,11 @@ class Messages:
         if kind == "inputMessageContact":
             return {"@type": "messageContact", "contact": c["contact"]}
         if kind == "inputMessagePoll":
+            t = self.chat(chat_id)["type"]
+            if t["@type"] == "chatTypeSecret" or t.get("user_id") and t["user_id"] not in (
+                    ME, BOT) or not c.get("is_anonymous") and t.get("is_channel"):
+                raise self.error(400, "Polls can't be sent to the chat" if t.get("user_id") else
+                                 "Non-anonymous polls can't be sent to channel chats")
             made = world.poll("%d" % (self.next_id >> 20), c["question"]["text"], [o["text"]["text"] for o in c["options"]],
                               several=c.get("allows_multiple_answers", False), mine=not c.get("is_anonymous", True))
             return {"@type": "messagePoll", "poll": made, "description": world.text("")}
@@ -510,12 +562,12 @@ class Messages:
     def do_sendMessage(self, q):
         if q["input_message_content"]["@type"] == "inputMessageText" and q["input_message_content"].get("clear_draft"):
             self.chat(q["chat_id"])["draft_message"] = None
-        return self.outgoing(q, self.content_of(q["input_message_content"]))
+        return self.outgoing(q, self.content_of(q["input_message_content"], q["chat_id"]))
 
     def do_sendMessageAlbum(self, q):
         if not 2 <= len(q["input_message_contents"]) <= 10:
             raise self.error(400, "Wrong number of messages in an album")
-        made = [self.outgoing(q, self.content_of(c), media_album_id=str(self.next_id))
+        made = [self.outgoing(q, self.content_of(c, q["chat_id"]), media_album_id=str(self.next_id))
                 for c in q["input_message_contents"]]
         return {"@type": "messages", "total_count": len(made), "messages": made}
 
@@ -575,11 +627,13 @@ class Messages:
         m = self.message(q)
         if not m["is_outgoing"] and q["chat_id"] != NEWS:
             raise self.error(400, "MESSAGE_ID_INVALID")
-        return self.edited(m, self.content_of(q["input_message_content"]))
+        return self.edited(m, self.content_of(q["input_message_content"], q["chat_id"]))
 
     def do_editMessageCaption(self, q):
         m = self.message(q)
-        return self.edited(m, dict(m["content"], caption=q.get("caption") or world.text("")))
+        above = {"show_caption_above_media": q["show_caption_above_media"]} if m["content"]["@type"] in (
+            "messagePhoto", "messageVideo", "messageAnimation") else {}
+        return self.edited(m, dict(m["content"], caption=q.get("caption") or world.text(""), **above))
 
     def edited(self, m, content):
         m["content"], m["edit_date"] = content, int(time.time())
@@ -805,6 +859,8 @@ class Messages:
                 {"url": "https://t.me/sonanews?boost"} if own == "ChatBoost" else {}))
         if name.startswith("+"):
             return {"@type": "internalLinkTypeChatInvite", "invite_link": q["link"]}
+        if name.startswith("contact/"):
+            return {"@type": "internalLinkTypeUserToken", "token": name.split("/")[1], "unpaid_messages_token": ""}
         if name.startswith("addlist/"):
             return {"@type": "internalLinkTypeChatFolderInvite", "invite_link": q["link"]}
         if name.startswith("addstickers/"):
@@ -822,7 +878,7 @@ class Messages:
         if "?start=" in name:
             bot, _, start = name.partition("?start=")
             return {"@type": "internalLinkTypeBotStart", "bot_username": bot, "start_parameter": start,
-                    "autostart": False}
+                    "autostart": bot in self.started}
         if name:
             return {"@type": "internalLinkTypePublicChat", "chat_username": name, "draft_text": "",
                     "open_profile": False}

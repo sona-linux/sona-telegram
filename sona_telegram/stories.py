@@ -266,7 +266,7 @@ class Stories:
             # Escape goes to the list of those with stories, to the chat you are at now.
             self.pages[-1] = [title, fill, None]
             if len(self.pages) > 1 and self.pages[-2][0] == "Stories":
-                self.pages[-2][2] = (chat_id, "", 0)
+                self.pages[-2][2] = (chat_id, "", 0, {})
             self.draw_page()
         else:
             self.open_page(title, fill)
@@ -659,8 +659,9 @@ class Stories:
         self.update_stories_row()
         lst = self.chats_with_stories
         if lst is not None and lst.get_mapped():
-            if chat_id in self.model.with_stories(lst.hidden):
-                lst.put(chat_id, self.story_chat_words(chat_id))
+            now = self.model.with_stories(lst.hidden)
+            if chat_id in now:
+                lst.put(chat_id, self.story_chat_words(chat_id), now.index(chat_id))
             else:
                 lst.take(chat_id)
 

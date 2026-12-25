@@ -15,7 +15,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import driver  # noqa: E402
-from standin_world import ALICE, CLUB, M, NEWS  # noqa: E402
+from standin_world import ALICE, BOB, CLUB, M, NEWS, photo, text  # noqa: E402
 
 
 def media(r, name):
@@ -105,6 +105,62 @@ def all_chats(r):
     r.tab_to("button|Clear search")
     r.key("space")
     r.expect("SAY Search cleared.", "the button clears it")
+    r.key("Escape")
+
+
+def items(r):
+    """What can be done with an item: its menu, forwarding, deleting."""
+    media(r, "Book Club")
+    r.press_to("Down", "list item|Files", 6)
+    r.key("Return")
+    r.expect("FOCUS list item|", "its files")
+    name = r.last_focus()[10:].split(",")[0]
+    said = r.entries()
+    if said != ["Open", "Save", "Go to the message", "Forward...", "Delete..."]:
+        driver.fail("the menu of a file: %s" % said)
+    r.on("list item|" + name, "the keyboard is on the file")
+    r.key("alt+r")
+    r.expect("FOCUS list item|Saved Messages", "Alt+R, Forward: to which chats")
+    r.press_to("Down", "list item|Bob Example", 12)
+    r.key("space")
+    r.tab_to("button|Forward")
+    r.key("Return")
+    r.requested("forwardMessages", lambda q: q["from_chat_id"] == CLUB and q["chat_id"] == BOB and len(
+        q["message_ids"]) == 1, "it goes there")
+    r.expect("SAY Forwarded to Bob Example.", "said")
+    r.on("list item|" + name, "back at the file")
+    r.key("Delete")
+    r.expect("FOCUS button|Cancel", "Delete asks first")
+    r.key("Return")
+    r.on("list item|" + name, "nothing is deleted")
+    r.choose("Delete...")
+    r.expect("ASK Delete this message? Alice Example: File: ", "from the menu too")
+    r.seen -= 1
+    r.expect("It goes only for you: the others keep it.", "somebody else's, in a group", kind="ASK")
+    r.sure("Delete")
+    r.requested("deleteMessages", lambda q: q["chat_id"] == CLUB and not q["revoke"], "then it goes")
+    r.expect("SAY No files in this chat.", "it was the only one: the list says so")
+    r.on("list|Files in Book Club", "the keyboard is there")
+    r.tab_to("list item|Files, none", back=True)
+    r.key("Escape")
+
+
+def protected(r):
+    """A photo that nobody may save."""
+    r.new(CLUB, 640, {"@type": "messagePhoto", "photo": photo(8640, 5000), "caption": text("Just for you"),
+                      "show_caption_above_media": False, "has_spoiler": False, "is_secret": False}, sender=BOB,
+          can_be_saved=False)
+    media(r, "Book Club")
+    r.expect("FOCUS list item|Photos", "its photos")
+    r.press_to("Tab", "list item|Photo, from Bob Example", 8)
+    r.key("ctrl+s")
+    r.expect("SAY This can't be saved: whoever sent it, or this chat, does not allow it.", "Control+S says why not")
+    r.never("SAVED", 0.5)
+    said = r.entries()
+    if said != ["Open", "Go to the message", "Delete..."]:
+        driver.fail("the menu of a protected photo: %s" % said)
+    r.key("alt+r")
+    r.expect("SAY This chat does not let its messages be forwarded.", "nor forwarded")
     r.key("Escape")
 
 
@@ -369,8 +425,8 @@ def bars(r):
 
 def run(r):
     r.open()
-    driver.through(r, nothing_shared, listed, all_chats, not_loaded, buttons, own, members, by_requests, going_back,
-                   settings_too, takes_time, contacts, bars)
+    driver.through(r, nothing_shared, listed, all_chats, items, protected, not_loaded, buttons, own, members,
+                   by_requests, going_back, settings_too, takes_time, contacts, bars)
 
 
 if __name__ == "__main__":

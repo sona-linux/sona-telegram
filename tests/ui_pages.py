@@ -11,7 +11,6 @@ of the window tests: ui_test.py runs them all.
 
 import os
 import sys
-import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -20,12 +19,6 @@ import standin_world as world  # noqa: E402
 from standin_world import ALICE, BOB, CAROL, ME, USERS  # noqa: E402
 from ui_manage import manage  # noqa: E402
 from ui_writing import make_files  # noqa: E402
-
-
-def world_is(r, what, value, key=None):
-    """A part of the stand-in's world is another now, and nobody is told."""
-    r.inject(dict({"@type": "standinSet", "what": what, "value": value}, **({} if key is None else {"key": key})))
-    time.sleep(0.4)
 
 
 def downloads(r):
@@ -67,8 +60,11 @@ def storage(r):
     r.settings_page("Data and storage")
     r.tab_to("toggle button|Keep files that you don't open for")
     r.key("space", "Down", "Return")
-    r.requested("setOption", lambda q: q["name"] == "use_storage_optimizer", "how long files stay")
+    r.requested("setOption", lambda q: q["name"] == "use_storage_optimizer" and q["value"]["value"], "how long files stay")
     r.expect("SAY Saved.", "said")
+    for name in ("storage_max_files_size", "storage_max_file_count"):
+        r.requested("setOption", lambda q, n=name: q["name"] == n and int(q["value"]["value"]) == 2 ** 31 - 1,
+                    "and that only the time counts: " + name)
     r.button("Proxies")
     r.expect("TITLE Proxies", "proxies")
     r.button("New proxy...")
@@ -180,7 +176,23 @@ def password(r):
                 and q["new_recovery_email_address"] == "sam@example.com", "with an email")
     r.expect("FOCUS text|Code", "the code from the email")
     r.key("Escape")
-    r.expect("FOCUS button|", "not now")
+    r.expect("SAY It does not count yet. Telegram sent a code to s***@example.com. Your new password counts when you "
+             "have typed it here.", "not now: the password does not count, and that is said")
+    r.on("button|", "a button of the page")
+    if any("Change the password" in x or "Set a password" in x for x in r.go_round()):
+        driver.fail("a password that does not count yet is shown as one, or another one is offered")
+    r.press_to("Tab", "button|Type the code from the email...", 20)
+    r.key("space")
+    r.expect("FOCUS text|Code", "now")
+    r.type("999999")
+    r.key("Return")
+    r.expect("SAY That code is not right. Check it, and type it again.", "a wrong code")
+    r.press_to("Tab", "button|Type the code from the email...", 20)
+    r.key("space")
+    r.type("123456")
+    r.key("Return")
+    r.expect("SAY Saved.", "the right one: now it counts")
+    r.press_to("Tab", "button|Change the password...", 20, "and the page says so")
 
 
 def devices(r):
@@ -275,9 +287,21 @@ def one_member(r):
             "can_send_photos"] or not world.NOW + 80000 < said["status"]["restricted_until_date"] < world.NOW + 90000:
         driver.fail("not what was asked for: %s" % said)
     r.expect("SAY Saved.", "said")
+    until = said["status"]["restricted_until_date"]
     r.wait_for(lambda: r.press_to("shift+Tab", "list item|") or "Carol Sample, " in r.last_focus(), "the list says it")
     r.choose("What they may do...")
+    r.tab_to("check box|Send photos")
+    r.key("space")
+    r.tab_to("toggle button|For how long: As now, until ")
+    r.tab_to("button|Save")
+    r.key("Return")
+    r.requested("setChatMemberStatus", lambda q: q["status"].get("restricted_until_date") == until and not q["status"][
+        "permissions"]["can_send_photos"], "one thing more, and it ends when it would have ended")
+    r.press_to("shift+Tab", "list item|")
+    r.choose("What they may do...")
     r.expect("FOCUS check box|Write messages", "and all of it back")
+    r.key("space")
+    r.tab_to("check box|Send photos")
     r.key("space")
     r.tab_to("button|Save")
     r.key("Return")
@@ -296,7 +320,7 @@ def one_member(r):
 
 def admins(r):
     """An admin that somebody else made; one that you may change."""
-    world_is(r, "members", [world.member(ME, world.OWNER), world.member(BOB, world.ADMIN),
+    r.world_is("members", [world.member(ME, world.OWNER), world.member(BOB, world.ADMIN),
                             world.member(ALICE, dict(world.ADMIN, can_be_edited=True))], USERS)
     manage(r, "Sona Users")
     r.button("Admins")
@@ -317,6 +341,16 @@ def admins(r):
         "can_change_info"] and q["status"]["rights"]["can_delete_messages"], "one right more, the others stay")
     r.expect("SAY Saved.", "said")
     r.key("Escape", "Escape", "Escape")
+    # Among the members: an admin's rights are what counts for them.
+    r.to_chat("Sona Users")
+    r.key("ctrl+i")
+    r.expect("SAY Sona Users A ", "the group's info")
+    r.press_to("Tab", "list item|", 14, "its members")
+    r.press_to("Down", "list item|Alice Example, admin", 4)
+    said = r.entries()
+    if "Admin rights..." not in said or "What they may do..." in said:
+        driver.fail("the menu of an admin: %s" % said)
+    r.key("Escape")
 
 
 def small_group(r):
@@ -387,7 +421,7 @@ def lately(r):
         ("HasProtectedContentToggled", {"has_protected_content": True}, "switched off forwarding and saving"),
         ("IsForumToggled", {"is_forum": True}, "switched topics on"),
         ("VideoChatCreated", {"group_call_id": 1}, "started a live talk")]
-    world_is(r, "events", [
+    r.world_is("events", [
         {"@type": "chatEvent", "id": str(900 - n), "date": world.NOW - 60 * n, "member_id": person(ALICE),
          "action": dict({"@type": "chatEvent" + kind}, **more)} for n, (kind, more, _words) in enumerate(happened)])
     manage(r, "Sona Users")
@@ -412,7 +446,7 @@ def refused(r):
 def websites(r):
     one = {"@type": "connectedWebsite", "browser": "Firefox", "platform": "Linux", "location": "Testland",
            "last_active_date": world.NOW - 3600, "log_in_date": world.NOW - 7200, "bot_user_id": world.BOT}
-    world_is(r, "websites", [dict(one, id="31", domain_name="quiz.example"), dict(one, id="32", domain_name="b.example")])
+    r.world_is("websites", [dict(one, id="31", domain_name="quiz.example"), dict(one, id="32", domain_name="b.example")])
     r.settings_page("Privacy and security")
     r.button("Websites you are logged in to with Telegram")
     r.expect("FOCUS list item|quiz.example", "two websites")

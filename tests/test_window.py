@@ -14,7 +14,7 @@ import helpers
 assert helpers.HERE
 
 try:
-    from sona_telegram import app, config, window
+    from sona_telegram import app, config, window, writing
     HAVE = True
 except (ImportError, ValueError):
     HAVE = False
@@ -51,6 +51,22 @@ class Away(unittest.TestCase):
         self.assertFalse(self.away(600, dialog=object()))
         self.assertFalse(self.away(600, page="login"))
         self.assertFalse(self.away(600, locked=True))
+
+
+@unittest.skipUnless(HAVE, "GTK is not here")
+class Drafts(unittest.TestCase):
+    def test_the_same_reply(self):
+        def to(number, chat_id=0, words=""):
+            quote = {"text": {"@type": "formattedText", "text": words}} if words else None
+            return {"message_id": number, "chat_id": chat_id, "quote": quote}
+        self.assertTrue(writing.same_reply(None, None))
+        self.assertTrue(writing.same_reply(None, {"message_id": 0}))
+        self.assertTrue(writing.same_reply(to(5), to(5)))
+        self.assertFalse(writing.same_reply(to(5), None))
+        self.assertFalse(writing.same_reply(to(5), to(6)))
+        self.assertFalse(writing.same_reply(to(5), to(5, chat_id=-7)))
+        self.assertFalse(writing.same_reply(to(5), to(5, words="only this")))
+        self.assertTrue(writing.same_reply(to(5, words="only this"), to(5, words="only this")))
 
 
 @unittest.skipUnless(HAVE, "GTK is not here")

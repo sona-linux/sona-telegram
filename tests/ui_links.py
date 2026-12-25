@@ -24,10 +24,38 @@ def message(r):
 
 
 def bot(r):
-    r.follow("https://t.me/quiz_test_bot?start=level2")
-    r.expect("FOCUS list|Messages in Quiz Bot", "a link to a bot")
+    """A link that starts a bot tells it something: it asks first, but for
+    bots that Telegram says may start by themselves."""
+    link = "https://t.me/quiz_test_bot?start="
+    r.follow(link + "level1")
+    r.expect("FOCUS list|Messages in Quiz Bot", "a link to a bot opens its chat")
+    r.expect("FOCUS button|Cancel", "and asks")
+    if r.asked("sendBotStartMessage"):
+        driver.fail("the bot was started before you said so")
+    r.key("Escape")
+    r.on("list item|", "Cancel: its messages")
+    r.follow(link + "level2")
+    r.expect("FOCUS button|Cancel", "once more")
+    r.tab_to("button|Start", back=True)
+    r.key("Return")
     r.requested("sendBotStartMessage", lambda q: q["bot_user_id"] == BOT and q["parameter"] == "level2",
-                "starts it, with what the link says")
+                "Start tells it what the link says")
+    r.world_is("started", ["quiz_test_bot"])
+    r.follow(link + "level3")
+    r.requested("sendBotStartMessage", lambda q: q["parameter"] == "level3", "one that may start by itself does")
+    if [q["parameter"] for q in r.asked("sendBotStartMessage")] != ["level2", "level3"]:
+        driver.fail("Cancel started it too")
+
+
+def person(r):
+    """A link that somebody made of themselves."""
+    r.follow("https://t.me/contact/erin-token")
+    r.requested("searchUserByToken", lambda q: q["token"] == "erin-token", "a link to a person")
+    r.expect("FOCUS list|Messages in Erin Public", "opens the chat with them")
+    r.key("alt+t")
+    r.expect("SAY Erin Public", "it is Erin")
+    r.follow("https://t.me/contact/old-token")
+    r.expect("SAY That link does not work any more.", "one that has ended: said")
 
 
 def stickers(r):
@@ -67,6 +95,7 @@ def other(r):
 
 def numbers(r):
     """A phone number in a message."""
+    r.open_chat("Quiz Bot")
     number = "+1 555 555 0102"
     r.inject({"@type": "standinNewMessage", "chat_id": BOT, "id": M(1400), "sender": BOT, "content": {
         "@type": "messageText", "text": {"@type": "formattedText", "text": "Call " + number, "entities": [
@@ -85,7 +114,7 @@ def numbers(r):
 
 def run(r):
     r.open()
-    driver.through(r, message, bot, stickers, folder, proxy, other, numbers)
+    driver.through(r, message, bot, person, stickers, folder, proxy, other, numbers)
 
 
 if __name__ == "__main__":

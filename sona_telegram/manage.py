@@ -6,7 +6,7 @@
 
 import time
 
-from . import config, files, wording
+from . import config, emoji, files, wording
 from .pages import PageList
 
 PERMISSIONS = [
@@ -127,15 +127,11 @@ class Manage:
             if sid and may("can_restrict_members"):
                 self.add_button(box, "Removed people", lambda: self.removed(chat_id))
             if may("can_change_info"):
-                reactions = (c.get("available_reactions") or {}).get("@type")
-                self.add_check(box, "Everybody can react to messages", reactions == "chatAvailableReactionsAll",
-                               lambda on: self.ask({"@type": "setChatAvailableReactions", "chat_id": chat_id,
-                                                    "available_reactions": {
-                                                        "@type": "chatAvailableReactionsAll", "max_reaction_count": 11}
-                                                    if on else {"@type": "chatAvailableReactionsSome", "reactions": [],
-                                                                "max_reaction_count": 11}},
-                                                   done="On." if on else "Off."))
-            if sid and kind == "group" and may("can_change_info"):
+                self.add_button(box, "Reactions to messages: %s..." % self.reactions_words(chat_id),
+                                lambda: self.set_reactions(chat_id))
+            # (Where there are topics, or comments to a channel, they do.)
+            if sid and kind == "group" and may("can_change_info") and not (
+                    m.is_forum(chat_id) or full.get("linked_chat_id")):
                 self.add_check(box, "New members see the old messages", full.get("is_all_history_available"),
                                lambda on: self.ask({"@type": "toggleSupergroupIsAllHistoryAvailable",
                                                     "supergroup_id": sid, "is_all_history_available": on},
@@ -177,14 +173,59 @@ class Manage:
         got = self.form("Name and description", [
             ("text", "title", "Name", m.chat(chat_id)),
             ("long", "about", "Description", m.full_of(chat_id).get("description", ""))], "_Save",
-            check=lambda v: "" if v["title"].strip() else "Type a name.")
+            check=lambda v: wording.name_wrong(v["title"], v["about"]))
         if got is None:
             return
+        todo = []
         if got["title"].strip() != m.chat(chat_id):
-            self.ask({"@type": "setChatTitle", "chat_id": chat_id, "title": got["title"].strip()})
+            todo.append({"@type": "setChatTitle", "chat_id": chat_id, "title": got["title"].strip()})
         if got["about"].strip() != m.full_of(chat_id).get("description", ""):
-            self.ask({"@type": "setChatDescription", "chat_id": chat_id, "description": got["about"].strip()})
-        self.announce("Saved.")
+            todo.append({"@type": "setChatDescription", "chat_id": chat_id, "description": got["about"].strip()})
+
+        def save(_result=None):
+            if todo:
+                self.ask(todo.pop(0), save)
+            else:
+                self.announce("Saved.")
+        save()
+
+    # ----- reactions -----
+    def reactions_now(self, chat_id):
+        """("all", "some" or "none", those that are allowed). In a channel
+        all are some: each of them."""
+        now = (self.model.chats.get(chat_id) or {}).get("available_reactions") or {}
+        some = now.get("reactions") or []
+        every = bool(self.model.reactions) and set(self.model.reactions) <= {r.get("emoji") for r in some}
+        return ("all" if every or now.get("@type") == "chatAvailableReactionsAll" else "some" if some else "none"), some
+
+    def reactions_words(self, chat_id):
+        which, some = self.reactions_now(chat_id)
+        names = [self.reaction_name(r) for r in some]
+        return which if which != "some" else "only " + ", ".join(names[:3]) + (
+            " and %d more" % (len(names) - 3) if len(names) > 3 else "")
+
+    def set_reactions(self, chat_id):
+        now, some = self.reactions_now(chat_id)
+        got = self.choose("Reactions to messages", [("all", "All"), ("some", "Only some"), ("none", "None")], "_Next",
+                          chosen=(now,), name="Reactions")
+        if not got:
+            return
+        if got[0] == "some":
+            # Of those that everybody has. Others that are allowed stay.
+            mine = [r["emoji"] for r in some if r.get("emoji")]
+            chosen = self.choose("Which reactions?", [(e, emoji.words(e)) for e in dict.fromkeys(
+                self.model.reactions + mine)], "_Save", many=True, chosen=mine if now == "some" else (),
+                name="Reactions")
+            if chosen is None:
+                return
+            some = [{"@type": "reactionTypeEmoji", "emoji": e} for e in chosen] + [
+                r for r in some if not r.get("emoji")]
+        most = ((self.model.chats.get(chat_id) or {}).get("available_reactions") or {}).get("max_reaction_count") or 11
+        self.ask({"@type": "setChatAvailableReactions", "chat_id": chat_id, "available_reactions": {
+            "@type": "chatAvailableReactionsAll", "max_reaction_count": most} if got[0] == "all" else {
+                "@type": "chatAvailableReactionsSome", "reactions": some if got[0] == "some" else [],
+                "max_reaction_count": most}},
+                 lambda _r: self.redraw_page("Manage " + self.model.chat(chat_id)), done="Saved.")
 
     def new_photo(self, title):
         """A photo from this computer for a chat or for you, or None."""
@@ -227,33 +268,65 @@ class Manage:
         elif name:
             self.larger_group(chat_id, lambda chat: save(chat["type"]["supergroup_id"]))
 
-    def larger_group(self, chat_id, then):
-        """Some things need a supergroup: Telegram makes one of the group."""
-        if self.question("Make this a large group?", "Telegram needs that first. All members and messages stay. "
-                         "It can't be undone.", (("_Make it a large group", 1),)):
-            def made(chat):
-                then(chat)
+    def larger_group(self, chat_id, then, go=True):
+        """Some things need a supergroup: Telegram makes one of the group.
+        go: opens it, because the group is not there any more. False, when
+        you don't want that."""
+        if not self.question("Make this a large group?" if go else "Make %s a large group?" % self.model.chat(chat_id),
+                             "Telegram needs that first. All members and messages stay. It can't be undone.",
+                             (("_Make it a large group", 1),)):
+            return False
+
+        def made(chat):
+            then(chat)
+            if go:
                 self.open_chat(chat["id"])
-            self.ask({"@type": "upgradeBasicGroupChatToSupergroupChat", "chat_id": chat_id}, made)
+        self.ask({"@type": "upgradeBasicGroupChatToSupergroupChat", "chat_id": chat_id}, made)
+        return True
 
     def switch_topics(self, chat_id, on):
         def switch(number):
             self.ask({"@type": "toggleSupergroupIsForum", "supergroup_id": number, "is_forum": on,
                       "has_forum_tabs": False, "has_forum_sidebar": False},
+                     lambda _r: self.redraw_page("Manage " + self.model.chat(chat_id)),
                      done="Topics are %s." % ("on" if on else "off"))
         sid = self.model.type_of(chat_id).get("supergroup_id")
         if sid:
             switch(sid)
-        elif on:
-            self.larger_group(chat_id, lambda chat: switch(chat["type"]["supergroup_id"]))
+            return True
+        return on and self.larger_group(chat_id, lambda chat: switch(chat["type"]["supergroup_id"]))
 
     def discussion(self, chat_id):
+        """The group where people write comments to a channel's posts. It
+        must be a large one, whose old messages everybody sees."""
+        def save(group):
+            self.ask({"@type": "setChatDiscussionGroup", "chat_id": chat_id, "discussion_chat_id": group},
+                     done="Saved.")
+
+        def show(group):
+            """The old messages of a large group, first."""
+            def look():
+                if self.model.full_of(group).get("is_all_history_available", True):
+                    save(group)
+                elif self.question("Show its old messages to everybody?", "New members of %s don't see what was "
+                                   "written before they came. A group for comments has to show it."
+                                   % self.model.chat(group), (("_Show them", 1),)):
+                    self.ask({"@type": "toggleSupergroupIsAllHistoryAvailable", "is_all_history_available": True,
+                              "supergroup_id": self.model.type_of(group).get("supergroup_id")}, lambda _r: save(group))
+            self.with_full(group, look)
+
         def got(result):
             items = [(0, "No group, no comments")] + [(i, self.model.chat(i)) for i in result.get("chat_ids") or []]
             chosen = self.choose("The group for comments", items, "_Choose", name="Groups")
-            if chosen:
-                self.ask({"@type": "setChatDiscussionGroup", "chat_id": chat_id, "discussion_chat_id": chosen[0]},
-                         done="Saved.")
+            if not chosen:
+                return
+            group = chosen[0]
+            if not group:
+                save(0)
+            elif self.model.type_of(group).get("supergroup_id"):
+                show(group)
+            else:
+                self.larger_group(group, lambda chat: show(chat["id"]), go=False)
         self.ask({"@type": "getSuitableDiscussionChats"}, got)
 
     # ----- invite links -----
@@ -278,13 +351,18 @@ class Manage:
                 self.announce("Link copied.")
 
             def revoke(link):
-                if self.question("Switch this link off?", "Nobody can come in by it any more.",
-                                 (("_Switch it off", 1),)):
+                main = known[link].get("is_primary")
+                if self.question("Switch this link off?", "Nobody can come in by it any more." + (
+                        " Telegram makes a new main link in its place." if main else ""), (("_Switch it off", 1),)):
                     self.ask({"@type": "revokeChatInviteLink", "chat_id": chat_id, "invite_link": link},
                              lambda _r: self.links_again(chat_id), done="The link is off.")
 
             def edit(link):
-                self.edit_invite_link(chat_id, known[link])
+                if known[link].get("is_primary"):
+                    self.announce("The main link stays as it is: anybody can use it, always. Switch it off, and "
+                                  "Telegram makes a new one.")
+                else:
+                    self.edit_invite_link(chat_id, known[link])
 
             def fill(box):
                 lists[:] = [PageList(self, "Invite links", [(k, self.link_words(v)) for k, v in known.items()],
@@ -326,9 +404,12 @@ class Manage:
     # ----- members and admins -----
     def permissions(self, chat_id):
         now = dict((self.model.chats.get(chat_id) or {}).get("permissions") or {})
+        boxes = {}
 
-        def switch(key, on):
-            now[key] = on
+        def switch(on):
+            """All of them as they stand now: one that Telegram refused
+            went back."""
+            now.update({key: box.get_active() for key, box in boxes.items()})
             self.ask({"@type": "setChatPermissions", "chat_id": chat_id,
                       "permissions": dict(now, **{"@type": "chatPermissions"})}, done="On." if on else "Off.")
 
@@ -338,7 +419,7 @@ class Manage:
             for key, words in PERMISSIONS:
                 if key == "can_create_topics" and not self.model.is_forum(chat_id):
                     continue
-                self.add_check(box, words, now.get(key), lambda on, k=key: switch(k, on))
+                boxes[key] = self.add_check(box, words, now.get(key), switch)
             if self.model.type_of(chat_id).get("supergroup_id"):
                 delay = self.model.full_of(chat_id).get("slow_mode_delay", 0)
                 self.add_choice(box, "Time between two messages of a member", [(str(s), w) for s, w in SLOW],
@@ -360,8 +441,10 @@ class Manage:
             def rights(user_id):
                 if not known[user_id].get("can_be_edited"):
                     self.announce("You can't change the rights of %s." % self.model.user(user_id))
-                    return
-                self.edit_rights(chat_id, user_id)
+                elif not self.model.type_of(chat_id).get("supergroup_id"):
+                    self.announce("In a small group every admin may do all.")
+                else:
+                    self.edit_rights(chat_id, user_id)
             buttons = [("Info", self.open_user_info)]
             if may:
                 buttons = [("Rights...", rights, "Enter"),
@@ -387,8 +470,20 @@ class Manage:
         self.ask({"@type": "searchChatMembers", "chat_id": chat_id, "query": "", "limit": 200}, got)
 
     def edit_rights(self, chat_id, user_id):
+        """What an admin may do, or somebody who becomes one. A small
+        group has only one kind of admin."""
         kind = self.model.kind(chat_id)
         name = self.model.user(user_id)
+        if not self.model.type_of(chat_id).get("supergroup_id"):
+            if self.question("Make %s an admin?" % name, "In a small group every admin may do all.",
+                             (("_Make them an admin", 1),)):
+                self.ask({"@type": "setChatMemberStatus", "chat_id": chat_id,
+                          "member_id": {"@type": "messageSenderUser", "user_id": user_id},
+                          "status": {"@type": "chatMemberStatusAdministrator", "can_be_edited": True, "rights": dict(
+                              {k: True for k, _w, _k in RIGHTS if k != "is_anonymous"},
+                              **{"@type": "chatAdministratorRights", "can_manage_chat": True})}},
+                         lambda _r: self.rights_changed(chat_id, user_id), done="%s is an admin." % name)
+            return
 
         def got(member):
             status = member.get("status") or {}
@@ -433,21 +528,25 @@ class Manage:
         status = member.get("status") or {}
         everybody = (self.model.chats.get(chat_id) or {}).get("permissions") or {}
         now = status.get("permissions") if status.get("@type") == "chatMemberStatusRestricted" else everybody
+        end = status.get("restricted_until_date") or 0
         rows = [("check", key, words, (now or {}).get(key)) for key, words in PERMISSIONS
                 if everybody.get(key) and (key != "can_create_topics" or self.model.is_forum(chat_id))]
-        rows.append(("choice", "until", "For how long", "0", [
-            ("0", "Always"), ("86400", "1 day"), ("604800", "1 week"), ("2592000", "1 month")]))
+        choices = [("0", "Always"), ("86400", "1 day"), ("604800", "1 week"), ("2592000", "1 month")]
+        if end > time.time():
+            choices.insert(0, ("same", "As now, until " + wording.time_words(end)))
+        rows.append(("choice", "until", "For how long", choices[0][0], choices))
         got = self.form("What %s may do" % self.model.user(user_id), rows, "_Save",
                         about="Only what everybody may do here can be taken away from one of them.")
         if got is None:
             return
-        until = int(got.pop("until"))
+        until = got.pop("until")
+        until = end if until == "same" else int(time.time()) + int(until) if int(until) else 0
         full = all(got.values())
         self.ask({"@type": "setChatMemberStatus", "chat_id": chat_id,
                   "member_id": {"@type": "messageSenderUser", "user_id": user_id},
                   "status": {"@type": "chatMemberStatusMember", "member_until_date": 0} if full else {
-                      "@type": "chatMemberStatusRestricted", "is_member": True,
-                      "restricted_until_date": int(time.time()) + until if until else 0,
+                      "@type": "chatMemberStatusRestricted", "is_member": status.get("is_member", True),
+                      "restricted_until_date": until,
                       "permissions": dict(everybody, **dict(got, **{"@type": "chatPermissions"}))}},
                  then, done="Saved.")
 
