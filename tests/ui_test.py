@@ -163,19 +163,8 @@ class Run:
                 fail("%s is not the stand-in: %s" % (name, found))
         if os.path.exists("/etc/sona/telegram-api.json"):
             fail("this computer has /etc/sona/telegram-api.json; the test needs none")
-        for n in range(170, 230):
-            if not os.path.exists("/tmp/.X11-unix/X%d" % n) and not os.path.exists("/tmp/.X%d-lock" % n):
-                break
-        self.display = ":%d" % n
-        self.start(["Xvfb", self.display, "-screen", "0", "1024x768x24", "-nolisten", "tcp"],
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.display = self.hidden_display()
         self.env["DISPLAY"] = self.display
-        for _ in range(100):
-            if os.path.exists("/tmp/.X11-unix/X%d" % n):
-                break
-            time.sleep(0.1)
-        else:
-            fail("Xvfb did not start")
         bus = os.path.join(self.env["XDG_RUNTIME_DIR"], "bus")
         conf = os.path.join(self.tmp, "session.conf")
         with open(conf, "w") as f:
@@ -205,6 +194,28 @@ class Run:
         assert self.env["DISPLAY"] != ":0"
         assert self.env["DBUS_SESSION_BUS_ADDRESS"].startswith("unix:path=" + self.tmp)
         print("ok: private display %s, D-Bus, folders and stand-ins in %s" % (self.display, self.tmp))
+
+    def hidden_display(self):
+        """Starts an Xvfb of this test's own. Two tests may look for a free
+        number at the same moment: only the one whose Xvfb holds the lock
+        has it, the other one takes the next."""
+        for n in range(170, 230):
+            lock = "/tmp/.X%d-lock" % n
+            if os.path.exists("/tmp/.X11-unix/X%d" % n) or os.path.exists(lock):
+                continue
+            server = self.start(["Xvfb", ":%d" % n, "-screen", "0", "1024x768x24", "-nolisten", "tcp"],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            for _ in range(100):
+                if server.poll() is not None:
+                    break
+                try:
+                    with open(lock) as f:
+                        if int(f.read()) == server.pid and os.path.exists("/tmp/.X11-unix/X%d" % n):
+                            return ":%d" % n
+                except (OSError, ValueError):
+                    pass
+                time.sleep(0.1)
+        fail("Xvfb did not start")
 
     def wm_runs(self):
         """Whether a window manager answers on the hidden display."""
@@ -392,7 +403,7 @@ def main():
         r.key("ctrl+a")
         r.type("+1 555 555 0100")
         r.key("Return")
-        r.expect("text message to +15555550100", "the code box says where the code went", kind="INFO")
+        r.expect("text message to +1 555 555 0100", "the code box says where the code went", kind="INFO")
         r.expect("FOCUS text|Code from Telegram", "the code box")
         r.type("11111")
         r.key("Return")

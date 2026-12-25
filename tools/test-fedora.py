@@ -298,13 +298,13 @@ def main():
             # As in the package's own build: no accessibility bus, no display.
             "the unit tests, with Fedora's own Python, GTK and GStreamer":
                 "env NO_AT_BRIDGE=1 python3 -m unittest discover -s tests",
-            "Fedora's real TDLib": "python3 tests/real_tdlib.py",
+            "Fedora's real TDLib": "python3 -u tests/real_tdlib.py",
         }
         if not args.skip_window:
             m.run("sudo dnf -y -q install xorg-x11-server-Xvfb openbox xdotool dbus-daemon dejavu-sans-fonts "
                   ">/dev/null")
-            checks["the window, by keyboard"] = "python3 tests/ui_test.py tests/standin_td.py"
-            checks["the installed program, with the real TDLib"] = "python3 tests/first_start.py"
+            checks["the window, by keyboard"] = "python3 -u tests/ui_test.py tests/standin_td.py"
+            checks["the installed program, with the real TDLib"] = "python3 -u tests/first_start.py"
         wrong = m.together({what: "cd %s && %s" % (top, how) for what, how in checks.items()})
         if wrong:
             fail("; ".join(wrong))
