@@ -21,6 +21,8 @@ from .widgets import button, read_only_text  # noqa: E402
 
 TWICE = 1.0         # Left again within so many seconds goes to the message
 AT_ONCE = 100       # Telegram forwards so many messages at a time
+VOTERS = 50         # it tells so many who voted for a choice at a time,
+MOST_VOTERS = 200   # and so many names of them are enough
 
 
 class Actions:
@@ -177,12 +179,15 @@ class Actions:
         buttons = [(b.get("text", ""), lambda b=b: self.press_button(m, b)) for b in wording.buttons_of(m)]
         post = m.get("is_channel_post")
         text = bool(wording.text_of(content.get("text")) or wording.text_of(content.get("caption")))
+        secret = self.model.is_secret(m["chat_id"])
+        marks = can.get("can_mark_tasks_as_done") and self.model.options.get("is_premium")
         return [
             not service and ("React...", self.react_clicked),
             (can.get("can_get_viewers") or can.get("can_get_read_date")) and ("Seen by...", lambda: self.seen_by(m)),
             None,
             not service and writes and ("Reply", self.key_reply, keys.shortcut("reply")),
-            text and writes and can.get("can_be_replied", True) and ("Quote part of it...", lambda: self.quote_part(m)),
+            text and writes and not secret and can.get("can_be_replied", True) and (
+                "Quote part of it...", lambda: self.quote_part(m)),
             can.get("can_be_replied_in_another_chat") and ("Reply in another chat...", lambda: self.reply_elsewhere(m)),
             can.get("can_be_edited") and editable(m, can)[0] and ("Edit", self.key_edit, keys.shortcut("edit")),
             can.get("can_get_message_thread") and ("Show the comments" if post else "Show the replies",
@@ -199,7 +204,7 @@ class Actions:
             kind == "messagePoll" and can.get("can_be_edited") and not poll.get("is_closed") and (
                 "Stop the poll...", lambda: self.stop_poll(m)),
             kind == "messagePoll" and poll.get("can_get_voters") and ("Who voted...", lambda: self.poll_voters(m)),
-            kind == "messageChecklist" and ("Tasks...", lambda: self.tick_tasks(m)),
+            kind == "messageChecklist" and marks and ("Tasks...", lambda: self.tick_tasks(m)),
             None,
             can_play(m) and ("Play", lambda: self.play_voice(m), "Space"),
             attachment(m)[0] and not can_play(m) and ("Open", lambda: self.open_attachment(m), "Space"),
@@ -214,7 +219,7 @@ class Actions:
             len(links) == 1 and ("Open the link: " + wording.shorten(links[0][0], 50), links[0][1], "Space"),
             len(links) > 1 and ("Links", links), ("Buttons", buttons), None,
             text and m.get("can_be_saved", True) and ("Copy", self.key_copy, keys.shortcut("copy")),
-            text and ("Translate", lambda: self.translate(m)),
+            text and not secret and ("Translate", lambda: self.translate(m)),
             has_hidden(m) and m["id"] not in self.model.shown and ("Show what is hidden", lambda: self.reveal(m)),
             ("Select", self.key_select_message, keys.shortcut("select_message")),
             ("Say when, and who has seen it", self.key_say_details, keys.shortcut("say_details")),
@@ -389,7 +394,9 @@ class Actions:
 
     def seen_words(self, m, can):
         if can.get("can_get_viewers"):
-            got = self.ask_now({"@type": "getMessageViewers", "chat_id": m["chat_id"], "message_id": m["id"]}) or {}
+            got = self.ask_now({"@type": "getMessageViewers", "chat_id": m["chat_id"], "message_id": m["id"]})
+            if got is None:
+                return "Telegram did not say who has seen it"
             viewers = got.get("viewers") or []
             if not viewers:
                 return "Nobody has seen it yet"
@@ -497,7 +504,7 @@ class Actions:
         tv.grab_focus()
         self.announce("Select the words with Shift and the arrow keys, then press Tab and Enter.")
         buf = tv.get_buffer()
-        answer = d.run()
+        answer = self.answer_of(d)
         bounds = buf.get_selection_bounds()
         start, end = (bounds[0].get_offset(), bounds[1].get_offset()) if bounds else (0, len(text))
         d.destroy()
@@ -538,6 +545,9 @@ class Actions:
             answer = 1
         elif private:
             answer = self.question("Pin this message?", buttons=(("Pin for _both of us", 1), ("Pin for _me only", 2)))
+        elif self.model.kind(m["chat_id"]) == "channel":
+            answer = self.question("Pin this message?", "Everybody sees it above the messages. Nobody is told.",
+                                   (("_Pin it", 3),))
         else:
             answer = self.question("Pin this message?", buttons=(("Pin, and _tell everybody", 1), ("_Pin quietly", 3)))
         if answer:
@@ -662,20 +672,40 @@ class Actions:
             self.ask({"@type": "stopPoll", "chat_id": m["chat_id"], "message_id": m["id"]}, done="The poll is over.")
 
     def poll_voters(self, m):
-        poll = (m.get("content") or {}).get("poll") or {}
-        lines = []
-        for n, o in enumerate(poll.get("options") or []):
-            got = self.ask_now({"@type": "getPollVoters", "chat_id": m["chat_id"], "message_id": m["id"],
-                                "option_id": n, "offset": 0, "limit": 50}) or {}
-            who = [self.sender_name(v.get("voter_id")) for v in got.get("voters") or []]
-            lines.append("%s: %s" % (wording.text_of(o.get("text")), ", ".join(who) or "nobody"))
-        self.text_dialog("Who voted", "\n".join(lines))
+        """Who voted for what. Telegram tells some of them at a time."""
+        options = ((m.get("content") or {}).get("poll") or {}).get("options") or []
+        who, count = [[] for _ in options], [0] * len(options)
+
+        def words(n):
+            more = count[n] - len(who[n])
+            return "%s: %s" % (wording.text_of(options[n].get("text")), ", ".join(
+                who[n] + (["and %s more" % wording.number(more)] if more > 0 and who[n] else [])) or "nobody")
+
+        def ask(n):
+            if n == len(options):
+                self.text_dialog("Who voted", "\n".join(words(i) for i in range(n)))
+                return
+
+            def got(result):
+                voters = result.get("voters") or []
+                count[n] = max(count[n], result.get("total_count", 0))
+                who[n].extend(self.sender_name(v.get("voter_id")) for v in voters)
+                ask(n if voters and len(who[n]) < min(count[n], MOST_VOTERS) else n + 1)
+            self.ask({"@type": "getPollVoters", "chat_id": m["chat_id"], "message_id": m["id"], "option_id": n,
+                      "offset": len(who[n]), "limit": VOTERS}, got)
+        ask(0)
 
     def tick_tasks(self, m):
+        if not self.allowed(m).get("can_mark_tasks_as_done"):
+            self.announce("You can't mark the tasks of this checklist.")
+            return
+        if not self.model.options.get("is_premium"):
+            self.announce("Only people with Telegram Premium can mark tasks as done.")
+            return
         tasks = ((m.get("content") or {}).get("list") or {}).get("tasks") or []
         done = [t["id"] for t in tasks if t.get("completed_by") or t.get("completion_date")]
         got = self.choose("Tasks", [(t["id"], wording.text_of(t.get("text"))) for t in tasks], "_Save", many=True,
-                          chosen=done, name="Tasks, chosen ones are done")
+                          chosen=done, name="Tasks, chosen ones are done", none=True)
         if got is not None:
             self.ask({"@type": "markChecklistTasksAsDone", "chat_id": m["chat_id"], "message_id": m["id"],
                       "marked_as_done_task_ids": [i for i in got if i not in done],
@@ -689,6 +719,10 @@ class Actions:
         self.announce(self.words_of(m))
 
     def translate(self, m):
+        """By Telegram: what is in a secret chat never goes there."""
+        if self.model.is_secret(m["chat_id"]):
+            self.announce("What is in a secret chat can't be translated: Telegram would have to read it.")
+            return
         to = languages.code_of(self.app.settings["translate_to"] or config.language())
 
         def got(result):

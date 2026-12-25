@@ -99,9 +99,17 @@ class Links:
                      lambda info: self.folder_invited(info, link.get("invite_link", "")))
         elif kind == "BotStart":
             def start(chat_id):
-                self.ask({"@type": "sendBotStartMessage", "bot_user_id": self.model.user_of(chat_id),
-                          "chat_id": chat_id, "parameter": link.get("start_parameter", "")})
+                # Only bots that you have used start by themselves: what the
+                # link says goes to them at once.
+                if link.get("autostart") or self.question(
+                        "Start %s?" % self.model.chat(chat_id), "The bot then gets what the link says, and may write "
+                        "to you.", (("_Start", 1),)):
+                    self.ask({"@type": "sendBotStartMessage", "bot_user_id": self.model.user_of(chat_id),
+                              "chat_id": chat_id, "parameter": link.get("start_parameter", "")})
             self.open_username(link.get("bot_username", ""), start)
+        elif kind == "UserToken":
+            self.ask({"@type": "searchUserByToken", "token": link.get("token", "")},
+                     lambda user: self.write_to(user["id"]))
         elif kind == "MessageDraft":
             def fill(chats, *_):
                 self.open_chat(chats[0])

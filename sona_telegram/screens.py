@@ -537,7 +537,8 @@ class SharedScreens:
             return
         if not more or self.media is None:
             query = self.media_search.get_text().strip()
-            self.media = shared.MediaList(0 if self.media_all else self.media_chat, kind, query)
+            self.media = shared.MediaList(0 if self.media_all else self.media_chat, kind, query,
+                                          not self.media_all and self.model.is_secret(self.media_chat))
             self.empty_media_list()
             self.media_placeholder.set_text("Loading %s." % wording.small(shared.kind_name(kind)))
         media = self.media
@@ -761,7 +762,9 @@ class SharedScreens:
         m = self.need_item()
         if m is None:
             return
-        if attachment(m)[0]:
+        if attachment(m)[0] and not m.get("can_be_saved", True):
+            self.announce("This can't be saved: whoever sent it, or this chat, does not allow it.")
+        elif attachment(m)[0]:
             self.save_attachment(m)
         elif shared.link_url(m):
             self.announce("A link has no file to save. Control+L copies it.")
@@ -1140,7 +1143,9 @@ class SharedScreens:
             m.may(chat_id, "can_promote_members") and not me and status != "chatMemberStatusCreator" and (
                 "Admin rights..." if status == "chatMemberStatusAdministrator" else "Make them an admin...",
                 lambda: self.edit_rights(chat_id, user_id)),
-            may and m.kind(chat_id) == "group" and m.type_of(chat_id).get("supergroup_id") and (
+            # (An admin's rights are what counts for them: this would take them away.)
+            may and status != "chatMemberStatusAdministrator" and m.kind(chat_id) == "group"
+            and m.type_of(chat_id).get("supergroup_id") and (
                 "What they may do...", lambda: self.restrict_member(chat_id, user_id, row.member, again)),
             may and ("Remove...", lambda: self.remove_member(chat_id, user_id, again))]
 

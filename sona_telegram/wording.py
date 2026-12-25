@@ -35,6 +35,21 @@ def plural(n, word, words=None):
     return "%s %s" % (number(n), word if n == 1 else (words or word + "s"))
 
 
+def too_long(what, text, limit):
+    """What is wrong with a text that has more letters than Telegram
+    takes; else ""."""
+    n = entities.units((text or "").strip())
+    return "%s has at most %s letters, this one has %s." % (what, number(limit), number(n)) if n > limit else ""
+
+
+def name_wrong(name, about=""):
+    """What is wrong with the name of a group, channel or topic, and with
+    what is said about it; else ""."""
+    if not name.strip():
+        return "Type a name."
+    return too_long("A name", name, 128) or too_long("A description", about, 255)
+
+
 def sentences(parts):
     """Parts put one after the other, each ended with a full stop."""
     out = ""

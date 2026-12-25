@@ -120,6 +120,7 @@ class Model:
         self.topics = {}         # chat: {topic: forumTopic}
         self.saved = {}          # Saved Messages by where they are from: savedMessagesTopic
         self.options = {}
+        self.reactions = []         # the emoji that everybody can react with
         self.scopes = {}         # private/group/channel: its notification settings
         self.scope_mute = {"private": 0, "group": 0, "channel": 0}
         self.me = 0
@@ -691,6 +692,10 @@ class Model:
     def of_user(self, user_id):
         return [cid for cid, c in self.chats.items() if (c.get("type") or {}).get("user_id") == user_id]
 
+    def on_updateActiveEmojiReactions(self, u):
+        self.reactions = u.get("emojis") or []
+        return []
+
     def on_updateUser(self, u):
         user = u.get("user") or {}
         self.users[user.get("id")] = user
@@ -1055,6 +1060,8 @@ def editable(message, can=None):
         return "", None
     if kind == "messageText":
         return "text", c.get("text")
+    if kind == "messageAnimatedEmoji":
+        return "text", {"@type": "formattedText", "text": c.get("emoji", ""), "entities": []}
     if kind in ("messagePhoto", "messageVideo", "messageDocument", "messageAudio", "messageVoiceNote",
                 "messageAnimation"):
         return "caption", c.get("caption") or {"@type": "formattedText", "text": "", "entities": []}

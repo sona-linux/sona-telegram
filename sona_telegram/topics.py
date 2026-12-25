@@ -153,19 +153,24 @@ class Topics:
         self.ask({"@type": "getForumTopics", "chat_id": chat_id, "query": "", "offset_date": 0,
                   "offset_message_id": 0, "offset_forum_topic_id": 0, "limit": 100}, got, fail=False)
 
+    def ask_topic_name(self, title, name="", ok="_Save"):
+        got = self.form(title, [("text", "name", "Name of the topic", name)], ok,
+                        check=lambda v: wording.name_wrong(v["name"]))
+        return got["name"].strip() if got else ""
+
     def new_topic(self, chat_id):
-        name = self.ask_text("New topic", "Name of the topic", ok="_Make it")
-        if name and name.strip():
-            self.ask({"@type": "createForumTopic", "chat_id": chat_id, "name": name.strip(), "is_name_implicit": False,
+        name = self.ask_topic_name("New topic", ok="_Make it")
+        if name:
+            self.ask({"@type": "createForumTopic", "chat_id": chat_id, "name": name, "is_name_implicit": False,
                       "icon": {"@type": "forumTopicIcon", "color": 0x6FB9F0, "custom_emoji_id": "0"}},
                      lambda info: self.open_chat(chat_id, topic={"@type": "messageTopicForum",
                                                                  "forum_topic_id": info["forum_topic_id"]}))
 
     def rename_topic(self, chat_id, tid):
         info = ((self.model.topics.get(chat_id) or {}).get(tid) or {}).get("info") or {}
-        name = self.ask_text("Change the name", "Name of the topic", info.get("name", ""), "_Save")
-        if name and name.strip():
-            self.ask({"@type": "editForumTopic", "chat_id": chat_id, "forum_topic_id": tid, "name": name.strip(),
+        name = self.ask_topic_name("Change the name", info.get("name", ""))
+        if name:
+            self.ask({"@type": "editForumTopic", "chat_id": chat_id, "forum_topic_id": tid, "name": name,
                       "edit_icon_custom_emoji": False, "icon_custom_emoji_id": "0"},
                      lambda _r: self.open_topics(chat_id), done="Saved.")
 

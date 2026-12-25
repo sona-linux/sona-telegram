@@ -90,6 +90,7 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
         self.locked = bool(app.settings["passcode"])
         self.last_used = time.monotonic()
         self.waiting_link = ""
+        self.put_back = None        # see switched() in pages.py
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.outer = Gtk.Stack()
@@ -154,9 +155,13 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
     def ask(self, query, then=None, done="", fail=True):
         """Sends a request. When it worked, done is said and then(answer)
         is called; when not, what Telegram says is said, unless fail is
-        False."""
+        False. A box on a page that asked for it goes back then."""
+        back = self.put_back
+
         def answer(result):
             if result.get("@type") == "error":
+                if back:
+                    back()
                 if fail:
                     self.announce(wording.error_words(result))
                 return

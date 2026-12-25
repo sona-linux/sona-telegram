@@ -374,13 +374,32 @@ class Pages:
         box.pack_start(b, False, False, 0)
         return b
 
+    def switched(self, changed, value, back):
+        """A box was switched, and changed(value) does what it is for.
+        back() puts the box back: when changed says False (you thought
+        better of it), or Telegram refuses what it asks."""
+        self.put_back = back
+        try:
+            if changed(value) is False:
+                back()
+        finally:
+            self.put_back = None
+
     def add_check(self, box, words, on, changed, about=""):
         """changed(on) when it is switched."""
         w = Gtk.CheckButton(label=words)
         w.set_active(bool(on))
         if about:
             describe(w, about=about)
-        w.connect("toggled", lambda w: changed(w.get_active()))
+
+        def toggled(_w):
+            now = w.get_active()
+
+            def back():
+                with w.handler_block(number):
+                    w.set_active(not now)
+            self.switched(changed, now, back)
+        number = w.connect("toggled", toggled)
         box.pack_start(w, False, False, 0)
         return w
 
@@ -390,7 +409,17 @@ class Pages:
         lab = label(words + ":", wrap=False)
         combo = choice_box(words, choices, active)
         lab.set_mnemonic_widget(combo)
-        combo.connect("changed", lambda c: changed(c.get_active_id()))
+        now = [combo.get_active_id()]
+
+        def chosen(_c):
+            was, now[0] = now[0], combo.get_active_id()
+
+            def back():
+                now[0] = was
+                with combo.handler_block(number):
+                    combo.set_active_id(was)
+            self.switched(changed, now[0], back)
+        number = combo.connect("changed", chosen)
         row.pack_start(lab, False, False, 0)
         row.pack_start(combo, False, False, 0)
         box.pack_start(row, False, False, 0)

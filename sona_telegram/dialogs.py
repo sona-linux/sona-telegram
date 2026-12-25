@@ -41,6 +41,15 @@ class Dialogs:
         d.connect("notify::is-active", lambda d, _p: d.is_active() and self.on_focus(d, d.get_focus()))
         return d
 
+    def answer_of(self, d):
+        """What was answered in a window. What is asked of Telegram in the
+        meantime is not for the box that opened it (see switched() in
+        pages.py)."""
+        back, self.put_back = self.put_back, None
+        answer = d.run()
+        self.put_back = back
+        return answer
+
     def new_dialog(self, title, ok=None, cancel="_Cancel"):
         """A window with its buttons; ok: the words of the one for Enter."""
         d = self.dialog(Gtk.Dialog(title=title, transient_for=self, modal=True))
@@ -65,7 +74,7 @@ class Dialogs:
         d.add_button("_Cancel", CANCEL)
         d.set_default_response(CANCEL)
         d.get_widget_for_response(CANCEL).grab_focus()
-        answer = d.run()
+        answer = self.answer_of(d)
         d.destroy()
         return answer if answer > 0 else 0
 
@@ -78,7 +87,7 @@ class Dialogs:
         box.pack_start(sc, True, True, 0)
         d.show_all()
         tv.grab_focus()
-        d.run()
+        self.answer_of(d)
         d.destroy()
 
     def ask_text(self, title, name, value="", ok="_OK", about="", many_lines=False):
@@ -151,7 +160,7 @@ class Dialogs:
         if first is not None:
             first.grab_focus()
         out = None
-        while d.run() == OK:
+        while self.answer_of(d) == OK:
             values = {k: get() for k, get in gets.items()}
             words = check(values) if check else ""
             if not words:
@@ -162,13 +171,15 @@ class Dialogs:
         d.destroy()
         return out
 
-    def choose(self, title, items, ok="_OK", many=False, comment="", chosen=(), name="Choose", checks=(), rank=None):
+    def choose(self, title, items, ok="_OK", many=False, comment="", chosen=(), name="Choose", checks=(), rank=None,
+               none=False):
         """Some of a list of (key, words), or None. With many, Space
         chooses several; otherwise Enter takes the one it is on. comment:
         the name of a box for words to go with it. rank(words): the keys
         that fit, the best first, instead of those with the words in them.
-        checks: (key, words) of boxes to tick. Returns keys; with a comment
-        or checks (keys, words, {check: on})."""
+        checks: (key, words) of boxes to tick. none: you may choose nothing
+        at all. Returns keys; with a comment or checks (keys, words,
+        {check: on})."""
         d, box = self.new_dialog(title, ok)
         d.set_default_size(460, 520)
         find = Gtk.SearchEntry()
@@ -290,10 +301,10 @@ class Dialogs:
         if not lst.get_children():
             find.grab_focus()
         answer = None
-        while d.run() == OK:
+        while self.answer_of(d) == OK:
             if not picked and not many and lst.get_selected_row() is not None:
                 picked.add(lst.get_selected_row().key)
-            if picked or many and not items:
+            if picked or none or many and not items:
                 answer = [k for k in words_of if k in picked]
                 break
             self.announce("Choose at least one. Space chooses.")
@@ -398,7 +409,7 @@ class Dialogs:
             d.add_filter(every)
         if getattr(self, "last_folder", None):
             d.set_current_folder(self.last_folder)
-        answer = d.run()
+        answer = self.answer_of(d)
         paths = d.get_filenames() if answer == OK else []
         self.last_folder = d.get_current_folder()
         d.destroy()

@@ -33,6 +33,9 @@ READERS = 60        # the channel's readers, besides Sam
 FAMILY, CHANNELS = 1, 2     # the chat folders
 GENERAL, HELP, IDEAS = 1, 5, 9      # the topics of Sona Users
 
+# What everybody can react with.
+REACTIONS = "\U0001F44D\u2764\U0001F525\U0001F389\U0001F602\U0001F622\U0001F92F\U0001F44F\U0001F64F\U0001F914"
+
 NOW = int(time.time())
 MINUTE, HOUR, DAY = 60, 3600, 86400
 
@@ -372,7 +375,7 @@ def bot_messages():
                        ("Quiz a friend", "SwitchInline", {"query": "paris", "target_chat": {
                            "@type": "targetChatCurrent"}}))]})
     keyboard = msg(M(62), BOT, BOT, plain("Choose a level"), 50, reply_markup={
-        "@type": "replyMarkupShowKeyboard", "resize_keyboard": True, "is_persistent": True,
+        "@type": "replyMarkupShowKeyboard", "resize_keyboard": True, "is_persistent": True, "is_personal": True,
         "input_field_placeholder": "Pick one", "rows": [
             [{"@type": "keyboardButton", "text": w, "style": {"@type": "buttonStyleDefault"},
               "type": {"@type": "keyboardButtonTypeText"}} for w in ("Easy", "Hard")]]})

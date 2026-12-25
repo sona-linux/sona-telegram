@@ -126,13 +126,15 @@ class People:
 
     # ----- new chats -----
     def new_group(self):
-        name = self.ask_text("New group", "Name of the group", ok="_Next")
-        if not name or not name.strip():
+        got = self.form("New group", [("text", "name", "Name of the group", "")], "_Next",
+                        check=lambda v: wording.name_wrong(v["name"]))
+        if got is None:
             return
+        name = got["name"]
 
         def people(ids):
             got = self.choose("Who comes into %s?" % name.strip(), self.user_items(ids), "_Make the group", many=True,
-                              name="Contacts")
+                              name="Contacts", none=True)
             if got is None:
                 return
 
@@ -148,7 +150,7 @@ class People:
 
     def new_channel(self):
         got = self.form("New channel", [("text", "name", "Name of the channel", ""), ("long", "about", "About it", "")],
-                        "_Make the channel", check=lambda v: "" if v["name"].strip() else "Type a name.",
+                        "_Make the channel", check=lambda v: wording.name_wrong(v["name"], v["about"]),
                         about="In a channel only you and its admins write; everybody else reads.")
         if got is None:
             return
@@ -173,26 +175,41 @@ class People:
                               name="Contacts")
             if not got:
                 return
-            left = []
+            # A small group takes one at a time, others some.
+            large = self.model.type_of(chat_id).get("supergroup_id")
+            some = 1 if not large else 100 if self.model.kind(chat_id) == "channel" else 20
+            parts = [got[n:n + some] for n in range(0, len(got), some)]
+            left, wrong = [], []
 
-            def added(result, last):
-                left.extend(f.get("user_id") for f in result.get("failed_to_add_members") or [])
-                if last:
-                    self.announce("Added." if not left else "%s could not be added. Send them the group's link."
-                                  % wording.user_list(left, self.model))
-            if self.model.type_of(chat_id).get("supergroup_id"):
-                self.ask({"@type": "addChatMembers", "chat_id": chat_id, "user_ids": got}, lambda r: added(r, True))
-            else:
-                for n, user_id in enumerate(got):
-                    self.ask({"@type": "addChatMember", "chat_id": chat_id, "user_id": user_id, "forward_limit": 100},
-                             lambda r, n=n: added(r, n == len(got) - 1))
+            def add(part):
+                def answer(result):
+                    if result.get("@type") == "error":
+                        wrong.append(result)
+                        left.extend(part)
+                    left.extend(f.get("user_id") for f in result.get("failed_to_add_members") or [])
+                    if parts:
+                        add(parts.pop(0))
+                    elif not left:
+                        self.announce("Added.")
+                    else:
+                        self.announce(wording.sentences([
+                            "%s could not be added" % wording.user_list(left, self.model),
+                            wording.error_words(wrong[0]) if wrong else "Send them the group's link."]))
+                q = {"@type": "addChatMembers", "user_ids": part} if large else {
+                    "@type": "addChatMember", "user_id": part[0], "forward_limit": 100}
+                self.app.client.request(dict(q, chat_id=chat_id), answer)
+            add(parts.pop(0))
         self.with_contacts(people)
 
     def remove_member(self, chat_id, user_id, then=None):
         name = self.model.user(user_id)
         channel = self.model.kind(chat_id) == "channel"
-        answer = self.question("Remove %s from %s?" % (name, self.model.chat(chat_id)), buttons=(
-            ("_Remove for good", 1), ("Remove, they may come _back", 2)))
+        words = "Remove %s from %s?" % (name, self.model.chat(chat_id))
+        if self.model.type_of(chat_id).get("supergroup_id"):
+            answer = self.question(words, buttons=(("_Remove for good", 1), ("Remove, they may come _back", 2)))
+        else:
+            # A small group can't keep anybody out.
+            answer = self.question(words, "They can come back when they have a link to the group.", (("_Remove", 2),))
         member = {"@type": "messageSenderUser", "user_id": user_id}
         if answer == 1:
             q = {"@type": "banChatMember", "banned_until_date": 0, "revoke_messages": False}

@@ -47,6 +47,7 @@ PRIVACY = [
 EVERYBODY, CONTACTS, NOBODY = "everybody", "contacts", "nobody"
 WHO = [(EVERYBODY, "Everybody"), (CONTACTS, "My contacts"), (NOBODY, "Nobody")]
 DAY = 86400
+NO_LIMIT = 2 ** 31 - 1
 KEEP_FILES = [(3 * DAY, "3 days"), (7 * DAY, "1 week"), (30 * DAY, "1 month"), (0, "Always")]
 AWAY = [(30, "1 month"), (90, "3 months"), (180, "6 months"), (365, "1 year"), (548, "18 months"), (720, "2 years")]
 SESSION_DAYS = [(7, "1 week"), (30, "1 month"), (90, "3 months"), (180, "6 months"), (365, "1 year")]
@@ -211,7 +212,7 @@ class SettingsPages:
     def my_bio(self, full, now):
         limit = int(self.model.options.get("bio_length_max") or 70)
         got = self.form("About me", [("text", "bio", "A few words about you", now)],
-                        check=lambda v: "" if len(v["bio"]) <= limit else "At most %d letters." % limit)
+                        check=lambda v: wording.too_long("This text", v["bio"], limit))
         if got is not None:
             full["bio"] = entities.plain(got["bio"].strip())
             self.ask({"@type": "setBio", "bio": got["bio"].strip()}, self.profile_again, done="Saved.")
@@ -311,7 +312,7 @@ class SettingsPages:
                 autostart.switch(on)
             except OSError as e:
                 self.announce("That could not be saved: %s." % (e.strerror or e))
-                return
+                return False
             self.announce("Sona Telegram starts when you log in." if on
                           else "Sona Telegram does not start when you log in any more.")
 
@@ -416,7 +417,7 @@ class SettingsPages:
             def people(title, now, put):
                 def show(ids):
                     chosen = self.choose(title, self.user_items(list(dict.fromkeys(now + ids))), "_Save", many=True,
-                                         chosen=now, name="People")
+                                         chosen=now, name="People", none=True)
                     if chosen is not None:
                         put(chosen)
                 self.with_contacts(show)
@@ -506,32 +507,48 @@ class SettingsPages:
 
     # ----- the two-step password -----
     def two_step(self):
-        def show(state):
-            def fill(box):
-                if state.get("has_password"):
-                    self.add_words(box, "Your account has a two-step password. Telegram asks for it after the code "
-                                   "when you log in somewhere.")
-                    self.add_button(box, "Change the password...", lambda: self.set_password(True))
-                    self.add_button(box, "Recovery email..." if state.get("has_recovery_email_address")
-                                    else "Add a recovery email...", self.set_recovery,
-                                    "Telegram sends a code there when you forget the password.")
-                    self.add_button(box, "Switch it off...", self.drop_password)
-                else:
-                    self.add_words(box, "Your account has no two-step password. With one, nobody can log in as you "
-                                   "with a code alone.")
+        self.ask({"@type": "getPasswordState"}, self.show_password)
+
+    def show_password(self, state):
+        """The page, when Telegram said how it is with the password."""
+        waiting = state.get("recovery_email_address_code_info")
+
+        def fill(box):
+            if state.get("has_password"):
+                self.add_words(box, "Your account has a two-step password. Telegram asks for it after the code when "
+                               "you log in somewhere.")
+                self.add_button(box, "Change the password...", lambda: self.set_password(True))
+                self.add_button(box, "Recovery email..." if state.get("has_recovery_email_address")
+                                else "Add a recovery email...", self.set_recovery,
+                                "Telegram sends a code there when you forget the password.")
+                self.add_button(box, "Switch it off...", self.drop_password)
+            else:
+                self.add_words(box, "Your account has no two-step password%s. With one, nobody can log in as you with "
+                               "a code alone." % (" yet" if waiting else ""))
+                if not waiting:
                     self.add_button(box, "Set a password...", lambda: self.set_password(False))
-                waiting = state.get("recovery_email_address_code_info")
-                if waiting:
-                    self.add_button(box, "Type the code from the email...", lambda: self.recovery_code(waiting))
-            self.open_page("Two-step password", fill)
-        self.ask({"@type": "getPasswordState"}, show)
+            if waiting:
+                self.add_words(box, self.waits_for_code(state))
+                self.add_button(box, "Type the code from the email...", lambda: self.recovery_code(state))
+                self.add_button(box, "Send the email again", lambda: self.ask(
+                    {"@type": "resendRecoveryEmailAddressCode"}, self.show_password, done="Sent."))
+                self.add_button(box, "Forget this email" if state.get("has_password") else "Forget this password",
+                                lambda: self.ask({"@type": "cancelRecoveryEmailAddressVerification"},
+                                                 self.show_password, done="Forgotten."))
+        self.open_page("Two-step password", fill)
+
+    def waits_for_code(self, state):
+        return "Telegram sent a code to %s. Your new %s when you have typed it here." % (
+            (state.get("recovery_email_address_code_info") or {}).get("email_address_pattern") or "your email",
+            "recovery email counts" if state.get("has_password") else "password counts")
 
     def password_saved(self, state):
-        self.announce("Saved.")
+        """With a new recovery email nothing counts yet: first its code."""
+        self.show_password(state)
         if state.get("recovery_email_address_code_info"):
-            self.recovery_code(state["recovery_email_address_code_info"])
+            self.recovery_code(state)
         else:
-            self.two_step()
+            self.announce("Saved.")
 
     def set_password(self, has):
         def check(values):
@@ -570,11 +587,13 @@ class SettingsPages:
             self.ask({"@type": "setRecoveryEmailAddress", "password": got["old"],
                       "new_recovery_email_address": got["email"].strip()}, self.password_saved)
 
-    def recovery_code(self, info):
-        code = self.ask_text("Recovery email", "Code", ok="_Save",
-                             about="Telegram sent a code to %s." % info.get("email_address_pattern", "your email"))
-        if code and code.strip():
-            self.ask({"@type": "checkRecoveryEmailAddressCode", "code": code.strip()}, self.password_saved)
+    def recovery_code(self, state):
+        got = self.form("Recovery email", [("text", "code", "Code", "")], about=self.waits_for_code(state),
+                        check=lambda v: "" if v["code"].strip() else "Type the code from the email.")
+        if got:
+            self.ask({"@type": "checkRecoveryEmailAddressCode", "code": got["code"].strip()}, self.password_saved)
+        else:
+            self.announce("It does not count yet. " + self.waits_for_code(state))
 
     # ----- the passcode of this window -----
     def passcode_page(self):
@@ -654,6 +673,9 @@ class SettingsPages:
         seconds = int(seconds)
         if seconds:
             self.set_option("storage_max_time_from_last_access", seconds)
+            # Else TDLib keeps no more than 100 MB of them.
+            self.set_option("storage_max_files_size", NO_LIMIT)
+            self.set_option("storage_max_file_count", NO_LIMIT)
         self.set_option("use_storage_optimizer", bool(seconds))
         self.announce("Saved.")
 
@@ -800,6 +822,16 @@ class SettingsPages:
                     self.ask({"@type": "terminateAllOtherSessions"}, lambda _r: self.device_settings(),
                              done="All others are logged out.")
 
+            def confirm(number):
+                if not known[number].get("is_unconfirmed"):
+                    self.announce("Only new devices wait for that.")
+                    return
+
+                def confirmed(_r):
+                    known[number]["is_unconfirmed"] = False
+                    lists[0].put(number, session_words(known[number]))
+                self.ask({"@type": "confirmSession", "session_id": number}, confirmed, done="Confirmed.")
+
             def details(number):
                 s = known[number]
                 self.text_dialog(s.get("device_model") or "Device", "\n".join(x for x in (
@@ -808,8 +840,10 @@ class SettingsPages:
                     "One of Telegram's own programs" if s.get("is_official_application") else "") if x))
 
             def fill(box):
+                new = [("It was me", confirm)] if any(s.get("is_unconfirmed") for s in known.values()) else []
                 lists[:] = [PageList(self, "Devices", [(k, session_words(s)) for k, s in known.items()],
-                                     open_row=details, buttons=(("Details", details, "Enter"), ("Log it out...", end)))]
+                                     open_row=details, buttons=[("Details", details, "Enter")] + new + [
+                                         ("Log it out...", end)])]
                 box.pack_start(lists[0], True, True, 0)
                 if len(known) > 1:
                     self.add_button(box, "Log out all other devices...", end_all)
@@ -884,6 +918,9 @@ class SettingsPages:
             if not 0 <= to < len(names):
                 self.announce("It is the %s one." % ("first" if by < 0 else "last"))
                 return
+            if MAIN in (names[at], names[to]) and not self.model.options.get("is_premium"):
+                self.announce("All chats is always the first one, without Telegram Premium.")
+                return
             names[at], names[to] = names[to], names[at]
             self.ask({"@type": "reorderChatFolders", "chat_folder_ids": [int(k[7:]) for k in names if k != MAIN],
                       "main_chat_list_position": names.index(MAIN)}, done="Moved, now number %d." % (to + 1))
@@ -894,7 +931,7 @@ class SettingsPages:
             lists[:] = [PageList(
                 self, "Chat folders", items(), open_row=lambda k: number(k, self.edit_folder), buttons=(
                     ("Change...", lambda k: number(k, self.edit_folder), "Enter"), ("Up", lambda k: move(k, -1)),
-                    ("Down", lambda k: move(k, 1)), ("Share...", lambda k: number(k, self.share_folder)),
+                    ("Down", lambda k: move(k, 1)), ("Share", lambda k: number(k, self.share_folder)),
                     ("Delete...", lambda k: number(k, self.delete_folder))))]
             box.pack_start(lists[0], True, True, 0)
             self.add_button(box, "New folder...", lambda: self.edit_folder(0))
@@ -922,12 +959,10 @@ class SettingsPages:
             if got is None:
                 return
             inside = list(old.get("pinned_chat_ids") or []) + list(old.get("included_chat_ids") or []) + list(chats)
+            by_itself = any(v for k, v in got.items() if k.startswith("include"))
             chosen = self.choose("Chats in " + got["name"].strip(), self.chat_items(), "_Save", many=True,
-                                 chosen=inside, name="Chats")
+                                 chosen=inside, name="Chats", none=by_itself)
             if chosen is None:
-                return
-            if not chosen and not any(v for k, v in got.items() if k.startswith("include")):
-                self.announce("A folder needs at least one chat.")
                 return
             folder = dict(old, **{k: v for k, v in got.items() if k != "name"})
             folder.update({"@type": "chatFolder", "name": {
@@ -988,7 +1023,38 @@ class SettingsPages:
                      lambda _r: self.redraw_page("Chat folders"), done="Deleted.")
 
     def share_folder(self, number):
-        """A link that adds the folder, and its public chats, for others."""
+        """The links to a folder: who opens one gets the folder, and may
+        join its chats."""
+        def show(result):
+            known = {one["invite_link"]: one for one in result.get("invite_links") or []}
+            lists = []
+
+            def words(one):
+                names = [self.model.chat(i) for i in one.get("chat_ids") or []]
+                return ", ".join(x for x in (one.get("name"), one["invite_link"], wording.plural(
+                    len(names), "chat") + ": " + ", ".join(names)) if x)
+
+            def copy(link):
+                self.copy(link)
+                self.announce("Link copied.")
+
+            def drop(link):
+                if self.question("Delete this link?", "Nobody can add the folder by it any more. Who has the folder "
+                                 "keeps it.", (("_Delete it", 1),)):
+                    self.ask({"@type": "deleteChatFolderInviteLink", "chat_folder_id": number, "invite_link": link},
+                             lambda _r: lists[0].take(link), done="The link is deleted.")
+
+            def fill(box):
+                self.add_words(box, "Who opens a link to this folder gets the folder, and can join its chats.")
+                lists[:] = [PageList(self, "Links to the folder", [(k, words(one)) for k, one in known.items()],
+                                     open_row=copy, buttons=(("Copy", copy, "Enter"), ("Delete...", drop)),
+                                     empty="There is no link to it yet.")]
+                box.pack_start(lists[0], True, True, 0)
+                self.add_button(box, "New link...", lambda: self.new_folder_link(number))
+            self.open_page("Share " + dict(self.model.lists()).get("folder:%d" % number, "the folder"), fill)
+        self.ask({"@type": "getChatFolderInviteLinks", "chat_folder_id": number}, show)
+
+    def new_folder_link(self, number):
         def got(result):
             ids = result.get("chat_ids") or []
             if not ids:
@@ -997,9 +1063,13 @@ class SettingsPages:
                 return
             chosen = self.choose("Chats to share", [(i, self.model.chat(i)) for i in ids], "_Make the link", many=True,
                                  chosen=ids, name="Chats")
+
+            def made(link):
+                self.copied(link.get("invite_link", ""))
+                self.share_folder(number)
             if chosen:
                 self.ask({"@type": "createChatFolderInviteLink", "chat_folder_id": number, "name": "",
-                          "chat_ids": chosen}, lambda r: self.copied(r.get("invite_link", "")))
+                          "chat_ids": chosen}, made)
         self.ask({"@type": "getChatsForChatFolderInviteLink", "chat_folder_id": number}, got)
 
     # ----- logging out -----

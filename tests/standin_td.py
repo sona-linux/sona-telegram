@@ -78,6 +78,7 @@ class Standin(Chats, Messages, People, Account):
         self.held = {}          # request: those of it that wait for their answers
         self.answers = {}       # request: what the next ones of it get
         self.next_id = world.M(900)
+        self.premium = False
         self.users = world.users()
         self.start_chats()
         self.start_messages()
@@ -234,7 +235,8 @@ class Standin(Chats, Messages, People, Account):
         for name, value in (("my_id", str(ME)), ("message_text_length_max", "4096"),
                             ("message_reply_quote_length_max", "1024"), ("bio_length_max", "70")):
             self.after("updateOption", name=name, value={"@type": "optionValueInteger", "value": value})
-        self.after("updateOption", name="is_premium", value={"@type": "optionValueBoolean", "value": False})
+        self.after("updateOption", name="is_premium", value={"@type": "optionValueBoolean", "value": self.premium})
+        self.after("updateActiveEmojiReactions", emojis=list(world.REACTIONS))
         self.after("updateOption", name="animation_search_bot_username",
                    value={"@type": "optionValueString", "value": "gif"})
         self.after("updateConnectionState", state={"@type": "connectionStateReady"})
@@ -285,6 +287,8 @@ class Standin(Chats, Messages, People, Account):
                 elif obj.get("@type") == "updateDeleteMessages":
                     self.messages[obj["chat_id"]] = [m for m in self.messages[obj["chat_id"]]
                                                      if m["id"] not in obj["message_ids"]]
+                elif obj.get("@type") == "updateOption" and obj["name"] == "is_premium":
+                    self.premium = obj["value"]["value"]
                 self.say(obj)
             for update in self.later:
                 self.say(update)
