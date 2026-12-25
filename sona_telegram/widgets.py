@@ -136,3 +136,120 @@ def choice_box(name, choices, active):
     combo.connect("changed", named)
     named()
     return combo
+
+
+class Buttons(Gtk.Box):
+    """A row of buttons that is one Tab stop: the Left and Right arrows go
+    from one to the next. Its key handling is keys.py's "buttons"."""
+
+    def __init__(self, name):
+        super().__init__(spacing=6)
+        self.name = name
+        self.current = None
+        self.get_accessible().set_name(name)
+
+    def put(self, b):
+        self.pack_start(b, False, False, 0)
+        b.connect("focus-in-event", lambda w, _e: self.stop_at(w) and False)
+        b.connect("notify::sensitive", lambda *_: self.settle())
+        b.connect("notify::visible", lambda *_: self.settle())
+        self.settle()
+        return b
+
+    def usable(self):
+        return [b for b in self.get_children() if b.get_visible() and b.get_sensitive()]
+
+    def settle(self):
+        """The one button Tab comes to is one that can be pressed."""
+        usable = self.usable()
+        self.stop_at(self.current if self.current in usable else usable[0] if usable else None)
+
+    def stop_at(self, b):
+        self.current = b
+        for other in self.get_children():
+            if other.get_can_focus() != (other is b):
+                other.set_can_focus(other is b)
+
+    def step(self, by):
+        usable = self.usable()
+        if self.current not in usable:
+            return False
+        new = usable.index(self.current) + by
+        if not 0 <= new < len(usable):
+            return False
+        usable[new].set_can_focus(True)
+        usable[new].grab_focus()
+        return True
+
+    def focus(self):
+        if self.current is None:
+            return False
+        self.current.grab_focus()
+        return True
+
+
+class Tabs(Gtk.Box):
+    """A row of tabs (the chat folders): one Tab stop, the arrow keys go
+    from one to the next and show it. GTK's radio buttons do just that."""
+
+    def __init__(self, name, chosen):
+        super().__init__(spacing=2)
+        self.name = name
+        self.chosen = chosen
+        self.tabs = {}
+        self.filling = False
+        self.get_accessible().set_name(name)
+
+    def fill(self, entries, active):
+        """entries: (key, words)."""
+        self.filling = True
+        if list(self.tabs) != [k for k, _w in entries]:
+            for b in self.get_children():
+                self.remove(b)
+            self.tabs = {}
+            first = None
+            for key, words in entries:
+                b = Gtk.RadioButton.new_with_label_from_widget(first, words)
+                b.set_mode(False)
+                first = first or b
+                b.connect("toggled", self.toggled, key)
+                b.show()
+                self.pack_start(b, False, False, 0)
+                self.tabs[key] = b
+        for key, words in entries:
+            if self.tabs[key].get_label() != words:
+                self.tabs[key].set_label(words)
+        if active in self.tabs:
+            self.tabs[active].set_active(True)
+        self.filling = False
+
+    def toggled(self, b, key):
+        if b.get_active() and not self.filling:
+            self.chosen(key)
+
+    def choose(self, key):
+        if key in self.tabs:
+            self.tabs[key].set_active(True)
+
+    def active(self):
+        return next((k for k, b in self.tabs.items() if b.get_active()), None)
+
+    def focus(self):
+        b = self.tabs.get(self.active())
+        if b is None:
+            return False
+        b.grab_focus()
+        return True
+
+
+def icon_button(icon, name, callback, shortcut="", about=""):
+    """A button with a picture; its name is read, and shown as its tip."""
+    b = Gtk.Button.new_from_icon_name(icon, Gtk.IconSize.BUTTON)
+    b.connect("clicked", lambda *_: callback())
+    b.get_accessible().set_name(name)
+    parts = [about] if about else []
+    if shortcut:
+        parts.append("Shortcut: %s." % shortcut)
+    b.set_tooltip_text(" ".join([name + "."] + parts))
+    b.get_accessible().set_description(" ".join(parts))
+    return b

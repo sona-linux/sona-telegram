@@ -7,18 +7,81 @@
 #   ("connection", type)                 the connection state changed
 #   ("chat", chat_id)                    a chat's row should be redrawn
 #   ("order", chat_id)                   ... and the chats sorted again
+#   ("folders",)                         the chat folders changed
+#   ("unread", list)                     how many chats of a list are unread
+#   ("action", chat_id)                  somebody is typing, or stopped
+#   ("topic", chat_id, topic_id)         a topic of a group changed
+#   ("bar", chat_id)                     what is above a chat's messages
 #   ("new", message)                     a new message, in any chat
 #   ("changed", chat_id, message_id)     a message of the open chat changed
+#   ("seen", chat_id)                    they read your messages up to here
 #   ("deleted", chat_id, [ids])          messages are gone
 #   ("sent", chat_id, old_id, message)   a message went out (new number)
 #   ("failed", chat_id, old_id, message, error)
 #   ("file", file)                       a download moved on
 #
+# The lists of chats are named "main", "archive" and "folder:NUMBER".
+#
 # Copyright (C) 2026 Chase and the Sona team. GPL-3.0-or-later.
 
 from . import wording
 
-MAIN = "chatListMain"
+MAIN, ARCHIVE = "main", "archive"
+
+# Updates that only change what a chat has by the same name.
+CHAT_FIELDS = {
+    "updateChatTitle": ["title"],
+    "updateChatPhoto": ["photo"],
+    "updateChatPermissions": ["permissions"],
+    "updateChatActionBar": ["action_bar"],
+    "updateChatBusinessBotManageBar": ["business_bot_manage_bar"],
+    "updateChatAvailableReactions": ["available_reactions"],
+    "updateChatEmojiStatus": ["emoji_status"],
+    "updateChatMessageSender": ["message_sender_id"],
+    "updateChatMessageAutoDeleteTime": ["message_auto_delete_time"],
+    "updateChatNotificationSettings": ["notification_settings"],
+    "updateChatPendingJoinRequests": ["pending_join_requests"],
+    "updateChatBackground": ["background"],
+    "updateChatTheme": ["theme"],
+    "updateChatUnreadMentionCount": ["unread_mention_count"],
+    "updateChatUnreadReactionCount": ["unread_reaction_count"],
+    "updateChatUnreadPollVoteCount": ["unread_poll_vote_count"],
+    "updateChatVideoChat": ["video_chat"],
+    "updateChatDefaultDisableNotification": ["default_disable_notification"],
+    "updateChatHasProtectedContent": ["has_protected_content"],
+    "updateChatIsTranslatable": ["is_translatable"],
+    "updateChatIsMarkedAsUnread": ["is_marked_as_unread"],
+    "updateChatViewAsTopics": ["view_as_topics"],
+    "updateChatBlockList": ["block_list"],
+    "updateChatHasScheduledMessages": ["has_scheduled_messages"],
+}
+
+
+def list_key(chat_list):
+    chat_list = chat_list or {}
+    kind = chat_list.get("@type", "")
+    if kind == "chatListArchive":
+        return ARCHIVE
+    if kind == "chatListFolder":
+        return "folder:%d" % chat_list.get("chat_folder_id", 0)
+    return MAIN
+
+
+def list_of(key):
+    """TDLib's name of a list of chats."""
+    if key == ARCHIVE:
+        return {"@type": "chatListArchive"}
+    if key.startswith("folder:"):
+        return {"@type": "chatListFolder", "chat_folder_id": int(key[7:])}
+    return {"@type": "chatListMain"}
+
+
+def same_topic(a, b):
+    """Whether two topics (of messages) are the same one."""
+    def key(t):
+        t = t or {}
+        return tuple(sorted((k, v) for k, v in t.items() if k != "@extra"))
+    return key(a) == key(b)
 
 
 class Model:
@@ -28,12 +91,26 @@ class Model:
     def reset(self):
         self.users = {}
         self.chats = {}
+        self.groups = {}         # basic groups, by their own number
+        self.supergroups = {}    # and supergroups and channels
+        self.secret = {}
+        self.full = {}           # ("user"/"group"/"supergroup", number): the full info
+        self.folders = []        # chatFolderInfo, in order
+        self.main_place = 0      # how many folders stand before All chats
+        self.unread = {}         # list: how many of its chats are unread
+        self.online = {}         # chat: how many members are online
+        self.doing = {}          # chat: {(kind of sender, number): action}
+        self.topics = {}         # chat: {topic: forumTopic}
+        self.options = {}
+        self.scopes = {}         # private/group/channel: its notification settings
         self.scope_mute = {"private": 0, "group": 0, "channel": 0}
         self.me = 0
         self.auth = {"@type": "authorizationStateWaitTdlibParameters"}
         self.connection = "connectionStateConnecting"
         self.open_chat = 0
+        self.open_topic = None   # a MessageTopic, when only one topic is open
         self.messages = {}       # the open chat's loaded messages, by number
+        self.shown = set()       # messages whose hidden text you had shown
         self.files = {}
 
     # ----- names, for wording -----
@@ -50,11 +127,38 @@ class Model:
 
     def chat(self, chat_id):
         c = self.chats.get(chat_id)
+        if self.me and self.user_of(chat_id) == self.me:
+            return "Saved Messages"
         return (c or {}).get("title") or "a chat"
 
     # ----- chats -----
+    def type_of(self, chat_id):
+        return (self.chats.get(chat_id) or {}).get("type") or {}
+
+    def user_of(self, chat_id):
+        """The other person of a private or secret chat, or 0."""
+        return self.type_of(chat_id).get("user_id", 0)
+
+    def user_info(self, chat_id):
+        return self.users.get(self.user_of(chat_id)) or {}
+
+    def group_of(self, chat_id):
+        """A group's or channel's own record: the member count, whether you
+        run it, its public name."""
+        t = self.type_of(chat_id)
+        if "supergroup_id" in t:
+            return self.supergroups.get(t["supergroup_id"]) or {}
+        return self.groups.get(t.get("basic_group_id")) or {}
+
+    def full_of(self, chat_id):
+        t = self.type_of(chat_id)
+        for kind, field in (("user", "user_id"), ("supergroup", "supergroup_id"), ("group", "basic_group_id")):
+            if t.get(field):
+                return self.full.get((kind, t[field])) or {}
+        return {}
+
     def kind(self, chat_id):
-        t = ((self.chats.get(chat_id) or {}).get("type") or {})
+        t = self.type_of(chat_id)
         kind = t.get("@type", "")
         if kind in ("chatTypePrivate", "chatTypeSecret"):
             return "private"
@@ -65,6 +169,62 @@ class Model:
     def is_private(self, chat_id):
         return self.kind(chat_id) == "private"
 
+    def is_secret(self, chat_id):
+        return self.type_of(chat_id).get("@type") == "chatTypeSecret"
+
+    def is_bot(self, chat_id):
+        return (self.user_info(chat_id).get("type") or {}).get("@type") == "userTypeBot"
+
+    def is_forum(self, chat_id):
+        return bool(self.group_of(chat_id).get("is_forum"))
+
+    def kind_words(self, chat_id):
+        """What a chat is, when it is not simply a person."""
+        kind = self.kind(chat_id)
+        if kind != "private":
+            return kind
+        return "bot" if self.is_bot(chat_id) else "secret chat" if self.is_secret(chat_id) else ""
+
+    def my_status(self, chat_id):
+        """What you are in a group or channel (a chatMemberStatus)."""
+        return self.group_of(chat_id).get("status") or {}
+
+    def may(self, chat_id, right):
+        """Whether you may do something in a group or channel: as its owner,
+        or by a right of an admin (can_pin_messages...)."""
+        status = self.my_status(chat_id)
+        kind = status.get("@type", "")
+        if kind == "chatMemberStatusCreator":
+            return True
+        if kind == "chatMemberStatusAdministrator":
+            return bool((status.get("rights") or {}).get(right))
+        return False
+
+    def can_write(self, chat_id):
+        """Whether you may send messages here; if not, what the button at
+        the bottom does instead: join, unblock, mute."""
+        c = self.chats.get(chat_id) or {}
+        if self.is_private(chat_id):
+            if (c.get("block_list") or {}).get("@type") == "blockListMain":
+                return "unblock"
+            state = (self.secret.get(self.type_of(chat_id).get("secret_chat_id")) or {}).get("state") or {}
+            if self.is_secret(chat_id) and state.get("@type") != "secretChatStateReady":
+                return "closed" if state.get("@type") == "secretChatStateClosed" else "waiting"
+            return ""
+        kind = self.my_status(chat_id).get("@type", "")
+        if kind == "chatMemberStatusLeft":
+            return "join"
+        if kind == "chatMemberStatusBanned":
+            return "banned"
+        if self.kind(chat_id) == "channel":
+            return "" if self.may(chat_id, "can_post_messages") else "mute"
+        if kind == "chatMemberStatusRestricted" and not (self.my_status(chat_id).get("permissions") or {}).get(
+                "can_send_basic_messages", True):
+            return "banned"
+        if kind == "chatMemberStatusMember" and not (c.get("permissions") or {}).get("can_send_basic_messages", True):
+            return "banned"
+        return ""
+
     def is_muted(self, chat_id):
         c = self.chats.get(chat_id) or {}
         s = c.get("notification_settings") or {}
@@ -72,36 +232,84 @@ class Model:
             return self.scope_mute.get(self.kind(chat_id), 0) > 0
         return s.get("mute_for", 0) > 0
 
-    def position(self, chat_id):
+    def position(self, chat_id, key=MAIN):
         for p in (self.chats.get(chat_id) or {}).get("positions", []):
-            if (p.get("list") or {}).get("@type") == MAIN:
+            if list_key(p.get("list")) == key:
                 return p
         return None
 
-    def order(self, chat_id):
-        p = self.position(chat_id)
+    def order(self, chat_id, key=MAIN):
+        p = self.position(chat_id, key)
         try:
             return int(p.get("order", 0)) if p else 0
         except (TypeError, ValueError):
             return 0
 
-    def pinned(self, chat_id):
-        p = self.position(chat_id)
+    def pinned(self, chat_id, key=MAIN):
+        p = self.position(chat_id, key)
         return bool(p and p.get("is_pinned"))
 
-    def listed(self):
-        """The chats of the main list, in Telegram's order."""
-        ids = [i for i in self.chats if self.order(i) > 0]
-        return sorted(ids, key=lambda i: self.order(i), reverse=True)
+    def listed(self, key=MAIN):
+        """The chats of a list, in Telegram's order."""
+        ids = [i for i in self.chats if self.order(i, key) > 0]
+        return sorted(ids, key=lambda i: self.order(i, key), reverse=True)
 
-    def chat_words(self, chat_id):
+    def lists(self):
+        """(list, name) of every folder, as they stand beside each other."""
+        out = [("folder:%d" % f.get("id", 0), wording.text_of((f.get("name") or {}).get("text")) or "Folder")
+               for f in self.folders]
+        place = max(0, min(self.main_place, len(out)))
+        return out[:place] + [(MAIN, "All chats")] + out[place:]
+
+    def unread_count(self, chat_id):
         c = self.chats.get(chat_id) or {}
-        unread = c.get("unread_count", 0)
-        if not unread and c.get("is_marked_as_unread"):
-            unread = 1
-        preview = wording.preview_words(c.get("last_message"), self, self.is_private(chat_id))
-        return wording.chat_words(c.get("title"), unread, c.get("unread_mention_count", 0),
-                                  self.pinned(chat_id), self.is_muted(chat_id), preview)
+        return c.get("unread_count") or (1 if c.get("is_marked_as_unread") else 0)
+
+    def status_words(self, chat_id, now=None):
+        """The line under a chat's name: who is typing, when they were last
+        there, or how many members there are."""
+        doing = wording.action_words(self.doing.get(chat_id) or {}, self, self.is_private(chat_id))
+        if doing:
+            return doing
+        if self.is_private(chat_id):
+            if self.user_of(chat_id) == self.me:
+                return ""
+            if self.is_bot(chat_id):
+                return "bot"
+            return wording.status_words(self.user_info(chat_id).get("status"), now)
+        count = self.group_of(chat_id).get("member_count") or self.full_of(chat_id).get("member_count") or 0
+        words = wording.plural(count, "subscriber" if self.kind(chat_id) == "channel" else "member") if count else \
+            self.kind(chat_id)
+        if self.online.get(chat_id, 0) > 1:
+            words += ", %s online" % wording.number(self.online[chat_id])
+        return words
+
+    def about(self, chat_id):
+        """Verified, scam, online: said with a chat's name."""
+        record = self.user_info(chat_id) if self.is_private(chat_id) else self.group_of(chat_id)
+        mark = record.get("verification_status") or {}
+        out = [word for field, word in (("is_verified", "verified"), ("is_scam", "scam"), ("is_fake", "fake"))
+               if mark.get(field)]
+        if (self.is_private(chat_id) and self.user_of(chat_id) != self.me and not self.is_bot(chat_id)
+                and (record.get("status") or {}).get("@type") == "userStatusOnline"):
+            out.append("online")
+        return out
+
+    def chat_words(self, chat_id, key=MAIN, now=None):
+        c = self.chats.get(chat_id) or {}
+        last = c.get("last_message") or {}
+        draft = ((c.get("draft_message") or {}).get("content") or {})
+        when = wording.time_words(last.get("date"), now) if last else ""
+        if last.get("is_outgoing") and not c.get("draft_message"):
+            when = ("Seen, " if last.get("id", 0) <= c.get("last_read_outbox_message_id", 0) else "Sent ") + when
+        return wording.chat_words(
+            self.chat(chat_id), self.unread_count(chat_id), c.get("unread_mention_count", 0),
+            self.pinned(chat_id, key), self.is_muted(chat_id),
+            wording.preview_words(last, self, self.is_private(chat_id)),
+            kind=self.kind_words(chat_id), about=self.about(chat_id),
+            reactions=c.get("unread_reaction_count", 0),
+            now_doing=wording.action_words(self.doing.get(chat_id) or {}, self, self.is_private(chat_id)),
+            draft=wording.text_of(draft.get("text")) if chat_id != self.open_chat else "", when=when)
 
     def set_positions(self, chat_id, positions):
         c = self.chats.setdefault(chat_id, {"id": chat_id})
@@ -110,8 +318,8 @@ class Model:
 
     def set_position(self, chat_id, new, c=None):
         c = c if c is not None else self.chats.setdefault(chat_id, {"id": chat_id})
-        kind = (new.get("list") or {}).get("@type")
-        keep = [p for p in c.get("positions", []) if (p.get("list") or {}).get("@type") != kind]
+        key = list_key(new.get("list"))
+        keep = [p for p in c.get("positions", []) if list_key(p.get("list")) != key]
         if str(new.get("order", "0")) != "0":
             keep.append(new)
         c["positions"] = keep
@@ -123,8 +331,23 @@ class Model:
     def sorted_messages(self):
         return [self.messages[i] for i in sorted(self.messages)]
 
-    def message_words(self, message, now=None):
-        return wording.message_words(message, self, self.find, now)
+    def seen(self, message):
+        """Whether your own message was seen; None when that means nothing."""
+        chat_id = message.get("chat_id")
+        if not message.get("is_outgoing") or self.user_of(chat_id) == self.me or self.kind(chat_id) == "channel":
+            return None
+        return message.get("id", 0) <= (self.chats.get(chat_id) or {}).get("last_read_outbox_message_id", 0)
+
+    def message_words(self, message, now=None, sender=True):
+        return wording.message_words(message, self, self.find, now, seen=self.seen(message), sender=sender,
+                                     revealed=message.get("id") in self.shown)
+
+    def in_open(self, message):
+        """Whether a message belongs to what is open: the chat, or the one
+        topic of it."""
+        if message.get("chat_id") != self.open_chat:
+            return False
+        return self.open_topic is None or same_topic(message.get("topic_id"), self.open_topic)
 
     def add_history(self, chat_id, messages):
         """Messages from getChatHistory; the ones not loaded before."""
@@ -137,9 +360,14 @@ class Model:
                 added.append(m)
         return added
 
+    def last_read(self, chat_id):
+        if self.open_topic and self.open_topic.get("@type") == "messageTopicForum":
+            topic = (self.topics.get(chat_id) or {}).get(self.open_topic.get("forum_topic_id")) or {}
+            return topic.get("last_read_inbox_message_id", 0)
+        return (self.chats.get(chat_id) or {}).get("last_read_inbox_message_id", 0)
+
     def first_unread(self, chat_id):
-        c = self.chats.get(chat_id) or {}
-        last = c.get("last_read_inbox_message_id", 0)
+        last = self.last_read(chat_id)
         for m in self.sorted_messages():
             if m["id"] > last and not m.get("is_outgoing"):
                 return m
@@ -147,8 +375,7 @@ class Model:
 
     def unread_up_to(self, chat_id, message_id):
         """The loaded unread messages up to this one: to mark read."""
-        c = self.chats.get(chat_id) or {}
-        last = c.get("last_read_inbox_message_id", 0)
+        last = self.last_read(chat_id)
         return [i for i in sorted(self.messages)
                 if last < i <= message_id and not self.messages[i].get("is_outgoing")]
 
@@ -174,7 +401,13 @@ class Model:
     def apply(self, u):
         kind = u.get("@type", "")
         handler = getattr(self, "on_" + kind, None)
-        return handler(u) or [] if handler else []
+        if handler:
+            return handler(u) or []
+        fields = CHAT_FIELDS.get(kind)
+        if fields:
+            cid = self._chat_field(u, *fields)
+            return [("chat", cid), ("bar", cid)]
+        return []
 
     def on_updateAuthorizationState(self, u):
         self.auth = u.get("authorization_state") or {}
@@ -189,17 +422,99 @@ class Model:
         return [("connection", self.connection)]
 
     def on_updateOption(self, u):
+        value = (u.get("value") or {}).get("value")
+        self.options[u.get("name")] = value
         if u.get("name") == "my_id":
-            self.me = int((u.get("value") or {}).get("value", 0) or 0)
+            self.me = int(value or 0)
+
+    def of_user(self, user_id):
+        return [cid for cid, c in self.chats.items() if (c.get("type") or {}).get("user_id") == user_id]
 
     def on_updateUser(self, u):
         user = u.get("user") or {}
         self.users[user.get("id")] = user
+        return [("chat", cid) for cid in self.of_user(user.get("id"))]
+
+    def on_updateUserStatus(self, u):
+        user = self.users.get(u.get("user_id"))
+        if user is None:
+            return None
+        before = (user.get("status") or {}).get("@type")
+        user["status"] = u.get("status") or {}
+        if before == "userStatusOnline" or user["status"].get("@type") == "userStatusOnline":
+            return [("chat", cid) for cid in self.of_user(u.get("user_id"))]
+        return None
+
+    def on_updateBasicGroup(self, u):
+        g = u.get("basic_group") or {}
+        self.groups[g.get("id")] = g
+        return self.of_group("basic_group_id", g.get("id"))
+
+    def on_updateSupergroup(self, u):
+        g = u.get("supergroup") or {}
+        self.supergroups[g.get("id")] = g
+        return self.of_group("supergroup_id", g.get("id"))
+
+    def on_updateSecretChat(self, u):
+        g = u.get("secret_chat") or {}
+        self.secret[g.get("id")] = g
+        return self.of_group("secret_chat_id", g.get("id"))
+
+    def of_group(self, field, number):
         out = []
         for cid, c in self.chats.items():
-            if (c.get("type") or {}).get("user_id") == user.get("id"):
-                out.append(("chat", cid))
+            if (c.get("type") or {}).get(field) == number:
+                out += [("chat", cid), ("bar", cid)]
         return out
+
+    def on_updateUserFullInfo(self, u):
+        self.full["user", u.get("user_id")] = u.get("user_full_info") or {}
+
+    def on_updateBasicGroupFullInfo(self, u):
+        self.full["group", u.get("basic_group_id")] = u.get("basic_group_full_info") or {}
+
+    def on_updateSupergroupFullInfo(self, u):
+        self.full["supergroup", u.get("supergroup_id")] = u.get("supergroup_full_info") or {}
+
+    def on_updateChatFolders(self, u):
+        self.folders = u.get("chat_folders") or []
+        self.main_place = u.get("main_chat_list_position", 0)
+        return [("folders",)]
+
+    def on_updateUnreadChatCount(self, u):
+        key = list_key(u.get("chat_list"))
+        self.unread[key] = u.get("unread_count", 0)
+        return [("unread", key)]
+
+    def on_updateChatOnlineMemberCount(self, u):
+        self.online[u.get("chat_id")] = u.get("online_member_count", 0)
+
+    def on_updateChatAction(self, u):
+        cid = u.get("chat_id")
+        sender = u.get("sender_id") or {}
+        who = (sender.get("@type", ""), sender.get("user_id") or sender.get("chat_id") or 0)
+        action = (u.get("action") or {}).get("@type", "")
+        doing = self.doing.setdefault(cid, {})
+        if action in ("", "chatActionCancel"):
+            if doing.pop(who, None) is None:
+                return None
+        else:
+            if doing.get(who) == action:
+                return None
+            doing[who] = action
+        return [("action", cid), ("chat", cid)]
+
+    def on_updateForumTopicInfo(self, u):
+        info = u.get("info") or {}
+        cid, tid = info.get("chat_id"), info.get("forum_topic_id")
+        self.topics.setdefault(cid, {}).setdefault(tid, {})["info"] = info
+        return [("topic", cid, tid)]
+
+    def on_updateForumTopic(self, u):
+        cid, tid = u.get("chat_id"), u.get("forum_topic_id")
+        topic = self.topics.setdefault(cid, {}).setdefault(tid, {})
+        topic.update({k: v for k, v in u.items() if k not in ("@type", "chat_id", "forum_topic_id")})
+        return [("topic", cid, tid)]
 
     def on_updateNewChat(self, u):
         chat = dict(u.get("chat") or {})
@@ -211,30 +526,20 @@ class Model:
         return [("order", cid)]
 
     def _chat_field(self, u, *fields):
+        """TDLib leaves out what is empty now (a draft that was sent), so
+        what an update does not name is emptied."""
         cid = u.get("chat_id")
         c = self.chats.setdefault(cid, {"id": cid})
         for f in fields:
-            if f in u:
-                c[f] = u[f]
+            c[f] = u.get(f)
         return cid
-
-    def on_updateChatTitle(self, u):
-        return [("chat", self._chat_field(u, "title"))]
 
     def on_updateChatReadInbox(self, u):
         return [("chat", self._chat_field(u, "last_read_inbox_message_id", "unread_count"))]
 
     def on_updateChatReadOutbox(self, u):
-        self._chat_field(u, "last_read_outbox_message_id")
-
-    def on_updateChatUnreadMentionCount(self, u):
-        return [("chat", self._chat_field(u, "unread_mention_count"))]
-
-    def on_updateChatIsMarkedAsUnread(self, u):
-        return [("chat", self._chat_field(u, "is_marked_as_unread"))]
-
-    def on_updateChatNotificationSettings(self, u):
-        return [("chat", self._chat_field(u, "notification_settings"))]
+        cid = self._chat_field(u, "last_read_outbox_message_id")
+        return [("chat", cid), ("seen", cid)]
 
     def on_updateScopeNotificationSettings(self, u):
         scope = (u.get("scope") or {}).get("@type", "")
@@ -242,8 +547,10 @@ class Model:
                "notificationSettingsScopeGroupChats": "group",
                "notificationSettingsScopeChannelChats": "channel"}.get(scope)
         if key:
-            self.scope_mute[key] = (u.get("notification_settings") or {}).get("mute_for", 0)
+            self.scopes[key] = u.get("notification_settings") or {}
+            self.scope_mute[key] = self.scopes[key].get("mute_for", 0)
             return [("chat", cid) for cid in self.chats if self.kind(cid) == key]
+        return None
 
     def on_updateChatPosition(self, u):
         self.set_position(u.get("chat_id"), u.get("position") or {})
@@ -256,13 +563,18 @@ class Model:
         return [("order", cid)]
 
     def on_updateChatDraftMessage(self, u):
+        cid = self._chat_field(u, "draft_message")
         if "positions" in u:
-            self.set_positions(u.get("chat_id"), u["positions"])
-            return [("order", u.get("chat_id"))]
+            self.set_positions(cid, u["positions"])
+        return [("order", cid)]
 
     def on_updateNewMessage(self, u):
         m = u.get("message") or {}
-        if m.get("chat_id") == self.open_chat:
+        sender = m.get("sender_id") or {}
+        # Who sent a message is not typing any more.
+        (self.doing.get(m.get("chat_id")) or {}).pop(
+            (sender.get("@type", ""), sender.get("user_id") or sender.get("chat_id") or 0), None)
+        if self.in_open(m):
             self.messages[m.get("id")] = m
         return [("new", m)]
 
@@ -271,28 +583,56 @@ class Model:
             return self.messages.get(u.get("message_id"))
         return None
 
-    def on_updateMessageContent(self, u):
+    def _message_field(self, u, *fields):
+        """Changes something of a message, open or the last of its chat."""
+        last = (self.chats.get(u.get("chat_id")) or {}).get("last_message") or {}
         m = self._open_message(u)
-        if m is not None:
-            m["content"] = u.get("new_content")
-            return [("changed", u["chat_id"], u["message_id"])]
+        for one in (m, last if last.get("id") == u.get("message_id") else None):
+            if one is not None:
+                for field, name in fields:
+                    one[field] = u.get(name)
+        out = [("changed", u["chat_id"], u["message_id"])] if m is not None else []
+        if last.get("id") == u.get("message_id"):
+            out.append(("chat", u["chat_id"]))
+        return out
+
+    def on_updateMessageContent(self, u):
+        return self._message_field(u, ("content", "new_content"))
 
     def on_updateMessageEdited(self, u):
-        m = self._open_message(u)
-        if m is not None:
-            m["edit_date"] = u.get("edit_date", 0)
-            return [("changed", u["chat_id"], u["message_id"])]
+        return self._message_field(u, ("edit_date", "edit_date"), ("reply_markup", "reply_markup"))
 
     def on_updateMessageInteractionInfo(self, u):
-        m = self._open_message(u)
-        if m is not None:
-            m["interaction_info"] = u.get("interaction_info")
-            return [("changed", u["chat_id"], u["message_id"])]
+        return self._message_field(u, ("interaction_info", "interaction_info"))
+
+    def on_updateMessageIsPinned(self, u):
+        return self._message_field(u, ("is_pinned", "is_pinned")) + [("bar", u.get("chat_id"))]
+
+    def on_updateMessageMentionRead(self, u):
+        self._chat_field(u, "unread_mention_count")
+        return [("chat", u.get("chat_id"))]
+
+    def on_updateMessageUnreadReactions(self, u):
+        self._chat_field(u, "unread_reaction_count")
+        return self._message_field(u, ("unread_reactions", "unread_reactions")) + [("chat", u.get("chat_id"))]
 
     def on_updateMessageContentOpened(self, u):
         m = self._open_message(u)
-        if m is not None and (m.get("content") or {}).get("@type") == "messageVoiceNote":
+        kind = ((m or {}).get("content") or {}).get("@type")
+        if kind == "messageVoiceNote":
             m["content"]["is_listened"] = True
+        elif kind == "messageVideoNote":
+            m["content"]["is_viewed"] = True
+
+    def on_updatePoll(self, u):
+        poll = u.get("poll") or {}
+        out = []
+        for m in self.messages.values():
+            content = m.get("content") or {}
+            if content.get("@type") == "messagePoll" and (content.get("poll") or {}).get("id") == poll.get("id"):
+                content["poll"] = poll
+                out.append(("changed", m["chat_id"], m["id"]))
+        return out
 
     def on_updateDeleteMessages(self, u):
         if u.get("from_cache"):
@@ -307,7 +647,7 @@ class Model:
     def on_updateMessageSendSucceeded(self, u):
         m = u.get("message") or {}
         old = u.get("old_message_id")
-        if m.get("chat_id") == self.open_chat:
+        if self.in_open(m):
             self.messages.pop(old, None)
             self.messages[m.get("id")] = m
         return [("sent", m.get("chat_id"), old, m)]
@@ -315,7 +655,7 @@ class Model:
     def on_updateMessageSendFailed(self, u):
         m = u.get("message") or {}
         old = u.get("old_message_id")
-        if m.get("chat_id") == self.open_chat:
+        if self.in_open(m):
             self.messages.pop(old, None)
             self.messages[m.get("id")] = m
         return [("failed", m.get("chat_id"), old, m, u.get("error") or {})]

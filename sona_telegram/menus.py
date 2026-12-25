@@ -1,0 +1,119 @@
+# Sona Telegram: menus that open on a chat, a message, a button...
+#
+# A menu is a list of entries:
+#   None                                  a line between groups
+#   (words, callback)                     an entry
+#   (words, callback, "Control+C")        ... with its key, shown and read
+#   (words, [entries])                    a menu in the menu
+#   Check(words, on, callback)            an entry that is on or off
+# Entries that are None or False between others are left out by clean().
+#
+# Copyright (C) 2026 Chase and the Sona team. GPL-3.0-or-later.
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, Gtk  # noqa: E402
+
+from . import notices  # noqa: E402
+
+
+class Check:
+    def __init__(self, words, on, callback, radio=False):
+        self.words, self.on, self.callback, self.radio = words, on, callback, radio
+
+
+def clean(entries):
+    """Without entries that are False, and without lines at the ends or
+    beside each other."""
+    out = []
+    for e in entries:
+        if e is False or (e is None and (not out or out[-1] is None)):
+            continue
+        if isinstance(e, tuple) and isinstance(e[1], list):
+            sub = clean(e[1])
+            if not sub:
+                continue
+            e = (e[0], sub)
+        out.append(e)
+    while out and out[-1] is None:
+        out.pop()
+    return out
+
+
+def build(entries):
+    menu = Gtk.Menu()
+    for entry in clean(entries):
+        menu.append(item_of(entry))
+    menu.show_all()
+    return menu
+
+
+def item_of(entry):
+    if entry is None:
+        return Gtk.SeparatorMenuItem()
+    if isinstance(entry, Check):
+        item = Gtk.CheckMenuItem(label=entry.words)
+        item.set_draw_as_radio(entry.radio)
+        item.set_active(entry.on)
+        item.connect("toggled", lambda _i: entry.callback())
+        words = entry.words
+    else:
+        words, what = entry[:2]
+        item = Gtk.MenuItem(label=words)
+        if isinstance(what, list):
+            item.set_submenu(build(what))
+        else:
+            item.connect("activate", lambda _i: what())
+        if len(entry) > 2 and entry[2]:
+            key = entry[2].split(" or ")[0]
+            lab = item.get_child()
+            lab.set_hexpand(True)
+            item.remove(lab)
+            box = Gtk.Box(spacing=24)
+            box.pack_start(lab, True, True, 0)
+            hint = Gtk.Label(label=key)
+            hint.set_xalign(1)
+            hint.get_style_context().add_class("dim-label")
+            box.pack_start(hint, False, False, 0)
+            item.add(box)
+            item.get_accessible().set_name(words)
+            item.get_accessible().set_description("Shortcut: %s." % key)
+            words += "|" + key
+    item.connect("select", lambda _i: notices.test_log("FOCUS", "menu item|" + words))
+    return item
+
+
+def popup(entries, widget, event=None):
+    """Opens a menu at a widget, its first entry chosen, so that a screen
+    reader reads it. The keyboard goes back to where it was after it."""
+    menu = build(entries)
+    if not menu.get_children():
+        return None
+    menu.attach_to_widget(widget, None)
+    menu.connect("hide", lambda m: notices.test_log("MENU", "closed"))
+    # Kept until it closes: nothing else holds it.
+    widget.open_menu = menu
+    if event is not None and event.type == Gdk.EventType.BUTTON_PRESS:
+        menu.popup_at_pointer(event)
+    else:
+        menu.popup_at_widget(widget, Gdk.Gravity.SOUTH_WEST, Gdk.Gravity.NORTH_WEST, Gtk.get_current_event())
+        menu.select_first(False)
+    return menu
+
+
+def on_menu_key(widget, entries):
+    """The menu key, Shift+F10 and the right mouse button on a widget open
+    the menu that entries() gives."""
+    def opened(*_):
+        popup(entries() or [], widget)
+        return True
+
+    def pressed(_w, event):
+        if event.button == 3:
+            popup(entries() or [], widget, event)
+            return True
+        return False
+    widget.connect("popup-menu", opened)
+    widget.connect("button-press-event", pressed)
