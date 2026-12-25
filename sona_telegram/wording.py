@@ -628,10 +628,12 @@ def area_words(area, names):
     if kind == "Message":
         return "Shows a message of " + names.chat(t.get("chat_id"))
     if kind == "Weather":
-        return "Weather: %s, %d degrees Celsius" % (emoji_name(t.get("emoji")) or "now", round(t.get("temperature", 0)))
+        celsius = t.get("temperature", 0)
+        return "Weather: %s, %d degrees Celsius, %d Fahrenheit" % (
+            emoji_name(t.get("emoji")) or "now", round(celsius), round(celsius * 1.8 + 32))
     if kind == "SuggestedReaction":
         count = t.get("total_count", 0)
-        return "Asks for %s%s" % (reaction_kind(t.get("reaction_type")), ", %s got" % number(count) if count else "")
+        return "Asks for %s%s" % (reaction_kind(t.get("reaction_type")), ", %s so far" % number(count) if count else "")
     if kind == "UpgradedGift":
         return "A gift, " + t.get("gift_name", "")
     return ""

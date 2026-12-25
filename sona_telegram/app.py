@@ -276,12 +276,22 @@ class App(Gtk.Application):
         """Who has stories now, a few at a time, until all are there; then
         the hidden ones."""
         which, *more = lists or ("storyListMain", "storyListArchive")
+        self.loaded.add(which)
 
         def answer(result):
+            if which not in self.loaded:
+                return                      # logged out meanwhile
             if result.get("@type") == "ok":
-                GLib.timeout_add(300, lambda: self.load_stories(which, *more) and False)
+                GLib.timeout_add(300, again)
+            elif result.get("code") != 404:
+                GLib.timeout_add_seconds(AGAIN_AFTER, again)    # as with the chats
             elif more:
                 self.load_stories(*more)
+
+        def again():
+            if which in self.loaded:
+                self.load_stories(which, *more)
+            return False
         self.client.request({"@type": "loadActiveStories", "story_list": {"@type": which}}, answer)
 
     # ----- online, or not -----

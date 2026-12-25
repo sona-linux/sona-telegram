@@ -193,7 +193,11 @@ def pictures(r):
         "video": world.a_file(1911, 700000)}})
     r.expect("Video", "a video", kind="SAY")
     r.key("alt+2", "space")
-    r.expect("OPEN video-", "Space opens it")
+    r.expect("PLAY ", "Space plays its sound")
+    r.key("space")
+    r.expect("SAY Stopped.", "and stops it")
+    r.choose("Open in another program")
+    r.expect("OPEN video-", "the menu opens it with the usual program")
     r.new(ALICE, 1108, {"@type": "messageContact", "contact": {
         "@type": "contact", "phone_number": "15550001111", "first_name": "Nobody", "last_name": "", "vcard": "",
         "user_id": 0}})
@@ -324,7 +328,7 @@ def mouse(r):
     """The right button on a chat: the menu of that chat, not of the one
     that is selected."""
     r.key("alt+1", "Home")
-    r.on("list item|Archived chats", "at the first row")
+    r.on("list item|Stories, ", "at the first row")
     top_row = r.last_focus()
     r.xdo("mousemove", "--window", r.focus(), "120", "300", "click", "3")
     r.expect("FOCUS list item|", "the right button on another chat")

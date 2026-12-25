@@ -7,6 +7,8 @@
 # whoever posted it can see that. Pictures and videos open with the
 # usual program; the sound of a video plays here.
 #
+# Not here: posting videos, stealth mode, albums of stories, live streams.
+#
 # Copyright (C) 2026 Chase and the Sona team. GPL-3.0-or-later.
 
 import gi
@@ -14,13 +16,14 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
-from . import config, entities, files, languages, menus, wording  # noqa: E402
+from . import config, entities, files, menus, wording  # noqa: E402
 from .pages import PageList  # noqa: E402
 from .widgets import button  # noqa: E402
 
 PAGE = 50               # so many of the stories that are kept, at a time
 SLOW = 900              # milliseconds, then you hear that it is loading
-DAY = 86400
+HOUR, DAY = 3600, 86400
+HOW_LONG = [(str(6 * HOUR), "6 hours"), (str(12 * HOUR), "12 hours"), (str(DAY), "A day"), (str(2 * DAY), "Two days")]
 WHO = [("Everyone", "Everybody"), ("Contacts", "My contacts"), ("CloseFriends", "My close friends"),
        ("SelectedUsers", "People I choose")]
 
@@ -28,17 +31,19 @@ WHO = [("Everyone", "Everybody"), ("Contacts", "My contacts"), ("CloseFriends", 
 def as_message(story):
     """A story as if it was a message, for what works with their files:
     play, open, save. It has no number: Telegram is not told that it was
-    opened, as it is with a message."""
+    opened, as it is with a message. "@story" is a mark of this program."""
     content = story.get("content") or {}
     chat_id, name = story.get("poster_chat_id", 0), "story-%s" % story.get("id", 0)
     made = {"@type": "messageStory"}
     if content.get("@type") == "storyContentPhoto":
-        made = {"@type": "messagePhoto", "photo": content.get("photo")}
+        made = {"@type": "messagePhoto", "photo": content.get("photo"), "caption": story.get("caption")}
     elif content.get("@type") == "storyContentVideo":
         video = content.get("video") or {}
-        made = {"@type": "messageVideo", "video": {"@type": "video", "duration": video.get("duration", 0),
-                                                   "file_name": name + ".mp4", "video": video.get("video")}}
-    return {"@type": "message", "id": 0, "chat_id": chat_id, "content": made, "story": story.get("id")}
+        made = {"@type": "messageVideo", "caption": story.get("caption"), "video": {
+            "@type": "video", "duration": int(video.get("duration", 0)), "file_name": name + ".mp4",
+            "video": video.get("video")}}
+    return {"@type": "message", "id": 0, "chat_id": chat_id, "sender_id": story.get("poster_id"), "content": made,
+            "@story": story.get("id")}
 
 
 class Stories:
@@ -68,31 +73,48 @@ class Stories:
             if there:
                 self.add_button(box, "Hidden stories, %s" % wording.plural(len(there), "chat"),
                                 lambda: self.open_stories(hidden=True))
-            self.add_button(box, "Stories on my profile", lambda: self.open_kept_stories(self.model.me))
-            self.add_button(box, "My old stories", lambda: self.open_kept_stories(self.model.me, archive=True),
-                            "All that you ever posted. Only you see them here.")
+            self.my_story_buttons(box)
+            self.add_button(box, "My close friends...", self.my_close_friends,
+                            "The people who see what you post only for them.")
         self.open_page(title, fill)
+
+    def my_story_buttons(self, box):
+        """The ways to what you posted: here, and in My profile."""
+        self.add_button(box, "Stories on my profile", lambda: self.open_kept_stories(self.model.me))
+        self.add_button(box, "My old stories", lambda: self.open_kept_stories(self.model.me, archive=True),
+                        "All that you ever posted. Only you see them here.")
 
     def story_chat_words(self, chat_id):
         return wording.story_chat_words(chat_id, self.model.stories.get(chat_id) or {}, self.model,
                                         len(self.model.new_stories(chat_id)))
 
-    def story_chat_entries(self, chat_id):
-        """What can be done with somebody's stories."""
+    def story_chat_entries(self, chat_id, looking=False):
+        """What can be done with somebody's stories. looking: they are
+        shown already."""
         m = self.model
         mine = chat_id == m.me
         there = m.stories.get(chat_id) or {}
         hidden = (there.get("list") or {}).get("@type") == "storyListArchive"
-        return [there and ("Show the stories", lambda: self.open_chat_stories(chat_id), "Enter"),
+        return [there and not looking and ("Show the stories", lambda: self.open_chat_stories(chat_id), "Enter"),
                 mine and ("New story...", self.new_story), None,
                 not mine and ("Open the chat", lambda: self.open_chat(chat_id)),
                 not mine and ("Info", lambda: self.open_info(chat_id)),
-                ("Stories on my profile" if mine else "Stories on their profile",
+                ("Stories on my profile" if mine else "Stories on the profile",
                  lambda: self.open_kept_stories(chat_id)), None,
                 not mine and menus.Check("Tell me about their new stories", m.tells_stories(chat_id),
                                          lambda: self.tell_new_stories(chat_id, not m.tells_stories(chat_id))),
                 there and not mine and ("Show their stories with the others" if hidden else "Hide their stories",
                                         lambda: self.hide_stories(chat_id, not hidden))]
+
+    def ways_to_stories(self, chat_id):
+        """The stories of a chat, for its menu and its info: what it has
+        now, and what it keeps on its profile."""
+        full = self.model.full_of(chat_id)
+        now = self.model.stories.get(chat_id)
+        new = len(self.model.new_stories(chat_id))
+        kept = full.get("has_posted_to_profile_stories") or full.get("has_pinned_stories")
+        return [now and ("Stories, %d new" % new if new else "Stories", lambda: self.open_chat_stories(chat_id)),
+                kept and ("Stories on the profile", lambda: self.open_kept_stories(chat_id))]
 
     def hide_stories(self, chat_id, on):
         self.ask({"@type": "setChatActiveStoriesList", "chat_id": chat_id, "story_list": {
@@ -110,32 +132,43 @@ class Stories:
 
     # ----- the stories of one chat -----
     def get_stories(self, chat_id, ids, then):
-        """then(those of them that are still there)."""
-        got, left = {}, [len(ids)]
-        waiting = GLib.timeout_add(SLOW, lambda: self.announce("Loading.") and False)
+        """then(those of them that are still there); when there is none,
+        it is said why."""
+        got, left, wrong = {}, [len(ids)], []
 
-        def answer(number):
-            def one(result):
-                left[0] -= 1
-                if result.get("@type") == "story":
-                    got[number] = result
-                if left[0] <= 0:
-                    if left[0] == 0 and GLib.MainContext.default().find_source_by_id(waiting):
-                        GLib.source_remove(waiting)
-                    then([got[i] for i in ids if i in got])
-            return one
-        if not ids:
-            GLib.source_remove(waiting)
-            then([])
+        def answer(number, result):
+            left[0] -= 1
+            if result.get("@type") == "story":
+                got[number] = result
+            elif result.get("code") != 404:
+                wrong.append(result)
+            if left[0]:
+                return
+            if got:
+                then([got[i] for i in ids if i in got])
+            elif wrong:
+                self.announce("Not loaded. " + wording.error_words(wrong[0]))
+            else:
+                self.announce("This story is not there any more." if len(ids) == 1 else
+                              "These stories are not there any more.")
+
+        def slow():
+            if left[0]:
+                self.announce("Loading.")
+            return False
+        GLib.timeout_add(SLOW, slow)
         for number in ids:
             self.app.client.request({"@type": "getStory", "story_poster_chat_id": chat_id, "story_id": number,
-                                     "only_local": False}, answer(number))
+                                     "only_local": False}, lambda r, n=number: answer(n, r))
 
     def open_chat_stories(self, chat_id, instead=False):
         """The stories that a chat has now, at the first new one. instead:
         of the page that is there, when you go on to the next chat."""
         def show(active):
             there = [s["story_id"] for s in active.get("stories") or []]
+            if not there:
+                self.announce("There are no stories now.")
+                return
             new = [i for i in there if i > active.get("max_read_story_id", 0) and chat_id != self.model.me]
             self.get_stories(chat_id, there, lambda found: self.stories_page(
                 self.stories_title(chat_id), chat_id, found, new[0] if new else 0, instead=instead))
@@ -148,16 +181,20 @@ class Stories:
     def stories_title(self, chat_id):
         return "My stories" if chat_id == self.model.me else "Stories from " + self.model.chat(chat_id)
 
+    def story_poster_words(self, chat_id):
+        return "Your story" if chat_id == self.model.me else "Story from " + self.model.chat(chat_id)
+
     def open_story(self, chat_id, story_id):
         """One story: of a message, or a link."""
         active = [s["story_id"] for s in (self.model.stories.get(chat_id) or {}).get("stories") or []]
+        self.get_stories(chat_id, active if story_id in active else [story_id], lambda found: self.stories_page(
+            self.stories_title(chat_id), chat_id, found, story_id))
 
-        def show(found):
-            if not found:
-                self.announce("This story is not there any more.")
-            else:
-                self.stories_page(self.stories_title(chat_id), chat_id, found, story_id)
-        self.get_stories(chat_id, active if story_id in active else [story_id], show)
+    def say_story(self, chat_id, story_id):
+        """What a story is, without looking at it: that does not count as
+        seen."""
+        self.get_stories(chat_id, [story_id], lambda found: self.announce(
+            "%s. %s" % (self.story_poster_words(chat_id), self.story_row_words(found[0]))))
 
     def open_kept_stories(self, chat_id, archive=False):
         """The stories that somebody keeps on their profile; or all that
@@ -170,7 +207,10 @@ class Stories:
 
         def got(result):
             found = result.get("stories") or []
-            self.stories_page(title, chat_id, found, 0, query if found else None)
+            if found:
+                self.stories_page(title, chat_id, found, 0, query)
+            else:
+                self.announce("You have posted no story yet." if archive else "There are no stories on the profile.")
         self.ask(query, got)
 
     def stories_page(self, title, chat_id, found, at=0, query=None, instead=False):
@@ -178,8 +218,6 @@ class Stories:
         asks for more of them."""
         there = {s["id"]: s for s in found}
         state = {"asking": False, "query": query, "at": at}
-        if instead and self.page() == "page" and self.pages:
-            self.pages.pop()
 
         def more():
             if state["asking"] or not state["query"] or not there:
@@ -206,6 +244,7 @@ class Stories:
             self.story_list = lst
             lst.list.connect("row-selected", lambda _l, row: self.story_chosen(lst, row))
             lst.list.connect("unmap", lambda *_: self.look_at_story(None))
+            lst.list.connect("map", lambda *_: self.story_chosen(lst, lst.list.get_selected_row()))
             box.pack_start(lst, True, True, 0)
             if self.may_answer_stories(chat_id, there):
                 box.pack_start(self.story_answer_row(lst), False, False, 0)
@@ -218,7 +257,14 @@ class Stories:
             start = state.pop("at", 0)
             if lst.row_of(start) is not None:
                 lst.list.select_row(lst.row_of(start))
-        self.open_page(title, fill)
+        if instead and self.page() == "page" and self.pages:
+            # Escape goes to the list of those with stories, to the chat you are at now.
+            self.pages[-1] = [title, fill, None]
+            if len(self.pages) > 1 and self.pages[-2][0] == "Stories":
+                self.pages[-2][2] = (chat_id, "", 0)
+            self.draw_page()
+        else:
+            self.open_page(title, fill)
 
     def story_row_words(self, s):
         return wording.story_words(s, self.model)
@@ -237,7 +283,7 @@ class Stories:
         entry.connect("activate", lambda *_: self.answer_story(lst, entry))
         row.pack_start(entry, True, True, 0)
         row.pack_start(button("Send", lambda: self.answer_story(lst, entry), "Enter, in the box"), False, False, 0)
-        lst.type_into = entry
+        lst.answers_in(entry)
         return row
 
     def answer_story(self, lst, entry):
@@ -309,7 +355,7 @@ class Stories:
 
     def playing_story(self, s):
         now = self.now_playing or {}
-        return (self.app.player.playing and now.get("story") == s.get("id")
+        return (self.app.player.playing and now.get("@story") == s.get("id")
                 and now.get("chat_id") == s.get("poster_chat_id"))
 
     def activate_story(self, key):
@@ -322,7 +368,7 @@ class Stories:
             self.stop_playing()
             self.announce("Stopped.")
         elif kind == "storyContentVideo" and not ((s["content"].get("video") or {}).get("is_animation")):
-            self.play_voice(as_message(s))
+            self.play_here(as_message(s))
         elif kind in ("storyContentVideo", "storyContentPhoto"):
             self.open_attachment(as_message(s))
         else:
@@ -345,27 +391,30 @@ class Stories:
         chosen = s.get("chosen_reaction_type")
         return [
             video and ("Stop playing" if self.playing_story(s) else "Play", lambda: self.activate_story(key), "Enter"),
-            (video or photo) and ("Show the photo" if photo else "Show the video",
+            (video or photo) and ("Show the photo" if photo else "Open in another program",
                                   lambda: self.open_attachment(as_message(s)), "Enter" if photo else ""),
             not mine and ("React...", lambda: self.react_to_story(key)),
             chosen and ("Take back your reaction", lambda: self.set_story_reaction(s, None)), None,
             s.get("can_get_interactions") and ("Who has seen it...", lambda: self.story_viewers(s)),
             s.get("can_be_edited") and ("Change the words...", lambda: self.edit_story(s)),
-            s.get("can_set_privacy_settings") and ("Who can see it...", lambda: self.change_story_privacy(s)),
+            # Of a channel everybody sees them, and Telegram changes only yours.
+            mine and s.get("can_set_privacy_settings") and (
+                "Who can see it...", lambda: self.change_story_privacy(s)),
             s.get("can_toggle_is_posted_to_chat_page") and (
                 "Take it off the profile" if kept else "Keep it on the profile", lambda: self.keep_story(s, not kept)),
             None, ("Links", self.story_links(s)),
             caption and ("Copy the words", lambda: self.copy_words(caption)),
-            caption and ("Translate", lambda: self.translate_words(s.get("caption"))),
+            caption and ("Translate", lambda: self.translated({"@type": "translateText", "text": s.get("caption")})),
             ("Read it in a window", lambda: self.text_dialog("Story", self.story_row_words(s))), None,
             s.get("can_be_forwarded") and ("Send it to somebody...", lambda: self.forward_story(s)),
             public and s.get("can_be_forwarded") and ("Copy its link", lambda: self.copy_story_link(s, public)),
             # As in Telegram's own programs: others' only for Premium members.
             (video or photo) and (mine or m.options.get("is_premium") and s.get("can_be_forwarded")) and (
                 "Save", lambda: self.save_attachment(as_message(s))),
-            not mine and ("Report...", lambda: self.report_story(s)),
+            not mine and not s.get("can_be_deleted") and ("Report...", lambda: self.report({
+                "@type": "reportStory", "story_poster_chat_id": chat_id, "story_id": s["id"]})),
             s.get("can_be_deleted") and ("Delete...", lambda: self.delete_story(s)), None,
-            not mine and (m.chat(chat_id), self.story_chat_entries(chat_id))]
+            not mine and (m.chat(chat_id), self.story_chat_entries(chat_id, looking=True))]
 
     def copy_words(self, words):
         self.copy(words)
@@ -421,14 +470,6 @@ class Stories:
             self.copied(result.get("url", ""))
         self.ask({"@type": "getInternalLink", "type": {"@type": "internalLinkTypeStory", "story_poster_username": name,
                                                        "story_id": s["id"]}, "is_http": True}, got)
-
-    def translate_words(self, formatted):
-        to = languages.code_of(self.app.settings["translate_to"] or config.language())
-        self.ask({"@type": "translateText", "text": formatted, "to_language_code": to, "tone": ""},
-                 lambda r: self.text_dialog("Translation", wording.text_of(r) or "Nothing to translate."))
-
-    def report_story(self, s):
-        self.report({"@type": "reportStory", "story_poster_chat_id": s["poster_chat_id"], "story_id": s["id"]})
 
     # ----- your own -----
     def story_viewers(self, s):
@@ -527,51 +568,69 @@ class Stories:
             self.with_contacts(chosen)
         else:
             def friends(result):
-                if result.get("user_ids") or self.choose_close_friends(result.get("user_ids") or []):
+                if result.get("user_ids"):
                     then({"@type": kind})
+                else:
+                    self.choose_close_friends([], lambda: then({"@type": kind}))
             self.with_contacts(lambda _ids: self.ask({"@type": "getCloseFriends"}, friends))
 
-    def choose_close_friends(self, now):
-        """Who your close friends are; whether you chose some."""
+    def my_close_friends(self):
+        self.with_contacts(lambda _ids: self.ask({"@type": "getCloseFriends"}, lambda r: self.choose_close_friends(
+            r.get("user_ids") or [])))
+
+    def choose_close_friends(self, now, then=None):
+        """Who your close friends are. then(): when there are some now,
+        and Telegram knows them."""
         got = self.choose("Your close friends", self.user_items(self.model.contacts), "_Save", many=True,
-                          name="Contacts", chosen=now)
-        if got:
-            self.ask({"@type": "setCloseFriends", "user_ids": got})
-        return bool(got)
+                          name="Contacts", chosen=now, none=then is None)
+        if got is not None:
+            self.ask({"@type": "setCloseFriends", "user_ids": got}, lambda _r: then and then(),
+                     done="" if then else "Saved.")
 
     # ----- a new one -----
     def new_story(self):
         """A photo as a story: which, its words, who sees it."""
         me = self.model.me
+        premium = self.model.options.get("is_premium")
 
-        def chats(result):
-            others = result.get("chat_ids") or []
+        def chats(result, why):
+            """why: you can post none yourself now, only for a channel."""
+            who = ([me] if not why else []) + (result.get("chat_ids") or [])
+            if not who:
+                self.announce(why)
+                return
             path = next(iter(self.choose_files("A photo for your story", ("Photos", ["image/*"]), many=False)), "")
             if not path:
                 return
             if files.kind_of(path) != "photo":
                 self.announce("Only photos can be a story from here. For videos, use Telegram on your phone.")
                 return
-            fields = [("long", "caption", "Words with it", ""),
-                      ("choice", "who", "Who can see it", "Everyone", WHO),
-                      ("check", "keep", "Keep it on my profile after a day", False),
-                      ("check", "pass_on", "Others may save it and pass it on", True)]
-            if others:
-                fields.insert(1, ("choice", "as", "Post it as", str(me), [(str(me), self.model.my_name())] + [
-                    (str(i), self.model.chat(i)) for i in others]))
+            fields = [("long", "caption", "Words with it", "")]
+            if len(who) > 1:
+                fields.append(("choice", "as", "Post it as", str(who[0]), [
+                    (str(i), self.model.my_name() if i == me else self.model.chat(i)) for i in who]))
+            if me in who:
+                fields.append(("choice", "who", "Who can see it", "Everyone", WHO))
+            if premium:
+                fields.append(("choice", "long", "How long it is there", str(DAY), HOW_LONG))
+            fields += [("check", "keep", "Keep it on the profile after that", False),
+                       ("check", "pass_on", "Others may save it and pass it on", True)]
             limit = int(self.model.options.get("story_caption_length_max") or 200)
             got = self.form("New story", fields, "_Post", check=lambda v: "" if len(v["caption"].strip()) <= limit
                             else "At most %d letters. These are %d." % (limit, len(v["caption"].strip())))
             if got is None:
                 return
-            chat_id = int(got.get("as") or me)
+            chat_id = int(got.get("as") or who[0])
             if chat_id == me:
                 self.story_privacy(got["who"], None, lambda privacy: self.post_story(chat_id, path, got, privacy))
             else:
                 self.post_story(chat_id, path, got, {"@type": "storyPrivacySettingsEveryone", "except_user_ids": []})
-        self.app.client.request({"@type": "getChatsToPostStories"}, chats)
+        self.ask({"@type": "canPostStory", "chat_id": me}, lambda may: self.app.client.request(
+            {"@type": "getChatsToPostStories"}, lambda result: chats(result, wording.cant_post_words(may))))
 
     def post_story(self, chat_id, path, got, privacy):
+        """Whether it can be posted is asked again: a channel has limits
+        of its own."""
         def may(result):
             why = wording.cant_post_words(result)
             if why:
@@ -585,14 +644,19 @@ class Stories:
             self.ask({"@type": "postStory", "chat_id": chat_id, "content": {
                 "@type": "inputStoryContentPhoto", "photo": {"@type": "inputFileLocal", "path": picture},
                 "added_sticker_file_ids": []}, "areas": None, "caption": self.parsed(got["caption"].strip()),
-                "music": None, "privacy_settings": privacy, "album_ids": [], "active_period": DAY,
+                "music": None, "privacy_settings": privacy, "album_ids": [],
+                "active_period": int(got.get("long") or DAY),
                 "from_story_full_id": None, "is_posted_to_chat_page": got["keep"],
                 "protect_content": not got["pass_on"]}, done="Posting your story.")
         self.ask({"@type": "canPostStory", "chat_id": chat_id}, may)
 
     # ----- what comes from Telegram -----
+    def stories_clear(self):
+        """Logged out: nothing of them is left."""
+        self.chats_with_stories = self.story_list = self.story_on = None
+
     def came_stories(self, chat_id):
-        self.update_special()
+        self.update_stories_row()
         lst = self.chats_with_stories
         if lst is not None and lst.get_mapped():
             if chat_id in self.model.with_stories(lst.hidden):
@@ -614,12 +678,15 @@ class Stories:
             del lst.there[story_id]
             lst.take(story_id)
 
-    def came_story_posted(self, s):
+    def came_story_posted(self, s, old):
+        """old: its number while it was on its way."""
         self.announce("Your story is there for others now.")
         lst = self.story_list
-        if lst is not None and lst.get_mapped() and lst.chat == s.get("poster_chat_id"):
+        if lst is not None and lst.chat == s.get("poster_chat_id") and (lst.get_mapped() or old in lst.there):
             lst.there[s["id"]] = s
             lst.put(s["id"], self.story_row_words(s))
+        self.came_story_gone(s.get("poster_chat_id"), old)
 
-    def came_story_failed(self, _story, error):
+    def came_story_failed(self, s, error):
         self.announce("Your story was not posted. " + wording.error_words(error))
+        self.came_story_gone(s.get("poster_chat_id"), s.get("id"))

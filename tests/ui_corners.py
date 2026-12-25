@@ -28,7 +28,7 @@ def nothing_yet(r):
     r.key("Escape")
     r.on("list item|", "Escape: the chats")
     r.key("Home")
-    r.expect("FOCUS list item|Archived chats", "the archive's row")
+    r.press_to("Down", "list item|Archived chats", 2, "the archive's row")
     words = r.entries()
     if words != ["Open", "Mark all as read"]:
         driver.fail("the menu of the archive's row: %s" % words)
@@ -39,8 +39,9 @@ def nothing_yet(r):
     r.expect("SAY Archived chats.", "its menu opens the archive")
     r.expect("FOCUS list item|Dave Stranger", "with its chat")
     r.key("Home")
+    r.press_to("Down", "list item|Back to all chats", 2, "the way back, on top")
     r.choose("Back to all chats")
-    r.expect("FOCUS list item|", "and the first row there leads back")
+    r.expect("FOCUS list item|", "leads back")
     r.to_chat("Quiz Bot")
     r.key("Tab")
     r.expect("FOCUS button|Open chat", "the button Open chat")
@@ -124,7 +125,8 @@ def no_folders(r):
         r.expect("SAY You have no chat folders. Settings, Chat folders, makes one.", key + " with no folders")
     r.inject({"@type": "updateChatPosition", "chat_id": DAVE, "position": {
         "@type": "chatPosition", "list": {"@type": "chatListArchive"}, "order": "0", "is_pinned": False}})
-    r.wait_for(lambda: r.key("End", "Home") or "Archived chats" not in r.last_focus(), "nothing is archived: no such row")
+    r.wait_for(lambda: r.key("End", "Home", "Down") or "Archived chats" not in r.last_focus(),
+               "nothing is archived: no such row")
     r.key("ctrl+9")
     r.expect("SAY You have no archived chats.", "Control+9 with no archive")
 

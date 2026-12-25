@@ -111,7 +111,8 @@ SEARCH = [
 ]
 MESSAGES = [
     ("Return", "reply", "reply to the message"),
-    ("space", "activate", "play a voice message or music, open a photo or a file, vote in a poll"),
+    ("space", "activate", "play a voice message, music or the sound of a video, open a photo or a file, vote in a "
+     "poll"),
     ("BackSpace", "edit", "edit your own message"),
     ("Delete", "delete", "delete it, after a question"),
     ("alt+f", "forward_message", "forward it"),
@@ -324,7 +325,7 @@ ANYWHERE
 %s
 
 IN THE LIST OF CHATS
-Up and Down arrows: your chats. Archived chats come first, when you have any.
+Up and Down arrows: your chats. Stories and archived chats come first, when there are any.
 %s
 %s
 
@@ -342,6 +343,15 @@ A bot can find things for you: type its name and some words, like @gif cat, @pic
 IN A CHAT, ANYWHERE
 %s
 
+STORIES
+Stories, above your chats, says how many chats have some. Enter shows those chats, and Enter on one shows its stories, a row for each: what it is, its words, its links, and when it was posted.
+The story you are on counts as seen, and whoever posted it can see that.
+Enter: shows the photo, or plays the sound of the video. Enter again stops it.
+Typing: your answer goes into the box under the stories. Enter sends it.
+The menu key: react to it, copy or translate its words, send it to somebody, and more. For your own: who has seen it, who can see it, and deleting it.
+Next, under the stories, goes to the next chat with new ones.
+New story, on the page with the chats that have some, posts a photo of yours.
+
 When you close the window, Sona Telegram keeps running, so you still hear new messages. Control+Q quits it.""" % (
     lines(WINDOW), lines(CHATS), lines(SEARCH), lines(MESSAGES), lines(COMPOSER), lines(CHAT))
 
@@ -353,7 +363,7 @@ Alt+K: the list of kinds. Alt+F: the Search box. Tab and Shift+Tab go through th
 Under the list of kinds is a button for each kind. Tab comes to them once; the Left and Right arrows go from one to the next, and Enter or Space shows that kind. The one shown says it is pressed.
 In the list of what was shared, each item says what it is first, then who sent it and when. Files say their name and size, links their title and address, music its title, performer and length, voice messages who sent them, when, and how long they are.
 More are loaded as you go down. At the end, you hear that it is the end of the list.
-Enter: open it, or play it. Voice messages and music play here. Escape stops them.
+Enter: open it, or play it. Voice messages, music and the sound of videos play here. Escape stops them.
 Control+O: open it with the usual program. Control+S: save it in your Downloads folder. Control+L: copy the link, for links.
 Control+G: go to the message in the chat.
 F2: say the item again.
@@ -366,7 +376,7 @@ F1: this help. Control+Q: quit."""
 
 HELP_INFO = """Sona Telegram, chat info.
 First, what the chat is: its name, whether it is a private chat, a group or a channel, what it is about, its link, and how many members it has.
-Then a row of buttons. Tab comes to it once; the Left and Right arrows go from one to the next, and Enter or Space presses it. They are Open the chat; Mute; Shared media; Copy the link; Add to contacts and the groups you share, for a person; Manage, for a group or channel you run; and More, with everything else you can do with the chat.
+Then a row of buttons. Tab comes to it once; the Left and Right arrows go from one to the next, and Enter or Space presses it. They are Open the chat; Mute; Shared media; Copy the link; Add to contacts and the groups you share, for a person; Manage, for a group or channel you run; Stories, when there are some; and More, with everything else you can do with the chat.
 Control+M: the chat's photos, files, links and more. Control+L: copy the chat's link, to give to someone.
 The list of members, or a channel's subscribers, when Telegram lets you see them: each says the name, and whether they are the owner, an admin, a bot, or online. More are loaded as you go down. When Telegram does not let you see them, you hear why.
 Search the members, the box above the list in a big group: type a name there, then Enter to go to what was found.

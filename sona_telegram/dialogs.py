@@ -162,13 +162,15 @@ class Dialogs:
         d.destroy()
         return out
 
-    def choose(self, title, items, ok="_OK", many=False, comment="", chosen=(), name="Choose", checks=(), rank=None):
+    def choose(self, title, items, ok="_OK", many=False, comment="", chosen=(), name="Choose", checks=(), rank=None,
+               none=False):
         """Some of a list of (key, words), or None. With many, Space
         chooses several; otherwise Enter takes the one it is on. comment:
         the name of a box for words to go with it. rank(words): the keys
         that fit, the best first, instead of those with the words in them.
-        checks: (key, words) of boxes to tick. Returns keys; with a comment
-        or checks (keys, words, {check: on})."""
+        checks: (key, words) of boxes to tick. none: you may choose nothing
+        at all. Returns keys; with a comment or checks (keys, words,
+        {check: on})."""
         d, box = self.new_dialog(title, ok)
         d.set_default_size(460, 520)
         find = Gtk.SearchEntry()
@@ -293,7 +295,7 @@ class Dialogs:
         while d.run() == OK:
             if not picked and not many and lst.get_selected_row() is not None:
                 picked.add(lst.get_selected_row().key)
-            if picked or many and not items:
+            if picked or none or many and not items:
                 answer = [k for k in words_of if k in picked]
                 break
             self.announce("Choose at least one. Space chooses.")

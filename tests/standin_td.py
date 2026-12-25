@@ -29,9 +29,9 @@ that the real TDLib could not give. The tests ask for the problems.
                          (standinHold), or gives this answer to the next one
                          of a kind (standinAnswer), the time of a scheduled
                          message has come (standinGoesOut), somebody reacts
-                         to a message or votes in a poll (standinNews), or
-                         you log this computer out from another one
-                         (standinLogOut)
+                         to a message or votes in a poll (standinNews),
+                         somebody posts a story (standinStory), or you log
+                         this computer out from another one (standinLogOut)
 
 Nothing here ever connects anywhere.
 """
@@ -269,6 +269,8 @@ class Standin(Chats, Messages, People, Stories, Account):
                 self.goes_out(obj["chat_id"], obj.get("id") or self.scheduled[obj["chat_id"]][-1]["id"])
             elif obj.get("@type") == "standinNews":
                 self.has_news(self.find(obj["chat_id"], obj["id"]), obj["what"])
+            elif obj.get("@type") == "standinStory":
+                self.new_story(obj["story"])
             elif obj.get("@type") == "standinLogOut":
                 self.do_logOut(obj)
             elif obj.get("@type") == "standinCan":

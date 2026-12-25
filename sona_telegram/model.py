@@ -28,7 +28,7 @@
 #   ("story_new", chat_id)               somebody just posted one
 #   ("story", story)                     something about one of them changed
 #   ("story_gone", chat_id, story_id)    one was deleted
-#   ("story_posted", story)              yours is there for the others now
+#   ("story_posted", story, old)         yours is there for the others now; its number was old
 #   ("story_failed", story, error)       ... or not
 #
 # The lists of chats are named "main", "archive" and "folder:NUMBER".
@@ -632,7 +632,7 @@ class Model:
         return [("story_gone", u.get("story_poster_chat_id"), u.get("story_id"))]
 
     def on_updateStoryPostSucceeded(self, u):
-        return [("story_posted", u.get("story") or {})]
+        return [("story_posted", u.get("story") or {}, u.get("old_story_id", 0))]
 
     def on_updateStoryPostFailed(self, u):
         return [("story_failed", u.get("story") or {}, u.get("error") or {})]

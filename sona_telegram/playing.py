@@ -49,7 +49,7 @@ class Playing:
     # ----- playing -----
     def play_here(self, m, quiet=False):
         """A voice message, music, or the sound of a video."""
-        what = "story" if m.get("story") else PLAYS.get((m.get("content") or {}).get("@type"), "sound")
+        what = "story" if m.get("@story") else PLAYS.get((m.get("content") or {}).get("@type"), "sound")
         speed = self.app.settings["speed"] if is_voice(m) else 1.0
 
         def ended(fine):
@@ -127,7 +127,7 @@ class Playing:
     def what_plays(self, m):
         content = m.get("content") or {}
         kind = content.get("@type", "")
-        if m.get("story"):
+        if m.get("@story"):
             return self.story_poster_words(m["chat_id"])
         if kind == "messageAudio":
             return wording.audio_name(content.get("audio") or {})

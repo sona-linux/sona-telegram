@@ -40,7 +40,7 @@ def rows(r):
         r.key("Down")
         r.expect("FOCUS list item|" + words, "Down: " + words.split(",")[0])
     r.key("Home")
-    r.expect("FOCUS list item|Archived chats", "Home: the first row")
+    r.expect("FOCUS list item|Stories, 3 chats", "Home: the first row, who has stories")
     r.key("End")
     r.expect("FOCUS list item|Sona News, channel", "End: the last chat")
 

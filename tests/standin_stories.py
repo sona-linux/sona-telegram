@@ -16,6 +16,7 @@ class Stories:
         self.stories_told = set()               # the lists that were loaded
         self.may_post = {"@type": "canPostStoryResultOk", "story_count": 3}
         self.close_friends = []
+        self.post_fails = ""                    # why a story is not posted
         for there in self.stories.values():
             for s in there:
                 s.pop("old", None)
@@ -36,6 +37,13 @@ class Stories:
     def tell_stories(self, chat_id, send=None):
         if self.story_list(chat_id) in self.stories_told:
             (send or self.after)("updateChatActiveStories", active_stories=self.active_stories(chat_id))
+
+    def new_story(self, s):
+        """Somebody posted one."""
+        chat_id = s["poster_chat_id"]
+        self.stories.setdefault(chat_id, []).append(s)
+        self.active.setdefault(chat_id, []).append(s["id"])
+        self.tell_stories(chat_id, self.send)
 
     def do_loadActiveStories(self, q):
         which = q["story_list"]["@type"]
@@ -130,17 +138,43 @@ class Stories:
         f, _name = self.file_of(q["content"]["photo"])
         there = self.stories.setdefault(chat_id, [])
         number = 1 + max([s["id"] for s in there], default=0)
+        self.check_story_photo(f["local"]["path"])
         s = world.story(number, chat_id, {"@type": "storyContentPhoto", "photo": {
             "@type": "photo", "sizes": [{"@type": "photoSize", "type": "y", "width": 1080, "height": 1920,
                                          "photo": f}]}}, 0, q.get("caption"),
                         privacy_settings=q["privacy_settings"], is_posted_to_chat_page=q["is_posted_to_chat_page"],
                         can_be_forwarded=not q["protect_content"], **world.OWN_STORY)
-        temporary = dict(s, id=1900000000 + number, is_being_posted=True)
-        there.append(s)
-        self.active.setdefault(chat_id, []).append(number)
-        self.after("updateStoryPostSucceeded", story=s, old_story_id=temporary["id"])
+        # On its way it has a number of its own, and is among the others.
+        temporary = dict(s, id=2000000000 + number, is_being_posted=True, can_be_edited=False,
+                         can_set_privacy_settings=False, can_toggle_is_posted_to_chat_page=False,
+                         can_get_interactions=False, can_be_forwarded=False)
+        active = self.active.setdefault(chat_id, [])
+        there.append(temporary)
+        active.append(temporary["id"])
+        self.tell_stories(chat_id)
+        if self.post_fails:
+            self.after("updateStoryPostFailed", story=temporary, error={
+                "@type": "error", "code": 400, "message": self.post_fails}, error_type=None)
+        else:
+            self.after("updateStoryPostSucceeded", story=s, old_story_id=temporary["id"])
+            there.append(s)
+            active.append(number)
+        there.remove(temporary)
+        active.remove(temporary["id"])
         self.tell_stories(chat_id)
         return temporary
+
+    def check_story_photo(self, path):
+        """Telegram takes only a photo of just this size."""
+        with open(path, "rb") as f:
+            data = f.read()
+        size, at = None, 2
+        while size is None and at < len(data) - 8:
+            if data[at + 1] in (0xC0, 0xC1, 0xC2):          # the part of a JPEG that says it
+                size = int.from_bytes(data[at + 7:at + 9], "big"), int.from_bytes(data[at + 5:at + 7], "big")
+            at += 2 + int.from_bytes(data[at + 2:at + 4], "big")
+        if size != (1080, 1920) or len(data) > 10 * 1024 * 1024 or b"Exif" in data[:4096]:
+            self.problem("a story's photo is %s, with %d bytes" % (size, len(data)))
 
     def do_editStory(self, q):
         s = self.story(q)
@@ -167,6 +201,9 @@ class Stories:
         self.tell_stories(chat_id)
 
     # ----- the ones that are kept -----
+    def keeps_stories(self, chat_id):
+        return any(s.get("is_posted_to_chat_page") for s in self.stories.get(chat_id, []))
+
     def some_stories(self, q, there):
         """A few at a time, the newest first, after the one that was last."""
         there = sorted(there, key=lambda s: -s["id"])

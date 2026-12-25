@@ -484,7 +484,7 @@ class ChatList:
             or ("Mark as unread", lambda: self.mark_unread(chat_id)), None,
             ("Shared media", lambda: self.open_media(chat_id), keys.shortcut("shared_media")),
             ("Chat info", lambda: self.open_info(chat_id), keys.shortcut("chat_info")),
-            self.stories_entry(chat_id), None,
+            *self.ways_to_stories(chat_id), None,
             m.is_private(chat_id) and not me and (
                 "Unblock" if c.get("block_list") else "Block...", lambda: self.block(chat_id)),
             (m.kind(chat_id) != "channel" and not m.type_of(chat_id).get("is_channel")) and (

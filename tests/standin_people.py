@@ -43,7 +43,8 @@ class People:
         full = {"@type": "userFullInfo", "can_be_called": uid != world.BOT, "gift_settings": {
             "@type": "giftSettings", "accepted_gift_types": {"@type": "acceptedGiftTypes"}},
             "group_in_common_count": len(self.shared_groups(uid)) if uid != world.ME else 0,
-            "bio": world.text({ALICE: "Reads a lot. Loves long novels.", world.ME: self.bio}.get(uid, ""))}
+            "bio": world.text({ALICE: "Reads a lot. Loves long novels.", world.ME: self.bio}.get(uid, "")),
+            "has_posted_to_profile_stories": self.keeps_stories(uid)}
         if uid == ALICE:
             full["birthdate"] = {"@type": "birthdate", "day": 3, "month": 5}
         if uid == world.ME and self.birthdate:
@@ -75,7 +76,7 @@ class People:
                 "member_count": g["member_count"], "administrator_count": 2, "can_get_members": True,
                 "linked_chat_id": self.linked.get(chat_id, 0), "slow_mode_delay": self.slow.get(chat_id, 0),
                 "invite_link": first if g["status"] == OWNER else None, "can_get_statistics": chat_id == NEWS,
-                "is_all_history_available": True}
+                "is_all_history_available": True, "has_pinned_stories": self.keeps_stories(chat_id)}
 
     def do_getBasicGroupFullInfo(self, q):
         chat_id = -q["basic_group_id"]
