@@ -36,7 +36,7 @@ def media(r, name):
 def info(r, name):
     r.to_chat(name)
     r.key("ctrl+i")
-    r.expect("PAGE info", "Control+I: its info")
+    r.expect("FOCUS text|About " + name.split(",")[0], "Control+I: its info")
     r.expect("SAY Loading the chat's info.", "a moment")
     r.expect("SAY " + name.split(",")[0], "said")
 
@@ -236,7 +236,7 @@ def going_back(r):
     r.open_chat("Sona News, channel")
     r.key("ctrl+m")
     r.expect("FOCUS list item|Videos, 1", "shared media")
-    r.press_to("Down", "list item|Files, 25", 14)
+    r.press_to("Down", "list item|Files, 2", 14)
     r.key("Return")
     r.press_to("Down", "list item|sona-news-20.pdf", 9)
     r.key("ctrl+i")
