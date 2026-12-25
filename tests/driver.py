@@ -34,6 +34,20 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
+
+def clock_at(hour, minute):
+    """A time zone where it is that time of the day now."""
+    utc = time.gmtime()
+    ahead = (hour * 60 + minute - utc.tm_hour * 60 - utc.tm_min + 720) % 1440 - 720
+    return "TST%s%d:%02d" % ("-" if ahead >= 0 else "+", abs(ahead) // 60, abs(ahead) % 60)
+
+
+# The tests say "today" and "tomorrow": for them it is always three in the
+# afternoon, so that they go the same way at every hour of the day.
+# TEST_CLOCK=23:55 makes it another time.
+os.environ["TZ"] = clock_at(*map(int, os.environ.get("TEST_CLOCK", "15:00").split(":")))
+time.tzset()
+
 import standin_world as world  # noqa: E402
 
 FUNCTION_KEYS = [67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 95, 96]     # F1 to F12

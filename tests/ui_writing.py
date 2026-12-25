@@ -7,6 +7,7 @@ runs them all.
     python3 tests/ui_writing.py tests/standin_td.py [COMMAND]
 """
 
+import datetime
 import os
 import shutil
 import struct
@@ -222,8 +223,11 @@ def later(r):
     r.key("ctrl+a")
     r.type("8:15 am")
     r.key("Return")
-    r.requested("sendMessage", lambda q: text_of(q) == "Words for later" and time.localtime(
+    said = r.requested("sendMessage", lambda q: text_of(q) == "Words for later" and time.localtime(
         q["options"]["scheduling_state"]["send_date"])[3:5] == (8, 15), "sent later, at that time")
+    # (In an hour it can be tomorrow already.)
+    day = datetime.date.fromtimestamp(said["options"]["scheduling_state"]["send_date"])
+    day = "Tomorrow" if (day - datetime.date.today()).days == 1 else day.strftime("%A")
     r.tab_to("button|More options", back=True)
     r.choose("Scheduled messages", key="space")
     r.expect("TITLE Scheduled messages", "the page of scheduled messages")
@@ -231,7 +235,7 @@ def later(r):
     if "Words for later" not in r.last_focus():
         driver.fail("the scheduled message is not in its list: " + r.last_focus())
     r.choose("Another time...")
-    r.expect("|Day: Tomorrow", "another time, from the one it has", kind="FOCUS")
+    r.expect("|Day: " + day, "another time, from the one it has", kind="FOCUS")
     r.tab_to("text|Time")
     r.key("ctrl+a")
     r.type("9:30 am")

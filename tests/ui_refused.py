@@ -125,18 +125,23 @@ def starting(r):
 def promoted(r):
     """You become an admin while the chat is open: at once you may do
     more with its messages; and less, when that is over."""
+    def asked():
+        return len(r.asked("getMessageProperties", lambda q: q["chat_id"] == TALK))
+
+    def become(status):
+        r.settle()
+        before = asked()
+        group_is(r, 201, status)
+        r.wait_for(lambda: asked() > before, "what may be done with the message is asked again")
+        r.settle()
     r.open_chat("Sona News Chat")
     if "Delete..." in r.entries():
         driver.fail("a member may delete what others wrote")
-    group_is(r, 201, world.ALL_ADMIN)
-    r.wait_for(lambda: len(r.asked("getMessageProperties", lambda q: q["chat_id"] == TALK)) > 1,
-               "what may be done with the message is asked again")
-    r.settle()
+    become(world.ALL_ADMIN)
     if "Delete..." not in r.entries() or "Pin..." not in r.entries():
         driver.fail("an admin does not get more than a member")
     print("ok: as an admin you may do more")
-    group_is(r, 201, world.MEMBER)
-    time.sleep(0.5)
+    become(world.MEMBER)
     if "Delete..." in r.entries():
         driver.fail("somebody who is no admin any more still may delete")
     print("ok: and less, when that is over")
