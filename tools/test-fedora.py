@@ -3,7 +3,7 @@
 virtual machine that is thrown away afterwards.
 
     python3 tools/test-fedora.py [--release 45] [--keep] [--rpm-out FOLDER]
-                                 [--skip-window] [--rpm FILE]
+                                 [--skip-window] [--rpm FILE] [--updates]
 
 It needs only qemu-system-x86_64, qemu-img, ssh, scp, ssh-keygen, git and
 Python. On NixOS:
@@ -260,6 +260,7 @@ def main():
     ap.add_argument("--rpm-out", default="")
     ap.add_argument("--rpm", default="", help="try this finished RPM, instead of building one")
     ap.add_argument("--skip-window", action="store_true")
+    ap.add_argument("--updates", action="store_true", help="the package says where its updates come from")
     args = ap.parse_args()
     m = Machine(args.release)
     ok = False
@@ -277,7 +278,7 @@ def main():
             say("building the RPM")
             m.run("sudo dnf -y -q install rpm-build rpmlint dnf5-plugins >/dev/null")
             m.run("sudo dnf -y -q builddep %s/packaging/fedora/sona-telegram.spec >/dev/null" % top)
-            m.run("rpmbuild --quiet -bb --define '_sourcedir %%{getenv:HOME}' --define '_rpmdir %%{getenv:HOME}/rpms' "
+            m.run("rpmbuild --quiet -bb " + ("--with updates " if args.updates else "") + "--define '_sourcedir %%{getenv:HOME}' --define '_rpmdir %%{getenv:HOME}/rpms' "
                   "%s/packaging/fedora/sona-telegram.spec" % top)
             m.run("cp rpms/noarch/*.rpm . && rpmlint --ignore-unused-rpmlintrc "
                   "-r %s/packaging/fedora/rpmlintrc sona-telegram-*.noarch.rpm" % top)

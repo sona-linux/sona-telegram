@@ -4,6 +4,11 @@
 # GStreamer come from Fedora itself. tools/test-fedora.py builds it,
 # installs it and tries it on a real Fedora.
 
+# rpmbuild --with updates: the package also says where its updates come
+# from (packaging/fedora/publish.sh puts them there). Without it, a new
+# version is installed by hand, from the releases on GitHub.
+%bcond_with updates
+
 Name:           sona-telegram
 Version:        1.3.0
 Release:        1
@@ -60,9 +65,11 @@ install -Dpm644 data/sona-telegram.desktop %{buildroot}%{_datadir}/applications/
 install -Dpm644 data/sona-telegram-autostart.desktop %{buildroot}%{_sysconfdir}/xdg/autostart/%{name}.desktop
 install -Dpm644 data/sona-telegram.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/%{name}.svg
 install -Dpm644 data/org.sona.Telegram.metainfo.xml %{buildroot}%{_metainfodir}/org.sona.Telegram.metainfo.xml
+%if %{with updates}
 # Where its updates come from: dnf and GNOME Software read these.
 install -Dpm644 packaging/fedora/sona.repo %{buildroot}%{_sysconfdir}/yum.repos.d/sona.repo
 install -Dpm644 packaging/fedora/RPM-GPG-KEY-sona %{buildroot}%{_sysconfdir}/pki/rpm-gpg/RPM-GPG-KEY-sona
+%endif
 %py_byte_compile %{python3} %{buildroot}%{_datadir}/%{name}
 
 %check
@@ -80,8 +87,10 @@ HOME=$PWD/test-home NO_AT_BRIDGE=1 %{python3} -m unittest discover -s tests
 %{_datadir}/icons/hicolor/scalable/apps/%{name}.svg
 %{_metainfodir}/org.sona.Telegram.metainfo.xml
 %config(noreplace) %{_sysconfdir}/xdg/autostart/%{name}.desktop
+%if %{with updates}
 %config(noreplace) %{_sysconfdir}/yum.repos.d/sona.repo
 %{_sysconfdir}/pki/rpm-gpg/RPM-GPG-KEY-sona
+%endif
 
 %changelog
 * Fri Dec 25 2026 The Sona team <packages@sonalinux.com> - 1.3.0-1

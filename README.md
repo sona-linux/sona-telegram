@@ -22,20 +22,18 @@ On Sona, it is in Sona Manager, with the other programs.
 On Fedora (44 or newer), with GNOME, KDE or any other desktop:
 
 1. Open this address in your web browser. It downloads the program:
-   https://sonalinux.com/fedora/sona-telegram.rpm
+   https://github.com/sona-linux/sona-telegram/releases/latest/download/sona-telegram.rpm
 2. Open the downloaded file, from the browser or the Files program. Your
    software program opens. Choose Install, and type your password.
 3. Sona Telegram is now with your other programs.
 
 Or in a terminal, in one line:
 
-    sudo dnf install https://sonalinux.com/fedora/sona-telegram.rpm
+    sudo dnf install https://github.com/sona-linux/sona-telegram/releases/latest/download/sona-telegram.rpm
 
-Everything else it needs (TDLib, GTK, GStreamer) comes from Fedora. New
-versions come with Fedora's own updates: the package adds the address
-sonalinux.com/fedora, whose packages are signed with the Sona team's key.
-To be without those updates, switch off "Sona's programs for Fedora" in
-your software program, or in /etc/yum.repos.d/sona.repo.
+Everything else it needs (TDLib, GTK, GStreamer) comes from Fedora. The
+same address always has the newest version: for a new one, do the same
+again. Your login and your settings stay.
 
 On any other Linux with Python 3, GTK 3 and TDLib: see Building and
 testing, at the end.
