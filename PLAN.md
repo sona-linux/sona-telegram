@@ -78,4 +78,5 @@ the window: these open in the browser or need Telegram's own app.
 
 ## How far it is
 
-- Step 1: being tested (branch fedora).
+- Step 1: done with 1.3.0 (December 25, 2026). Tested on Fedora 44 and 45,
+  and heard with Orca on the desktop of Fedora 45.

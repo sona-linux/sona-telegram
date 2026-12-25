@@ -477,14 +477,16 @@ class Window(SharedScreens, Gtk.ApplicationWindow):
             # The chats are still coming: the first one gets the keyboard
             # when it is there (first_chat_came).
             self.waiting_for_chats = True
-            self.filter.grab_focus()
+            self.chat_list.set_can_focus(True)
+            self.chat_list.grab_focus()
 
     def first_chat_came(self):
         if not self.waiting_for_chats:
             return False
         self.waiting_for_chats = False
-        if (self.stack.get_visible_child_name() == "chats" and self.get_focus() is self.filter
-                and not self.filter.get_text()):
+        here = self.get_focus() is self.chat_list
+        self.chat_list.set_can_focus(False)
+        if here:
             self.chat_list.invalidate_sort()
             row = self.chat_list.get_row_at_index(0)
             if row is not None:

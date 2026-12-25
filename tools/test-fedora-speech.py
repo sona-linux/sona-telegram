@@ -529,7 +529,7 @@ def prepare(m, rpm):
           % (version, version))
     say("installing " + os.path.basename(rpm))
     name = os.path.basename(rpm)
-    m.run("cd /home/liveuser && if rpm -q sona-telegram >/dev/null; then rpm -U --force --quiet ./%s; "
+    m.run("cd /home/liveuser && if rpm -q sona-telegram >/dev/null; then rpm -U --force --nosignature --quiet ./%s; "
           "else dnf -y -q install ./%s > /dev/null; fi" % (name, name))
     m.run("rpm -q sona-telegram tdlib orca gnome-shell")
     return version

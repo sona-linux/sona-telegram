@@ -26,6 +26,7 @@ SONA_TELEGRAM_TEST_LOG.
 import http.server
 import json
 import os
+import re
 import shutil
 import signal
 import stat
@@ -35,6 +36,7 @@ import tempfile
 import threading
 import time
 
+FUNCTION_KEYS = [67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 95, 96]     # F1 to F12
 TIMEOUT = 20
 M = lambda n: n << 20  # noqa: E731
 ALICE, BOB, CLUB, NEWS = 2, 3, -100, -1000200
@@ -255,6 +257,9 @@ class Run:
 
     def key(self, *keys):
         for k in keys:
+            # By number: with some keyboard descriptions (Fedora 44's),
+            # xdotool sends Alt+F2 when it is asked for F2.
+            k = re.sub(r"\bF(\d+)$", lambda m: str(FUNCTION_KEYS[int(m.group(1)) - 1]), k)
             self.xdo("key", "--clearmodifiers", k)
             time.sleep(0.3)
 
