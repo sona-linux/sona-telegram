@@ -245,7 +245,8 @@ class Standin(Chats, Messages, People, Account):
             self.later = []
             if obj.get("@type") == "standinNewMessage":
                 content = obj.get("content") or world.plain(obj["text"])
-                extra = dict(obj.get("more") or {}, **{k: obj[k] for k in ("topic_id", "reply_to") if obj.get(k)})
+                extra = dict({"date": int(time.time())}, **(obj.get("more") or {}))
+                extra.update({k: obj[k] for k in ("topic_id", "reply_to") if obj.get(k)})
                 self.arrived(world.msg(obj["id"], obj["chat_id"], obj.get("sender", world.ALICE), content, 0, **extra))
             elif obj.get("@type") == "standinFail":
                 # The next request of this kind goes wrong.
