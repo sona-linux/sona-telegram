@@ -20,7 +20,13 @@ that the real TDLib could not give. The tests ask for the problems.
   STANDIN_LOG=FILE       every request it got is written there, one per line
   STANDIN_PROBLEMS=FILE  the problems, one per line
   STANDIN_INJECT=FILE    lines of JSON put in this file later are sent on as
-                         updates (a new message arriving)
+                         updates; or they are for the stand-in itself: a new
+                         message arrives (standinNewMessage), the next request
+                         of a kind goes wrong (standinFail), what may be done
+                         with a message (standinCan), a part of its world is
+                         another (standinSet), or it takes its time with a
+                         kind of request until it is told to go on
+                         (standinHold)
 
 Nothing here ever connects anywhere.
 """
@@ -62,6 +68,9 @@ class Standin(Chats, Messages, People, Account):
         self.db_dir = self.files_dir = ""
         self.problems = []
         self.later = []         # updates that follow the answer
+        self.failing = {}       # request: the errors that the next ones of it get
+        self.can = {}           # message: what may be done with it, unlike the others
+        self.held = {}          # request: those of it that wait for their answers
         self.next_id = world.M(900)
         self.users = world.users()
         self.start_chats()
@@ -100,7 +109,10 @@ class Standin(Chats, Messages, People, Account):
     # ----- requests -----
     def handle(self, q):
         with self.lock:
-            self.answer(q)
+            if q.get("@type") in self.held:
+                self.held[q["@type"]].append(q)
+            else:
+                self.answer(q)
 
     def answer(self, q):
         kind, extra = q.get("@type"), q.get("@extra")
@@ -115,6 +127,8 @@ class Standin(Chats, Messages, People, Account):
         try:
             if self.state != READY and kind not in BEFORE and "uthentication" not in kind:
                 raise TdError(401, "Unauthorized")
+            if self.failing.get(kind):
+                raise TdError(*self.failing[kind].pop(0))
             if handler is not None:
                 result = handler(q)
             elif SCHEMA.functions.get(kind, ({}, ""))[1] == "Ok":
@@ -229,9 +243,28 @@ class Standin(Chats, Messages, People, Account):
                 content = obj.get("content") or world.plain(obj["text"])
                 extra = dict(obj.get("more") or {}, **{k: obj[k] for k in ("topic_id", "reply_to") if obj.get(k)})
                 self.arrived(world.msg(obj["id"], obj["chat_id"], obj.get("sender", world.ALICE), content, 0, **extra))
+            elif obj.get("@type") == "standinFail":
+                # The next request of this kind goes wrong.
+                self.failing.setdefault(obj["kind"], []).append((obj.get("code", 400), obj["message"]))
+            elif obj.get("@type") == "standinHold":
+                if obj["on"]:
+                    self.held[obj["kind"]] = []
+                for q in [] if obj["on"] else self.held.pop(obj["kind"], []):
+                    self.answer(q)
+            elif obj.get("@type") == "standinCan":
+                self.can[obj["id"]] = obj["can"]
+            elif obj.get("@type") == "standinSet":
+                # A part of its world, changed without a word.
+                if "key" in obj:
+                    getattr(self, obj["what"])[obj["key"]] = obj["value"]
+                else:
+                    setattr(self, obj["what"], obj["value"])
             else:
                 if obj.get("@type") == "updateSupergroup":
                     self.supergroups[obj["supergroup"]["id"]] = obj["supergroup"]
+                elif obj.get("@type") == "updateDeleteMessages":
+                    self.messages[obj["chat_id"]] = [m for m in self.messages[obj["chat_id"]]
+                                                     if m["id"] not in obj["message_ids"]]
                 self.say(obj)
             for update in self.later:
                 self.say(update)

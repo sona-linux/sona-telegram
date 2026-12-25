@@ -205,6 +205,8 @@ class Window(ChatList, ChatView, Writing, Sending, Playing, Actions, Links, Page
             self.leave_focus(self.stack)
             self.stack.set_visible_child_name(name)
             notices.test_log("PAGE", name)
+        if name in ("chat", "none"):
+            self.under = []
         if name != "none":
             self.show_side("right")
 
@@ -241,14 +243,15 @@ class Window(ChatList, ChatView, Writing, Sending, Playing, Actions, Links, Page
         else:
             self.back_to_left()
 
-    def back_to_left(self):
-        """The keyboard to what is on the left side: its list."""
+    def back_to_left(self, at_current=True):
+        """The keyboard to what is on the left side: its list, at the open
+        chat, or at the row where it was."""
         self.show_side("left")
         lst = {"settings": self.settings_list, "results": self.results}.get(self.left_stack.get_visible_child_name())
         if lst is not None and visible_rows(lst):
             focus_list(lst)
         else:
-            self.show_chats(focus=True, chat_id=self.current_chat)
+            self.show_chats(focus=True, chat_id=self.current_chat if at_current else 0)
 
     def chat_here(self):
         """The chat that a key is for: the one you are on, or in."""
@@ -597,7 +600,7 @@ class Window(ChatList, ChatView, Writing, Sending, Playing, Actions, Links, Page
         self.chat_rows, self.message_rows, self.day_rows = {}, {}, {}
         self.list_key, self.chosen_chats = MAIN, None
         self.recent_chats, self.trail, self.trail_at = [], [], -1
-        self.pages = []
+        self.pages, self.under = [], []
         self.page_clear()
         self.folder_tabs.fill([], None)
         self.folder_tabs.hide()
@@ -627,6 +630,8 @@ class Window(ChatList, ChatView, Writing, Sending, Playing, Actions, Links, Page
 
     def came_chat(self, chat_id):
         self.update_chat(chat_id)
+        if self.page() == "info" and chat_id == self.info_chat:
+            self.update_info_buttons()
 
     def came_order(self, chat_id):
         self.update_chat(chat_id, resort=True)

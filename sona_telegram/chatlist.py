@@ -26,6 +26,7 @@ class ChatList:
         self.chat_rows = {}
         self.list_key = MAIN
         self.chosen_chats = None        # a set, while you choose several
+        self.archive_shown = set()      # the chats that the archive's row counts
         self.sort_waiting = False
         self.waiting_for_chats = False
         self.recent_chats = []
@@ -159,6 +160,7 @@ class ChatList:
 
     def update_special(self):
         archived = self.model.listed(ARCHIVE) if self.list_key == MAIN else []
+        self.archive_shown = set(archived)
         words = ""
         if archived:
             unread = sum(1 for i in archived if self.model.unread_count(i))
@@ -171,7 +173,7 @@ class ChatList:
     def update_chat(self, chat_id, resort=False):
         if chat_id == self.current_chat:
             self.update_header()
-        if self.model.order(chat_id, ARCHIVE) or self.list_key == ARCHIVE:
+        if self.model.order(chat_id, ARCHIVE) or chat_id in self.archive_shown or self.list_key == ARCHIVE:
             self.update_special()
         row = self.chat_rows.get(chat_id)
         if self.model.order(chat_id, self.list_key) <= 0:
@@ -277,6 +279,10 @@ class ChatList:
 
     # ----- folders -----
     def folders_changed(self):
+        gone = self.list_key.startswith("folder:") and self.list_key not in dict(self.model.lists())
+        focus = self.get_focus()
+        on_tabs = focus is not None and focus.is_ancestor(self.folder_tabs)
+        inside = gone and focus is not None and focus.is_ancestor(self.chat_list)
         entries = []
         for key, name in self.model.lists():
             unread = self.model.unread.get(key, 0)
@@ -287,8 +293,13 @@ class ChatList:
             if not getattr(b, "has_menu", False):
                 b.has_menu = True
                 menus.on_menu_key(b, lambda k=key: self.folder_menu(k))
-        if self.list_key.startswith("folder:") and self.list_key not in dict(self.model.lists()):
+        if gone:
+            # Deleted, here or on another device, while it was shown.
+            if on_tabs or inside:
+                self.announce("That folder is not there any more. All chats.")
             self.show_list(MAIN)
+        if inside or on_tabs and not (self.folder_tabs.get_visible() and self.folder_tabs.focus()):
+            self.to_chats()
 
     def folder_chosen(self, key):
         self.show_list(key)
@@ -454,8 +465,8 @@ class ChatList:
             not me and self.mute_menu(chat_id),
             m.unread_count(chat_id) and ("Mark as read", lambda: self.mark_chat_read(chat_id, say=True))
             or ("Mark as unread", lambda: self.mark_unread(chat_id)), None,
-            ("Shared media", lambda: self.open_media(chat_id, "chats"), keys.shortcut("shared_media")),
-            ("Chat info", lambda: self.open_info(chat_id, "chats"), keys.shortcut("chat_info")), None,
+            ("Shared media", lambda: self.open_media(chat_id), keys.shortcut("shared_media")),
+            ("Chat info", lambda: self.open_info(chat_id), keys.shortcut("chat_info")), None,
             m.is_private(chat_id) and not me and (
                 "Unblock" if c.get("block_list") else "Block...", lambda: self.block(chat_id)),
             (m.kind(chat_id) != "channel" and not m.type_of(chat_id).get("is_channel")) and (
@@ -472,18 +483,18 @@ class ChatList:
                          ("Until a time...", lambda: self.mute_until(chat_id)),
                          ("Forever", lambda: self.mute(chat_id, FOREVER))])
 
-    def mute(self, chat_id, seconds, quiet=False):
+    def mute(self, chat_id, seconds, quiet=False, until=0):
         settings = dict((self.model.chats.get(chat_id) or {}).get("notification_settings") or {})
         settings.update({"@type": "chatNotificationSettings", "use_default_mute_for": False, "mute_for": seconds})
-        words = "Unmuted." if not seconds else "Muted." if seconds >= FOREVER else \
-            "Muted for %s." % wording.duration_words(seconds)
+        words = "Unmuted." if not seconds else "Muted until %s." % wording.time_words(until) if until else \
+            "Muted." if seconds >= FOREVER else "Muted for %s." % wording.duration_words(seconds)
         self.ask({"@type": "setChatNotificationSettings", "chat_id": chat_id, "notification_settings": settings},
                  done="" if quiet else words)
 
     def mute_until(self, chat_id):
         when = self.choose_time("Mute until", "_Mute")
         if when:
-            self.mute(chat_id, max(60, int(when - GLib.get_real_time() / 1e6)))
+            self.mute(chat_id, max(60, int(when - GLib.get_real_time() / 1e6)), until=when)
 
     def archive(self, chat_id, on=True):
         self.ask({"@type": "addChatToList", "chat_id": chat_id, "chat_list": list_of(ARCHIVE if on else MAIN)},

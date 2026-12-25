@@ -101,7 +101,8 @@ class Messages:
         service = kind in ("messageChatAddMembers", "messageChatChangePhoto", "messageCall",
                            "messageForumTopicCreated", "messageSupergroupChatCreate", "messagePinMessage")
         runs = q["chat_id"] in (NEWS, USERS)
-        return {"@type": "messageProperties",
+        return dict({
+                "@type": "messageProperties",
                 "can_be_copied": not service, "can_be_forwarded": not service and not failed and m["can_be_saved"],
                 "can_be_deleted_only_for_self": private or q["chat_id"] == world.CLUB,
                 "can_be_deleted_for_all_users": mine or private or runs,
@@ -114,7 +115,7 @@ class Messages:
                 "can_get_read_date": mine and private, "can_get_viewers": mine and not private and not runs,
                 "can_mark_tasks_as_done": kind == "messageChecklist",
                 "can_recognize_speech": kind == "messageVoiceNote",
-                "can_report_chat": bool(chat.get("can_be_reported")) and not mine}
+                "can_report_chat": bool(chat.get("can_be_reported")) and not mine}, **self.can.get(m["id"], {}))
 
     def do_getMessageLink(self, q):
         public = q["chat_id"] in (NEWS, USERS)
@@ -226,8 +227,11 @@ class Messages:
 
     def do_recognizeSpeech(self, q):
         m = self.message(q)
-        m["content"]["voice_note"]["speech_recognition_result"] = {
-            "@type": "speechRecognitionResultText", "text": "See you at six."}
+        note = m["content"]["voice_note"]
+        note["speech_recognition_result"] = {
+            "@type": "speechRecognitionResultText", "text": "See you at six."} if note["duration"] > 5 else {
+                "@type": "speechRecognitionResultError",
+                "error": {"@type": "error", "code": 400, "message": "TRANSCRIPTION_FAILED"}}
         self.after("updateMessageContent", chat_id=m["chat_id"], message_id=m["id"], new_content=m["content"])
 
     def do_translateMessageText(self, q):
@@ -493,8 +497,12 @@ class Messages:
         return made
 
     def do_getCallbackQueryAnswer(self, q):
-        if q["payload"]["@type"] != "callbackQueryPayloadData":
-            raise self.error(400, "PASSWORD_HASH_INVALID")
+        if q["payload"]["@type"] == "callbackQueryPayloadGame":
+            return {"@type": "callbackQueryAnswer", "url": "https://quiz.example/" + q["payload"]["game_short_name"]}
+        if q["payload"]["@type"] == "callbackQueryPayloadDataWithPassword":
+            if q["payload"]["password"] != world.PASSWORD:
+                raise self.error(400, "PASSWORD_HASH_INVALID")
+            return {"@type": "callbackQueryAnswer", "text": "It is Alice's now."}
         right = q["payload"]["data"] == "cGFyaXM="
         return {"@type": "callbackQueryAnswer", "text": "Right!" if right else "No, that is wrong. Try again.",
                 "show_alert": not right}
@@ -587,6 +595,15 @@ class Messages:
         name = link.partition("t.me/")[2].strip("/")
         if link.startswith("resolve?domain="):
             name = link.split("=", 1)[1].split("&")[0]
+        if link.startswith("resolve?phone="):
+            return {"@type": "internalLinkTypeUserPhoneNumber", "phone_number": link.split("=", 1)[1]}
+        if link.startswith("msg?text="):
+            return {"@type": "internalLinkTypeMessageDraft", "text": world.text(link.split("=", 1)[1])}
+        own = {"settings": "Settings", "contacts": "ContactsPage", "saved": "SavedMessages", "new": "NewPrivateChat",
+               "premium_offer": "PremiumFeaturesPage", "boost": "ChatBoost"}.get(link.split("?")[0])
+        if own:
+            return dict({"@type": "internalLinkType" + own}, **(
+                {"url": "https://t.me/sonanews?boost"} if own == "ChatBoost" else {}))
         if name.startswith("+"):
             return {"@type": "internalLinkTypeChatInvite", "invite_link": q["link"]}
         if name.startswith("addlist/"):

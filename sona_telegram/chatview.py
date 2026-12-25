@@ -440,10 +440,7 @@ class ChatView:
             self.newer_done = True
             self.message_placeholder.set_text("No messages yet.")
             if here:
-                if self.composer.get_sensitive() and self.composer.is_visible():
-                    self.composer.grab_focus()
-                else:
-                    self.title_button.grab_focus()
+                self.focus_no_messages()
                 self.announce("No messages yet.")
             return
         first = self.model.first_unread(self.current_chat)
@@ -603,7 +600,7 @@ class ChatView:
                 if had_focus:
                     nxt.grab_focus()
             elif had_focus:
-                self.composer.grab_focus()
+                self.focus_no_messages()
             selected = nxt
         self.update_lines()
         if not self.message_rows:
@@ -638,10 +635,23 @@ class ChatView:
         if row is None and self.message_rows:
             row = self.message_rows[max(self.message_rows)]
         if row is None:
-            self.composer.grab_focus()
+            self.focus_no_messages()
             return
         self.message_list.select_row(row)
         row.grab_focus()
+
+    def focus_no_messages(self):
+        """A chat with no messages: the message box, or the chat's name
+        where you may not write."""
+        (self.composer if self.composer.is_visible() else self.title_button).grab_focus()
+
+    def say_here(self, words):
+        """Says why a key goes nowhere in the chat. When it was pressed on
+        a page over the chat, that page is gone: the messages have the
+        keyboard then."""
+        self.announce(words)
+        if self.get_focus() is None:
+            self.focus_messages()
 
     def row_step(self, by):
         row = self.message_list.get_selected_row()
@@ -689,7 +699,7 @@ class ChatView:
         elif self.message_rows:
             self.focus_message(max(self.message_rows))
         else:
-            self.announce(self.message_placeholder.get_text())
+            self.say_here(self.message_placeholder.get_text())
 
     def key_to_last_message(self):
         if self.need_chat():
@@ -707,7 +717,7 @@ class ChatView:
             return
         if self.unread_from and self.focus_message(self.unread_from):
             return
-        self.announce("There are no unread messages here.")
+        self.say_here("There are no unread messages here.")
 
     def need_chat(self):
         if not self.current_chat:

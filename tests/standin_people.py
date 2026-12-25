@@ -25,6 +25,7 @@ class People:
                               invite("https://t.me/+Second", "For the club", member_limit=10, member_count=1)],
                       NEWS: [invite("https://t.me/+SonaNews", primary=True)]}
         self.revoked = {}
+        self.events = []        # what happened in a group, when a test says it
         self.requests = {USERS: [{"@type": "chatJoinRequest", "user_id": 8, "date": world.NOW - 3600,
                                   "bio": "I like Sona"}]}
         self.banned = {USERS: [member(DAVE, {"@type": "chatMemberStatusBanned"})]}
@@ -446,6 +447,8 @@ class People:
     def do_getChatEventLog(self, q):
         if q["from_event_id"] not in (0, "0", None):
             return {"@type": "chatEvents", "events": []}
+        if self.events:
+            return {"@type": "chatEvents", "events": self.events}
         gone = self.messages[USERS][1]
         actions = [
             (ALICE, {"@type": "chatEventMessageDeleted", "message": gone}),

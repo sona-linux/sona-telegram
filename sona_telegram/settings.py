@@ -676,6 +676,7 @@ class SettingsPages:
         def forget(path):
             store.forget(path)
             lists[0].take(path)
+            self.announce("Off the list. The file stays in your Downloads folder.")
 
         def delete(path):
             if self.question("Delete %s?" % os.path.basename(path), "The file goes from your computer.",
@@ -685,7 +686,8 @@ class SettingsPages:
                 except OSError as e:
                     self.announce("It could not be deleted: %s." % e.strerror)
                     return
-                forget(path)
+                store.forget(path)
+                lists[0].take(path)
                 self.announce("Deleted.")
 
         def words(path):

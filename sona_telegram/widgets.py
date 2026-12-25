@@ -129,7 +129,8 @@ def visible_rows(listbox):
 
 
 def focus_list(listbox):
-    """The keyboard to a list: its selected row, or its first one."""
+    """The keyboard to a list: its selected row, or its first one. An
+    empty list takes it itself (and can say why it is empty)."""
     row = listbox.get_selected_row()
     rows = visible_rows(listbox)
     if row is None or row not in rows:
@@ -138,6 +139,7 @@ def focus_list(listbox):
         listbox.select_row(row)
         row.grab_focus()
     else:
+        listbox.set_can_focus(True)
         listbox.grab_focus()
 
 

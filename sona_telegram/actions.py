@@ -335,11 +335,13 @@ class Actions:
             return
         self.text_dialog("Message", self.full_text(m))
 
-    def full_text(self, m):
-        """Its words alone; without any, all that is said of it."""
+    def full_text(self, m, alone=True):
+        """Its words alone; without any, all that is said of it (or, not
+        alone, what it is: who sent it, and when, is written already)."""
         content = m.get("content") or {}
         return (wording.text_of(content.get("text")) or wording.text_of(content.get("caption"))
-                or self.model.message_words(m))
+                or (self.model.message_words(m) if alone
+                    else wording.content_words(content, self.model, wording.sender_words(m, self.model))))
 
     def key_say_details(self):
         """When exactly, who has seen it, whose reactions."""
@@ -406,7 +408,7 @@ class Actions:
             text = self.full_text(found[0])
         else:
             text = "\n\n".join("%s, %s:\n%s" % (wording.sender_words(m, self.model), wording.time_words(m.get("date")),
-                                                self.full_text(m)) for m in found)
+                                                self.full_text(m, alone=False)) for m in found)
         self.copy(text)
         self.announce("Copied." if len(found) == 1 else "%s copied." % wording.plural(len(found), "message"))
         self.stop_choosing_messages(quiet=True)

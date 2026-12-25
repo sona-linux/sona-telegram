@@ -183,7 +183,7 @@ class Writing:
         elif self.bottom_button.get_visible():
             self.bottom_button.grab_focus()
         else:
-            self.announce(self.bottom_label.get_text())
+            self.say_here(self.bottom_label.get_text())
 
     # ----- where you may not write -----
     def update_writing(self):

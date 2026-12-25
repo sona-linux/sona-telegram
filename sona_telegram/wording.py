@@ -704,6 +704,8 @@ ERRORS = (
     ("USERNAME_NOT_OCCUPIED", "Nobody has that username."),
     ("STICKERSET_INVALID", "That sticker set is not there any more."),
     ("PREMIUM_ACCOUNT_REQUIRED", "That needs Telegram Premium."),
+    ("TRANSCRIPTION_FAILED", "It could not make out the words."),
+    ("MSG_VOICE_TOO_LONG", "The voice message is too long for that."),
     ("PEER_FLOOD", "Telegram does not let you write to more people you don't know, for now."),
 )
 

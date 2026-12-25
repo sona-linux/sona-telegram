@@ -436,12 +436,15 @@ class Run:
 
     def press_to(self, key, name, limit=60, what=None):
         """Presses a key until the keyboard is on something with name."""
+        if name not in self.last_focus():
+            self.settle()       # a window that closed may still say its last
         for _ in range(limit):
             if name in self.last_focus():
                 print("ok:", what or "%s reaches %s" % (key, name))
                 self.seen = len(self.lines())
                 return
             self.key(key)
+        print("\n".join(self.lines()[-30:]), file=sys.stderr)
         fail("%s never reached %r, the keyboard is on %r" % (key, name, self.last_focus()))
 
     def tab_to(self, name, back=False, limit=30):
@@ -470,10 +473,15 @@ class Run:
         self.press_to("Down", "list item|" + name, what="at the chat " + name)
 
     def open_chat(self, name):
+        """Opens a chat, or goes to the one that is open."""
         self.to_chat(name)
+        start = len(self.lines())
         self.key("Return")
-        self.expect("FOCUS list|Messages in " + name.split(",")[0], "opened " + name)
-        self.expect("FOCUS list item|", "a message has the keyboard")
+        self.expect("FOCUS list item|", "opened %s, a message has the keyboard" % name)
+        wrong = [x for x in self.lines()[start:] if x.startswith("FOCUS list|Messages in ")
+                 and x.split(" in ", 1)[1] != name.split(",")[0]]
+        if wrong:
+            fail("another chat opened, not %s: %s" % (name, wrong))
 
     def wait_for(self, check, what):
         deadline = time.time() + TIMEOUT
@@ -511,8 +519,12 @@ class Run:
         if key:
             self.key(key)
             self.expect("FOCUS menu item|", "a menu")
-        elif not self.last_focus().startswith("menu item|"):
-            fail("no menu is open, the keyboard is on %r" % self.last_focus())
+        else:
+            deadline = time.time() + TIMEOUT
+            while not self.last_focus().startswith("menu item|"):
+                if time.time() > deadline:
+                    fail("no menu is open, the keyboard is on %r" % self.last_focus())
+                time.sleep(0.05)
         for n, name in enumerate(names):
             for _ in range(40):
                 if self.last_focus().startswith("menu item|" + name):
@@ -541,6 +553,16 @@ class Run:
         return [w.split("|")[0] for w in out]
 
 
+def through(r, *parts):
+    """The parts of a test, one after the other. PARTS=one,two runs just
+    those, while you work on them."""
+    only = [n for n in os.environ.get("PARTS", "").split(",") if n]
+    for part in parts:
+        if not only or part.__name__ in only:
+            print("--", part.__name__)
+            part(r)
+
+
 def main(run, doc):
     """A test file's main: run(r) goes through the window."""
     if len(sys.argv) < 2:
@@ -553,4 +575,4 @@ def main(run, doc):
         r.stop()
 
 
-__all__ = ["ApiStandin", "Run", "fail", "main", "world"]
+__all__ = ["ApiStandin", "Run", "fail", "main", "through", "world"]

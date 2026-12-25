@@ -10,9 +10,11 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, Gtk  # noqa: E402
 
-from . import menus, notices  # noqa: E402
+from . import keys, menus, notices  # noqa: E402
 from .widgets import (Buttons, TextRow, button, choice_box, describe, enter, focus_list, label,  # noqa: E402
                       read_only_text, scrolled, strip, tab_stops, take_row, visible_rows)
+
+KEPT = ("page", "media", "info")        # on the right side: Escape comes back to them, as they were
 
 
 class PageList(Gtk.Box):
@@ -68,6 +70,8 @@ class PageList(Gtk.Box):
         """An empty list can have the keyboard, so that its words are
         read; and there is nothing for its buttons to do."""
         empty = not self.list.get_children()
+        if not empty and self.list.is_focus():
+            focus_list(self.list)
         self.list.set_can_focus(empty)
         focus = self.window.get_focus()
         inside = focus is not None and focus.is_ancestor(self.buttons)
@@ -158,24 +162,83 @@ class Pages:
 
     def pages_part(self):
         self.pages = []             # [title, fill, where the keyboard was, as focus_place() gives it]
-        self.before_pages = "none"
+        self.under = []             # what is under the page on the right side; see put_under()
         self.page_box_now = self.page_body = None
         self.page_holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         return self.page_holder
 
+    # ---------- back to what was there before ----------
+    def put_under(self):
+        """A page is about to come on the right side: what is there now is
+        kept, so that Escape goes back to it, with the keyboard where it
+        was. Opened from the left side, Escape goes back there."""
+        page = self.page()
+        if self.place() in keys.LEFT_PLACES or page not in KEPT + ("chat",):
+            self.under = [("left", None)]
+        elif page == "chat":
+            self.under = [("chat", None)]
+        else:
+            self.under.append((page, getattr(self, "keep_" + page)()))
+
+    def is_under(self, page, chat_id):
+        """This page, of this chat, is what Escape goes back to."""
+        return (self.place() not in keys.LEFT_PLACES and bool(self.under) and self.under[-1][0] == page
+                and self.under[-1][1]["chat"] == chat_id)
+
+    def back_right(self):
+        """Back from a page, to what it came from."""
+        self.leave_focus(self.right_place)
+        what, kept = self.under.pop() if self.under else ("left", None)
+        if what in KEPT:
+            getattr(self, "bring_" + what)(kept)
+        elif what == "chat" and self.current_chat:
+            self.focus_messages()
+        else:
+            self.show_right("chat" if self.current_chat else "none")
+            self.back_to_left(at_current=False)
+
+    def keep_page(self):
+        self.pages[-1][2] = self.focus_place()
+        return self.pages
+
+    def bring_page(self, pages):
+        self.pages = pages
+        self.draw_page()
+
+    def keyboard_at(self):
+        """Where the keyboard is, for keyboard_to(): a row by its list
+        and key, as the row itself may be made anew."""
+        focus = self.get_focus()
+        return (focus.get_parent(), focus.key) if isinstance(focus, TextRow) else (focus, None)
+
+    def keyboard_to(self, place):
+        """The keyboard to where it was; when that is gone, to the first
+        thing on the right side."""
+        w, key = place
+        if isinstance(w, Gtk.ListBox):
+            lst, w = w, next((r for r in visible_rows(w) if r.key == key), None)
+            if w is not None:
+                lst.select_row(w)
+        if w is None or not w.is_visible() or not w.get_sensitive():
+            self.focus_right()
+            return
+        w.set_can_focus(True)
+        w.grab_focus()
+
+    # ---------- the pages ----------
     def open_page(self, title, fill):
         """fill(box) puts the parts of the page into the box. A page with
         the title of the one on top takes its place: something on it
         changed, and the keyboard stays where it was."""
-        if self.page() == "page" and self.pages:
-            self.pages[-1][2] = self.focus_place()
+        if self.page() == "page" and self.pages and self.place() not in keys.LEFT_PLACES:
+            self.keep_page()
             if self.pages[-1][0] == title:
                 self.pages[-1][1] = fill
                 self.draw_page(again=True)
                 return
         else:
+            self.put_under()
             self.pages = []
-            self.before_pages = self.page()
         self.pages.append([title, fill, None])
         self.draw_page()
 
@@ -189,8 +252,9 @@ class Pages:
         at = next((n for n, w in enumerate(stops) if w is focus or focus.is_ancestor(w)), 0)
         return focus.key if isinstance(focus, TextRow) else None, focus.get_accessible().get_name() or "", at
 
-    def draw_page(self, again=False):
-        """Makes the page on top anew; the keyboard goes where it was."""
+    def draw_page(self, again=False, stay=False):
+        """Makes the page on top anew; the keyboard goes where it was. With
+        stay it is elsewhere, and does not come here."""
         title, fill, place = self.pages[-1]
         self.page_clear()
         outer = self.page_box_now = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -210,6 +274,8 @@ class Pages:
         if not again:
             notices.test_log("TITLE", title)
             self.announce(title)
+        if stay:
+            return
         if place is None:
             self.focus_in(body)
         elif not self.focus_in(body, *place[:2]):
@@ -274,23 +340,15 @@ class Pages:
         self.pages.pop()
         if self.pages:
             self.draw_page()
-            return
-        self.set_focus(None)
-        where = self.before_pages
-        if where == "chat" and self.current_chat:
-            self.focus_messages()
-        elif where == "chat" or where in ("none", "page"):
-            self.show_right("chat" if self.current_chat else "none")
-            self.back_to_left()
         else:
-            self.show_right(where)
-            self.focus_right()
+            self.back_right()
 
     def redraw_page(self, title=None):
         """The same page again, after something on it changed."""
         if self.page() == "page" and self.pages and (title is None or self.pages[-1][0] == title):
-            self.pages[-1][2] = self.focus_place()
-            self.draw_page(again=True)
+            focus = self.get_focus()
+            self.keep_page()
+            self.draw_page(again=True, stay=focus is not None and not focus.is_ancestor(self.page_holder))
 
     def list_page(self, title, name, items, **how):
         """A page that is just a list."""

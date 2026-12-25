@@ -122,7 +122,7 @@ class People:
 
     def open_user_info(self, user_id):
         self.ask({"@type": "createPrivateChat", "user_id": user_id, "force": False},
-                 lambda chat: self.open_info(chat["id"], "chat" if self.current_chat else "chats"))
+                 lambda chat: self.open_info(chat["id"]))
 
     # ----- new chats -----
     def new_group(self):
@@ -322,8 +322,9 @@ class People:
                 self.go_to_message(FIRST_MESSAGE, since=stamp)
             else:
                 self.announce(wording.error_words(result))
-        self.app.client.request({"@type": "getChatMessageByDate", "chat_id": self.current_chat, "date": stamp - 1},
-                                found)
+        # (Telegram counts seconds in 31 bits: until 2038.)
+        self.app.client.request({"@type": "getChatMessageByDate", "chat_id": self.current_chat,
+                                 "date": min(stamp - 1, 2 ** 31 - 1)}, found)
 
     # ----- scheduled messages -----
     def open_scheduled(self):
