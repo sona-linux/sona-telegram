@@ -12,6 +12,7 @@
 #   ("action", chat_id)                  somebody is typing, or stopped
 #   ("topic", chat_id, topic_id)         a topic of a group changed
 #   ("bar", chat_id)                     what is above a chat's messages
+#   ("keyboard", chat_id, message)       the buttons a bot shows, or None
 #   ("new", message)                     a new message, in any chat
 #   ("changed", chat_id, message_id)     a message of the open chat changed
 #   ("seen", chat_id)                    they read your messages up to here
@@ -156,6 +157,45 @@ class Model:
             if t.get(field):
                 return self.full.get((kind, t[field])) or {}
         return {}
+
+    def keep_full(self, chat_id, info):
+        """The full info of a chat, that was asked for."""
+        t = self.type_of(chat_id)
+        for kind, field in (("user", "user_id"), ("supergroup", "supergroup_id"), ("group", "basic_group_id")):
+            if t.get(field):
+                self.full[kind, t[field]] = info
+
+    def my_name(self):
+        u = self.users.get(self.me) or {}
+        return " ".join(x for x in (u.get("first_name"), u.get("last_name")) if x) or "yourself"
+
+    def topic(self, chat_id):
+        """The open topic's record, when a topic of a group is open."""
+        if (self.open_topic or {}).get("@type") != "messageTopicForum":
+            return None
+        return (self.topics.get(chat_id) or {}).get(self.open_topic.get("forum_topic_id")) or {}
+
+    def topic_closed(self, chat_id):
+        info = (self.topic(chat_id) or {}).get("info") or {}
+        return bool(info.get("is_closed")) and not self.may(chat_id, "can_manage_topics")
+
+    def draft(self, chat_id):
+        """What you wrote in the open chat, or its open topic, and did not
+        send."""
+        if self.open_topic:
+            return (self.topic(chat_id) or {}).get("draft_message")
+        return (self.chats.get(chat_id) or {}).get("draft_message")
+
+    def progress(self, message):
+        """How far a file on its way is, in words."""
+        f = attachment(message)[0]
+        f = self.files.get((f or {}).get("id")) or f or {}
+        size = f.get("size") or f.get("expected_size") or 0
+        for part, done, words in (("remote", "uploaded_size", "sent"), ("local", "downloaded_size", "downloaded")):
+            part = f.get(part) or {}
+            if part.get("is_uploading_active") or part.get("is_downloading_active"):
+                return "%d percent %s" % (part.get(done, 0) * 100 // size if size else 0, words)
+        return ""
 
     def kind(self, chat_id):
         t = self.type_of(chat_id)
@@ -361,9 +401,8 @@ class Model:
         return added
 
     def last_read(self, chat_id):
-        if self.open_topic and self.open_topic.get("@type") == "messageTopicForum":
-            topic = (self.topics.get(chat_id) or {}).get(self.open_topic.get("forum_topic_id")) or {}
-            return topic.get("last_read_inbox_message_id", 0)
+        if self.open_topic:
+            return (self.topic(chat_id) or {}).get("last_read_inbox_message_id", 0)
         return (self.chats.get(chat_id) or {}).get("last_read_inbox_message_id", 0)
 
     def first_unread(self, chat_id):
@@ -568,6 +607,12 @@ class Model:
             self.set_positions(cid, u["positions"])
         return [("order", cid)]
 
+    def on_updateChatReplyMarkup(self, u):
+        cid = u.get("chat_id")
+        m = u.get("reply_markup_message")
+        self.chats.setdefault(cid, {"id": cid})["reply_markup_message_id"] = (m or {}).get("id", 0)
+        return [("keyboard", cid, m)]
+
     def on_updateNewMessage(self, u):
         m = u.get("message") or {}
         sender = m.get("sender_id") or {}
@@ -706,9 +751,16 @@ def is_voice(message):
     return ((message or {}).get("content") or {}).get("@type") == "messageVoiceNote"
 
 
-def editable_text(message):
-    """The text of your own message that can be edited, or None."""
+def editable(message):
+    """What of your own message can be edited: ("text", its text),
+    ("caption", its caption), or ("", None)."""
     c = (message or {}).get("content") or {}
-    if not (message or {}).get("is_outgoing") or c.get("@type") != "messageText":
-        return None
-    return wording.text_of(c.get("text"))
+    kind = c.get("@type", "")
+    if not (message or {}).get("is_outgoing"):
+        return "", None
+    if kind == "messageText":
+        return "text", c.get("text")
+    if kind in ("messagePhoto", "messageVideo", "messageDocument", "messageAudio", "messageVoiceNote",
+                "messageAnimation"):
+        return "caption", c.get("caption") or {"@type": "formattedText", "text": "", "entities": []}
+    return "", None

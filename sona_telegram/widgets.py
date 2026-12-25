@@ -242,6 +242,52 @@ class Tabs(Gtk.Box):
         return True
 
 
+def tab_stops(root):
+    """What Tab comes to inside a widget, in the order it is on the
+    screen. A list, a row of buttons and a row of tabs are one stop each."""
+    out = []
+
+    def look(w):
+        if not (w.get_visible() and w.get_child_visible() and w.get_sensitive()):
+            return
+        if isinstance(w, Gtk.ListBox):
+            if visible_rows(w) or w.get_can_focus():
+                out.append(w)
+        elif isinstance(w, Buttons):
+            if w.current is not None:
+                out.append(w)
+        elif isinstance(w, Tabs):
+            if w.active() is not None:
+                out.append(w)
+        elif w.get_can_focus() and not isinstance(w, Gtk.ScrolledWindow):
+            out.append(w)
+        elif isinstance(w, Gtk.Stack):
+            if w.get_visible_child() is not None:
+                look(w.get_visible_child())
+        elif isinstance(w, Gtk.Container):
+            children = w.get_children()
+            if isinstance(w, Gtk.Grid):
+                def place(c):
+                    a = c.get_allocation()
+                    return a.y + a.height // 2, a.x
+                children.sort(key=place)
+            for child in children:
+                look(child)
+    look(root)
+    return out
+
+
+def enter(w):
+    """The keyboard to one of tab_stops; whether it took it."""
+    if isinstance(w, Gtk.ListBox):
+        focus_list(w)
+        return True
+    if isinstance(w, (Buttons, Tabs)):
+        return w.focus()
+    w.grab_focus()
+    return True
+
+
 def icon_button(icon, name, callback, shortcut="", about=""):
     """A button with a picture; its name is read, and shown as its tip."""
     b = Gtk.Button.new_from_icon_name(icon, Gtk.IconSize.BUTTON)

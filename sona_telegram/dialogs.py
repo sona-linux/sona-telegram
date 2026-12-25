@@ -159,12 +159,14 @@ class Dialogs:
         d.destroy()
         return out
 
-    def choose(self, title, items, ok="_OK", many=False, comment="", chosen=(), name="Choose", more=None):
+    def choose(self, title, items, ok="_OK", many=False, comment="", chosen=(), name="Choose", more=None,
+               checks=()):
         """Some of a list of (key, words), or None. With many, Space
         chooses several; otherwise Enter takes the one it is on. comment:
         the name of a box for words to go with it. more(words, add): asks
-        Telegram for others while you search. Returns keys, or (keys,
-        words) with a comment."""
+        Telegram for others while you search. checks: (key, words) of boxes
+        to tick. Returns keys; with a comment or checks (keys, words,
+        {check: on})."""
         d, box = self.new_dialog(title, ok)
         d.set_default_size(460, 520)
         find = Gtk.SearchEntry()
@@ -187,6 +189,10 @@ class Dialogs:
             entry.get_accessible().set_name(comment)
             entry.set_activates_default(True)
             box.pack_start(entry, False, False, 0)
+        ticks = {}
+        for key, words in checks:
+            ticks[key] = Gtk.CheckButton(label=words)
+            box.pack_start(ticks[key], False, False, 0)
 
         def redo(row):
             row.set_text(words_of[row.key] + (", chosen" if row.key in picked else ""))
@@ -228,7 +234,8 @@ class Dialogs:
             if pressed in ("Tab", "ISO_Left_Tab"):
                 # Out of the list, instead of through its rows.
                 if pressed == "Tab":
-                    (entry if comment else d.get_widget_for_response(OK)).grab_focus()
+                    (entry if comment else next(iter(ticks.values()), None)
+                     or d.get_widget_for_response(OK)).grab_focus()
                 else:
                     find.grab_focus()
                 return True
@@ -278,10 +285,11 @@ class Dialogs:
                 break
             self.announce("Choose at least one. Space chooses.")
         said = entry.get_text().strip()
+        ticked = {key: w.get_active() for key, w in ticks.items()}
         d.destroy()
         if answer is None:
             return None
-        return (answer, said) if comment else answer
+        return (answer, said, ticked) if comment or checks else answer
 
     # ----- chats and people to choose from -----
     def chat_items(self, only=None):

@@ -1,0 +1,294 @@
+# Sona Telegram: pages on the right side: the settings, contacts, a group's
+# members... Each is made when it is opened, from its title and a function
+# that puts its parts in. Escape, or Back, goes to what was there before,
+# with the keyboard where it was.
+#
+# Copyright (C) 2026 Chase and the Sona team. GPL-3.0-or-later.
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, Gtk  # noqa: E402
+
+from . import menus, notices  # noqa: E402
+from .widgets import (Buttons, TextRow, button, choice_box, describe, focus_list, label,  # noqa: E402
+                      read_only_text, scrolled, visible_rows)
+
+
+class PageList(Gtk.Box):
+    """A list on a page, with a search box when it is long, and the
+    buttons of the selected row under it. Its one Tab stop is the row."""
+
+    def __init__(self, window, name, items, open_row=None, entries=None, buttons=(), empty="Nothing here.",
+                 search=False, more=None):
+        """items: (key, words). open_row(key): Enter. entries(key): its
+        menu. buttons: (words, do(key), key's name). more(): when you come
+        near the end."""
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.window, self.name = window, name
+        self.open_row, self.entries, self.more = open_row, entries, more
+        self.list = Gtk.ListBox()
+        self.list.set_selection_mode(Gtk.SelectionMode.BROWSE)
+        self.list.get_accessible().set_name(name)
+        self.placeholder = label(empty)
+        self.placeholder.show()
+        self.list.set_placeholder(self.placeholder)
+        self.find = None
+        if search:
+            self.find = Gtk.SearchEntry()
+            self.find.set_placeholder_text("Search")
+            self.find.get_accessible().set_name("Search " + name.lower())
+            self.find.connect("search-changed", lambda *_: self.searched())
+            self.find.connect("activate", lambda *_: self.focus())
+            self.find.connect("key-press-event", lambda _w, e: Gdk.keyval_name(e.keyval) == "Down" and self.focus())
+            self.pack_start(self.find, False, False, 0)
+            self.list.set_filter_func(self.shown)
+        if not items:
+            self.list.set_can_focus(True)
+        self.pack_start(scrolled(self.list), True, True, 0)
+        self.list.connect("row-activated", lambda _l, r: self.open_row and self.open_row(r.key))
+        self.list.connect("key-press-event", self.pressed)
+        self.list.connect("focus-in-event", self.empty_said)
+        self.list.connect("row-selected", self.near_end)
+        if entries:
+            menus.on_menu_key(self.list, lambda: entries(self.key()) if self.key() is not None else [])
+        self.buttons = Buttons("The selected one")
+        for text, do, *key in buttons:
+            self.buttons.put(button(text, lambda do=do: self.with_key(do), key[0] if key else ""))
+        if entries:
+            self.buttons.put(button("More", self.options, "The menu key or Shift+F10"))
+        if self.buttons.get_children():
+            self.pack_start(self.buttons, False, False, 0)
+        for key, words in items:
+            self.put(key, words)
+        self.set_vexpand(True)
+
+    def put(self, key, words):
+        """A row; one that is there gets the new words."""
+        row = self.row_of(key)
+        if row is None:
+            row = TextRow(key, words)
+            row.show_all()
+            self.list.add(row)
+        elif row.text != words:
+            row.set_text(words)
+        return row
+
+    def row_of(self, key):
+        return next((r for r in self.list.get_children() if r.key == key), None)
+
+    def key(self):
+        row = self.list.get_selected_row()
+        return row.key if row is not None else None
+
+    def with_key(self, do):
+        if self.key() is None:
+            self.window.announce("Choose something in the list first.")
+        else:
+            do(self.key())
+
+    def options(self):
+        if self.key() is not None:
+            menus.popup(self.entries(self.key()), self.buttons)
+
+    def take(self, key):
+        """Takes a row away; the keyboard goes to the one beside."""
+        row = self.row_of(key)
+        if row is None:
+            return
+        index, had = row.get_index(), row.is_focus()
+        self.list.remove(row)
+        other = self.list.get_row_at_index(index) or self.list.get_row_at_index(index - 1)
+        if other is not None:
+            self.list.select_row(other)
+            if had:
+                other.grab_focus()
+        elif had:
+            self.list.set_can_focus(True)
+            self.list.grab_focus()
+
+    def shown(self, row):
+        words = self.find.get_text().strip().lower()
+        return not words or words in row.text.lower()
+
+    def searched(self):
+        self.list.invalidate_filter()
+        if self.find.get_text().strip():
+            self.window.announce("%d found." % len(visible_rows(self.list)))
+
+    def focus(self):
+        focus_list(self.list)
+        return True
+
+    def pressed(self, _w, event):
+        """A letter in the list goes to its search box."""
+        letter = chr(Gdk.keyval_to_unicode(event.keyval) or 0)
+        if self.find is not None and letter.isalnum() and not event.state & (
+                Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK):
+            self.find.grab_focus()
+            self.find.set_text(self.find.get_text() + letter)
+            self.find.set_position(-1)
+            return True
+        return False
+
+    def empty_said(self, *_):
+        if not self.list.get_children():
+            self.window.announce(self.placeholder.get_text())
+        return False
+
+    def near_end(self, _l, row):
+        if self.more and row is not None and row.get_index() >= len(self.list.get_children()) - 5:
+            self.more()
+
+
+class Pages:
+    """Pages on the right side (a part of window.Window)."""
+
+    def pages_part(self):
+        self.pages = []             # (title, fill, the name the keyboard was on)
+        self.page_box_now = None
+        self.page_holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        return self.page_holder
+
+    def open_page(self, title, fill):
+        """fill(box) puts the parts of the page into the box."""
+        if self.page() == "page" and self.pages:
+            self.pages[-1][2] = self.focus_name()
+        else:
+            self.pages = []
+            self.before_pages = self.page()
+        self.pages.append([title, fill, ""])
+        self.draw_page()
+
+    def focus_name(self):
+        focus = self.get_focus()
+        return "" if focus is None else focus.get_accessible().get_name() or ""
+
+    def draw_page(self):
+        """Makes the page on top again; the keyboard goes where it was."""
+        title, fill, focus = self.pages[-1]
+        old = self.page_box_now
+        if old is not None:
+            if self.get_focus() is not None and self.get_focus().is_ancestor(old):
+                self.set_focus(None)
+            self.page_holder.remove(old)
+        outer = self.page_box_now = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        outer.set_border_width(8)
+        head = Gtk.Box(spacing=8)
+        heading = label(title, wrap=False)
+        head.pack_start(button("Back", self.page_back, "Escape"), False, False, 0)
+        head.pack_start(heading, True, True, 0)
+        outer.pack_start(head, False, False, 0)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        body.get_accessible().set_name(title)
+        outer.pack_start(body, True, True, 0)
+        fill(body)
+        self.page_holder.pack_start(outer, True, True, 0)
+        outer.show_all()
+        self.show_right("page")
+        notices.test_log("TITLE", title)
+        self.announce(title)
+        for part in ([focus] if focus else []) + [None]:
+            if self.focus_in(body, part):
+                break
+
+    def focus_in(self, box, name):
+        """The keyboard to the first part of a page, or the named one."""
+        found = []
+
+        def look(w):
+            if not w.get_visible():
+                return
+            if isinstance(w, PageList):
+                if w.find is not None and name is not None and w.find.get_accessible().get_name() == name:
+                    found.append(w.find)
+                rows = visible_rows(w.list)
+                hit = next((r for r in rows if r.text == name), None) if name else (rows[0] if rows else w.list)
+                if hit is not None:
+                    found.append(hit)
+                look(w.buttons)
+                return
+            if w.get_can_focus() and w.get_sensitive() and not isinstance(w, Gtk.ScrolledWindow):
+                if name is None or w.get_accessible().get_name() == name:
+                    found.append(w)
+                return
+            if isinstance(w, Gtk.Container):
+                w.forall(look)
+        box.forall(look)
+        if not found:
+            return False
+        w = found[0]
+        if isinstance(w, TextRow):
+            w.get_parent().select_row(w)
+        w.set_can_focus(True)
+        w.grab_focus()
+        return True
+
+    def page_back(self):
+        """Back from a page: to the page before, or what was there."""
+        self.pages.pop()
+        if self.pages:
+            self.draw_page()
+            return
+        self.set_focus(None)
+        where = getattr(self, "before_pages", "none")
+        if where == "chat" and self.current_chat:
+            self.focus_messages()
+        elif where == "chat" or where in ("none", "page"):
+            self.show_right("chat" if self.current_chat else "none")
+            self.back_to_left()
+        else:
+            self.show_right(where)
+            self.focus_right()
+
+    def redraw_page(self, title=None):
+        """The same page again, after something on it changed."""
+        if self.page() == "page" and self.pages and (title is None or self.pages[-1][0] == title):
+            self.pages[-1][2] = self.focus_name()
+            self.draw_page()
+
+    def list_page(self, title, name, items, **how):
+        """A page that is just a list."""
+        def fill(box):
+            box.pack_start(PageList(self, name, items() if callable(items) else items, **how), True, True, 0)
+        self.open_page(title, fill)
+
+    # ----- parts of a page -----
+    def add_words(self, box, words):
+        box.pack_start(label(words), False, False, 0)
+
+    def add_text(self, box, name, words, height=120):
+        tv, sc = read_only_text(name, words)
+        tv.set_accepts_tab(False)
+        sc.set_vexpand(False)
+        sc.set_min_content_height(height)
+        box.pack_start(sc, False, False, 0)
+        return tv
+
+    def add_button(self, box, words, do, about="", shortcut=""):
+        b = button(words, do, shortcut, about)
+        b.set_halign(Gtk.Align.START)
+        box.pack_start(b, False, False, 0)
+        return b
+
+    def add_check(self, box, words, on, changed, about=""):
+        """changed(on) when it is switched."""
+        w = Gtk.CheckButton(label=words)
+        w.set_active(bool(on))
+        if about:
+            describe(w, about=about)
+        w.connect("toggled", lambda w: changed(w.get_active()))
+        box.pack_start(w, False, False, 0)
+        return w
+
+    def add_choice(self, box, words, choices, active, changed):
+        """changed(key) when another one is chosen."""
+        row = Gtk.Box(spacing=8)
+        lab = label(words + ":", wrap=False)
+        combo = choice_box(words, choices, active)
+        lab.set_mnemonic_widget(combo)
+        combo.connect("changed", lambda c: changed(c.get_active_id()))
+        row.pack_start(lab, False, False, 0)
+        row.pack_start(combo, False, False, 0)
+        box.pack_start(row, False, False, 0)
+        return combo

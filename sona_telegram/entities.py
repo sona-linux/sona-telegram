@@ -67,6 +67,36 @@ def make(text, spans):
     return {"@type": "formattedText", "text": kept, "entities": out}
 
 
+def cut(formatted, start, end):
+    """The part of a formattedText between two places of its text."""
+    text = (formatted or {}).get("text", "")
+    spans = [(max(s, start) - start, min(e, end) - start, kind) for s, e, kind in pieces(formatted)
+             if s < end and e > start]
+    return make(text[start:end], spans)
+
+
+def split(formatted, limit):
+    """A long text as several that Telegram takes, cut between lines or
+    words."""
+    text = (formatted or {}).get("text", "")
+    if units(text) <= limit:
+        return [formatted]
+    out, start = [], 0
+    while start < len(text):
+        end = start + index_of(text[start:], limit)
+        if end < len(text):
+            for sign in ("\n", " "):
+                at = text.rfind(sign, start + 1, end)
+                if at > start + limit // 2:
+                    end = at
+                    break
+        part = cut(formatted, start, end)
+        if part["text"]:
+            out.append(part)
+        start = max(end, start + 1)
+    return out
+
+
 def spoken(formatted, revealed=False):
     """The text as it is read aloud: hidden text says that it is hidden,
     until it is shown."""

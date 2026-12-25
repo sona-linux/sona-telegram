@@ -20,6 +20,7 @@
 #   "members"     Chat info: the list of members
 #   "info"        Chat info: anything else
 #   "page"        any other page on the right (settings, contacts...)
+#   "page_list"   a list on such a page
 #   "login", "wait", "missing"   before you are logged in
 #
 # No key here is used by Linda, Orca, GNOME or the Sona desktop inside a
@@ -37,7 +38,7 @@ INFO_PLACES = ("info", "members")
 LEFT_PLACES = ("chats", "search", "results", "folders", "left")
 CHAT_PLACES = ("messages", "composer", "chat_search", "buttons", "right")
 OUTSIDE = ("login", "wait", "missing")
-LISTS = ("chats", "results", "messages", "media_types", "kind_buttons", "media_items", "members")
+LISTS = ("chats", "results", "messages", "media_types", "kind_buttons", "media_items", "members", "page_list")
 
 # (keys, action, what the help says). An empty help: said with another.
 WINDOW = [
@@ -126,6 +127,10 @@ COMPOSER = [
     ("Return", "send", "send"),
     ("shift+Return", "newline", "a new line"),
     ("Up", "edit_last", "in the empty box: edit the last message you sent"),
+    ("Down", "next_suggestion", ""),
+    ("Tab", "take_suggestion", ""),
+    ("Page_Up", "box_page_up", ""),
+    ("Page_Down", "box_page_down", ""),
     ("ctrl+Up", "reply_previous", "reply to the message before"),
     ("ctrl+Down", "reply_next", "reply to the next one"),
     ("ctrl+b", "bold", "bold"),
@@ -145,7 +150,7 @@ TABLES = {
     "folders": [WINDOW], "left": [WINDOW],
     "messages": [MESSAGES, CHAT, WINDOW], "composer": [COMPOSER, CHAT, WINDOW],
     "chat_search": [CHAT, WINDOW], "buttons": [CHAT, WINDOW], "right": [CHAT, WINDOW],
-    "page": [WINDOW],
+    "page": [WINDOW], "page_list": [WINDOW],
 }
 
 

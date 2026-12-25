@@ -41,9 +41,14 @@ class Command:
             self.on_end()
         return False
 
+    def pause(self, on):
+        if self.proc.poll() is None:
+            self.proc.send_signal(signal.SIGSTOP if on else signal.SIGCONT)
+
     def stop(self):
         self.on_end = None
         if self.proc.poll() is None:
+            self.proc.send_signal(signal.SIGCONT)
             self.proc.send_signal(signal.SIGTERM)
             try:
                 self.proc.wait(3)
@@ -54,6 +59,10 @@ class Command:
 class Player:
     def __init__(self):
         self.current = None
+        self.paused = False
+        self.speed = 1.0
+        self.started = 0.0      # for the stand-in, which has no clock of its own
+        self.offset = 0.0
 
     @property
     def playing(self):
@@ -61,6 +70,8 @@ class Player:
 
     def play(self, path, on_end=None):
         self.stop()
+        self.paused = False
+        self.started, self.offset = time.monotonic(), 0.0
 
         def ended():
             self.current = None
@@ -75,22 +86,73 @@ class Player:
         pipe = Gst.ElementFactory.make("playbin", None)
         if pipe is None:
             return False
+        # Faster without a higher voice.
+        tempo = Gst.ElementFactory.make("scaletempo", None)
+        if tempo is not None:
+            pipe.set_property("audio-filter", tempo)
         pipe.set_property("uri", GLib.filename_to_uri(path, None))
         bus = pipe.get_bus()
         bus.add_signal_watch()
+        faster = [self.speed != 1.0]
 
         def message(_bus, msg):
             if msg.type in (Gst.MessageType.EOS, Gst.MessageType.ERROR) and self.current is pipe:
                 pipe.set_state(Gst.State.NULL)
                 bus.remove_signal_watch()
                 ended()
+            elif msg.type == Gst.MessageType.ASYNC_DONE and faster[0] and self.current is pipe:
+                # The speed can only be set once it plays.
+                faster[0] = False
+                self.jump(0)
         bus.connect("message", message)
         pipe.set_state(Gst.State.PLAYING)
         self.current = pipe
         return True
 
+    def pause(self, on):
+        if self.current is None or on == self.paused:
+            return
+        if isinstance(self.current, Command):
+            self.offset = self.position()
+            self.started = time.monotonic()
+            self.current.pause(on)
+        else:
+            self.current.set_state(Gst.State.PAUSED if on else Gst.State.PLAYING)
+        self.paused = on
+
+    def position(self):
+        """Seconds from the start."""
+        if self.current is None:
+            return 0.0
+        if isinstance(self.current, Command):
+            return self.offset + (0 if self.paused else (time.monotonic() - self.started) * self.speed)
+        good, at = self.current.query_position(Gst.Format.TIME)
+        return at / Gst.SECOND if good else 0.0
+
+    def jump(self, by):
+        """Seconds forward, or back; and where it is then."""
+        if self.current is None:
+            return 0.0
+        to = max(0.0, self.position() + by)
+        if isinstance(self.current, Command):
+            self.offset, self.started = to, time.monotonic()
+            return to
+        good, length = self.current.query_duration(Gst.Format.TIME)
+        if good:
+            to = min(to, max(0.0, length / Gst.SECOND - 0.2))
+        self.current.seek(self.speed, Gst.Format.TIME, Gst.SeekFlags.FLUSH | Gst.SeekFlags.ACCURATE,
+                          Gst.SeekType.SET, int(to * Gst.SECOND), Gst.SeekType.NONE, 0)
+        return to
+
+    def set_speed(self, speed):
+        self.offset, self.started = self.position(), time.monotonic()
+        self.speed = speed
+        if self.current is not None and not isinstance(self.current, Command):
+            self.jump(0)
+
     def stop(self):
         current, self.current = self.current, None
+        self.paused = False
         if current is None:
             return False
         if isinstance(current, Command):
@@ -105,13 +167,31 @@ class Recorder:
         self.current = None
         self.path = None
         self.started = 0.0
+        self.before = 0.0       # seconds recorded before the last pause
+        self.paused = False
 
     @property
     def recording(self):
         return self.current is not None
 
+    def length(self):
+        if self.current is None:
+            return 0.0
+        return self.before + (0 if self.paused else time.monotonic() - self.started)
+
     def seconds(self):
-        return int(time.monotonic() - self.started) if self.current else 0
+        return int(self.length())
+
+    def pause(self, on):
+        if self.current is None or on == self.paused:
+            return
+        self.before = self.length()
+        self.started = time.monotonic()
+        self.paused = on
+        if isinstance(self.current, Command):
+            self.current.pause(on)
+        else:
+            self.current.set_state(Gst.State.PAUSED if on else Gst.State.PLAYING)
 
     def start(self, path):
         self.cancel()
@@ -130,14 +210,15 @@ class Recorder:
             if self.current.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
                 self.current = None
                 raise RuntimeError("The microphone could not be opened.")
-        self.started = time.monotonic()
+        self.started, self.before, self.paused = time.monotonic(), 0.0, False
 
     def finish(self):
         """Stops, keeping what was recorded: (path, seconds)."""
-        current, self.current = self.current, None
-        if current is None:
+        if self.current is None:
             return None, 0
-        seconds = max(1, int(round(time.monotonic() - self.started)))
+        seconds = max(1, int(round(self.length())))
+        self.pause(False)       # the end of a paused stream never comes
+        current, self.current = self.current, None
         if isinstance(current, Command):
             current.stop()
         else:
