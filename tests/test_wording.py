@@ -265,6 +265,22 @@ class Chats(unittest.TestCase):
         self.assertEqual(wording.action_words(doing, N, False), "Alice Example is typing")
 
 
+class Limits(unittest.TestCase):
+    def test_too_many_letters(self):
+        self.assertEqual(wording.too_long("A name", "Sona", 4), "")
+        self.assertEqual(wording.too_long("A name", " Sonas ", 4), "A name has at most 4 letters, this one has 5.")
+        # Telegram counts an emoji as two.
+        self.assertEqual(wording.too_long("A name", "\U0001F389" * 2, 3),
+                         "A name has at most 3 letters, this one has 4.")
+        self.assertEqual(wording.too_long("A name", None, 3), "")
+
+    def test_names_of_groups(self):
+        self.assertEqual(wording.name_wrong("  "), "Type a name.")
+        self.assertEqual(wording.name_wrong("Book Club", "We read together."), "")
+        self.assertIn("A name has at most 128 letters", wording.name_wrong("a" * 129))
+        self.assertIn("A description has at most 255 letters", wording.name_wrong("Book Club", "b" * 256))
+
+
 class Errors(unittest.TestCase):
     def test_plain_errors(self):
         self.assertIn("country code", wording.error_words({"code": 400, "message": "PHONE_NUMBER_INVALID"}))

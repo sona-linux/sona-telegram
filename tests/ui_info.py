@@ -138,9 +138,9 @@ def items(r):
     r.expect("It goes only for you: the others keep it.", "somebody else's, in a group", kind="ASK")
     r.sure("Delete")
     r.requested("deleteMessages", lambda q: q["chat_id"] == CLUB and not q["revoke"], "then it goes")
-    r.expect("SAY Message deleted.", "said")
-    r.wait_for(lambda: r.last_focus().startswith("list item|") and name not in r.last_focus(),
-               "the keyboard is on the one beside it")
+    r.expect("SAY No files in this chat.", "it was the only one: the list says so")
+    r.on("list|Files in Book Club", "the keyboard is there")
+    r.tab_to("list item|Files, none", back=True)
     r.key("Escape")
 
 

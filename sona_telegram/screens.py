@@ -48,6 +48,7 @@ class SharedScreens:
         self.media_chat = 0
         self.media_all = False
         self.media_counts = {}
+        self.kind_stays = None      # you deleted the last one of this kind: it stays while you are here
         self.media = None
         self.media_rows = {}
         self.media_want_next = False
@@ -129,7 +130,7 @@ class SharedScreens:
             button("Copy _link", self.key_media_copy_link, "Control+L"),
             button("_Go to the message", self.key_media_go, "Control+G"),
             button("Fo_rward...", self.media_forward, "Alt+R", "To another chat."),
-            button("_Delete...", self.key_media_delete, "Delete"),
+            button("D_elete...", self.key_media_delete, "Delete"),
             button("Say agai_n", self.key_media_repeat, "F2"),
             button("_More", self.media_more_clicked, "Down, at the end of the list",
                    "Loads more of this kind."),
@@ -295,6 +296,7 @@ class SharedScreens:
         self.media = None
         self.media_search.set_text("")
         self.media_counts = {k[0]: -1 for k in shared.KINDS}
+        self.kind_stays = None
         self.kind_placeholder.set_text("Counting.")
         self.fill_kinds()
         self.media_heading_words()
@@ -361,7 +363,7 @@ class SharedScreens:
         return shared.kind_words(kind, None if self.media_all else self.media_counts.get(kind))
 
     def kind_shown(self, row):
-        return self.media_all or self.media_counts.get(row.key) != 0
+        return self.media_all or self.media_counts.get(row.key) != 0 or row.key == self.kind_stays
 
     def selected_kind(self):
         row = self.kind_list.get_selected_row()
@@ -622,9 +624,18 @@ class SharedScreens:
             self.load_media(more=True)
 
     def media_deleted(self, chat_id, ids):
-        for media in [self.media] + [kept["media"] for what, kept in self.under if what == "media"]:
-            if media is not None:
-                media.forget(chat_id, ids)
+        media = self.media
+        for one in [kept["media"] for what, kept in self.under if what == "media"]:
+            if one is not None:
+                one.forget(chat_id, ids)
+        if media is not None and media.forget(chat_id, ids):
+            self.kind_stays = media.kind
+            if not media.items and media.done:
+                self.media_placeholder.set_text(shared.none_words(media.kind, media.all_chats, media.query))
+            elif not media.items and not media.loading:
+                self.load_media(more=True)
+            if not media.all_chats and not self.counting:
+                self.count_media(chat_id)
         for mid in ids:
             row = self.media_rows.pop((chat_id, mid), None)
             if row is not None:

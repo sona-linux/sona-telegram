@@ -108,6 +108,28 @@ class Paging(Session):
         self.assertEqual(self.s.ask(pinned.next_query())["@type"], "error")
 
 
+    def test_words_in_a_secret_chat(self):
+        # Telegram does not have what is in it: TDLib itself looks.
+        media = shared.MediaList(-7, "file", "plan", secret=True)
+        q = media.next_query()
+        self.assertEqual((q["@type"], q["chat_id"], q["query"], q["offset"]), ("searchSecretMessages", -7, "plan", ""))
+        media.add({"messages": [{"chat_id": -7, "id": 9}], "next_offset": "9"})
+        self.assertEqual((media.next_query()["offset"], media.done), ("9", False))
+        media.add({"messages": [], "next_offset": ""})
+        self.assertTrue(media.done)
+        # Without words, it is as in every chat.
+        self.assertEqual(shared.MediaList(-7, "file", secret=True).next_query()["@type"], "searchChatMessages")
+
+    def test_what_is_deleted(self):
+        media = shared.MediaList(NEWS, "file")
+        self.load_all(media)
+        last = media.items[-1]
+        self.assertFalse(media.forget(CLUB, [last["id"]]), "that number, in another chat")
+        self.assertTrue(media.forget(NEWS, [last["id"]]))
+        self.assertIsNone(media.find(NEWS, last["id"]))
+        self.assertEqual(len(media.items), 24)
+
+
 class Words(Session):
     def items(self, chat, kind, all_chats=False):
         media = shared.MediaList(0 if all_chats else chat, kind)
@@ -258,6 +280,8 @@ class Keys(unittest.TestCase):
         self.assertEqual(action("media_items", "Return"), "media_activate")
         self.assertEqual(action("media_items", "space"), "media_activate")
         self.assertEqual(action("media_items", "F2"), "media_repeat")
+        self.assertEqual(action("media_items", "Delete"), "media_delete")
+        self.assertIsNone(action("media_search", "Delete"))
         self.assertEqual(action("media_items", "Down"), "media_maybe_more")
         self.assertEqual(action("media_items", "Page_Down"), "media_maybe_more")
         self.assertEqual(action("media_items", "a"), "media_type_letter")
@@ -288,7 +312,7 @@ class Keys(unittest.TestCase):
         # Alt and a letter presses a button here; the window's own such
         # keys wait. Alt and a number still goes places.
         for place in ("media_types", "media_items", "media", "info", "members"):
-            for key in ("k", "f", "a", "o", "p", "s", "l", "g", "n", "m", "d", "t", "e", "c"):
+            for key in ("k", "f", "a", "o", "p", "s", "l", "g", "n", "m", "d", "t", "e", "c", "r"):
                 self.assertIsNone(action(place, key, alt=True), (place, key))
             self.assertEqual(action(place, "1", alt=True), "to_chats", place)
 

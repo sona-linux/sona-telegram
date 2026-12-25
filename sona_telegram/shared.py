@@ -120,8 +120,10 @@ class MediaList:
         return added
 
     def forget(self, chat_id, ids):
-        """These messages are deleted."""
+        """These messages are deleted; whether any of them was here."""
+        before = len(self.items)
         self.items = [m for m in self.items if m.get("chat_id") != chat_id or m.get("id") not in ids]
+        return len(self.items) != before
 
     def find(self, chat_id, message_id):
         for m in self.items:
