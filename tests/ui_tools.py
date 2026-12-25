@@ -9,10 +9,12 @@ all sorts of things. One of the window tests: ui_test.py runs them all.
 
 import os
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import driver  # noqa: E402
+import standin_world as world  # noqa: E402
 from standin_world import ALICE, BOB, CAROL, CLUB, DAVE, HELP, IDEAS, M, NEWS, USERS  # noqa: E402
 
 
@@ -64,7 +66,45 @@ def adding(r):
     r.tab_to("button|Add")
     r.key("Return")
     r.requested("addChatMembers", lambda q: q["chat_id"] == NEWS and q["user_ids"] == [BOB], "added to a channel")
-    r.expect("SAY Bob Example could not be added. Send them the group's link.", "who could not be added is said")
+    r.expect("SAY Bob Example could not be added. Send them the link of the channel.", "who could not be added is said")
+
+
+def many(r):
+    """Telegram takes twenty people at a time into a group."""
+    people = [dict(world.reader(1000 + n), is_contact=True) for n in range(1, 23)]
+    for u in people:
+        r.inject({"@type": "standinSet", "what": "users", "key": u["id"], "value": u})
+        r.inject({"@type": "updateUser", "user": u})
+    time.sleep(0.6)
+    r.to_chat("Sona Users")
+    r.key("ctrl+i")
+    r.expect("SAY Sona Users A ", "a large group")
+    r.press_to("Tab", "button|")
+    r.press("Add members...")
+    r.expect("FOCUS list item|", "who comes in")
+    r.press_to("Down", "list item|Reader 1, ")
+    for _ in people:
+        r.key("space", "Down")
+    r.expect("SAY Chosen. 22 in all.", "many")
+    r.fail_next("addChatMembers", "PEER_FLOOD")
+    r.tab_to("button|Add")
+    r.key("Return")
+    r.expect("could not be added. Telegram does not let you write to more people you don't know, for now.",
+             "the first ones could not be added: said, and why", kind="SAY")
+    said = r.lines()[r.seen - 1]
+    asked = r.asked("addChatMembers", lambda q: q["chat_id"] == USERS)
+    if [len(q["user_ids"]) for q in asked] != [20, 2] or len({u for q in asked for u in q["user_ids"]}) != 22:
+        driver.fail("they were not added in parts: %s" % asked)
+    print("ok: twenty at a time, and the others were added")
+    if said.count("Reader") != 20:
+        driver.fail("it is not said who is missing: " + said)
+    r.press_to("Tab", "list item|", 8)
+    r.press_to("End", "list item|Reader ", 3, "who came in is in the list of members")
+    r.key("Escape")
+    for u in people:
+        r.inject({"@type": "standinSet", "what": "users", "key": u["id"], "value": dict(u, is_contact=False)})
+        r.inject({"@type": "updateUser", "user": dict(u, is_contact=False)})
+    time.sleep(0.6)
 
 
 def bars(r):
@@ -228,7 +268,7 @@ def end(r):
 
 def run(r):
     r.open()
-    driver.through(r, header, adding, bars, info, contact, secret, topics, folders, end)
+    driver.through(r, header, adding, many, bars, info, contact, secret, topics, folders, end)
 
 
 if __name__ == "__main__":

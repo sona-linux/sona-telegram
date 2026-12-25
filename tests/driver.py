@@ -447,6 +447,17 @@ class Run:
         self.inject({"@type": "standinAnswer", "kind": kind, "answer": answer})
         time.sleep(0.4)
 
+    def world_is(self, what, value, key=None):
+        """A part of the made-up world is another now, and nobody is told."""
+        self.inject(dict({"@type": "standinSet", "what": what, "value": value}, **({} if key is None else {"key": key})))
+        time.sleep(0.4)
+
+    def premium(self, on=True):
+        """You have Telegram Premium now, or not any more."""
+        self.inject({"@type": "updateOption", "name": "is_premium",
+                     "value": {"@type": "optionValueBoolean", "value": on}})
+        time.sleep(0.4)
+
     def slow(self, kind, on=True):
         """Telegram takes its time with this kind of request, or goes on."""
         self.inject({"@type": "standinHold", "kind": kind, "on": on})

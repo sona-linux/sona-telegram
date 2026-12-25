@@ -90,6 +90,22 @@ def groups(r):
     r.expect("PAGE chat", "and open")
 
 
+def alone(r):
+    """A group that nobody else is in yet."""
+    r.key("ctrl+n")
+    r.button("New group...")
+    r.expect("FOCUS text|Name of the group", "a new group")
+    r.key("Return")
+    r.expect("SAY Type a name.", "it needs a name")
+    r.type("Only me")
+    r.key("Return")
+    r.expect("FOCUS list item|", "who comes in")
+    r.tab_to("button|Make the group")
+    r.key("Return")
+    r.requested("createNewBasicGroupChat", lambda q: q["title"] == "Only me" and q["user_ids"] == [], "nobody has to")
+    r.expect("FOCUS list|Messages in Only me", "it is open")
+
+
 def stranger(r):
     """Somebody who is not in your contacts wrote: what Telegram asks."""
     r.key("ctrl+9")
@@ -121,7 +137,7 @@ def links(r):
 
 def run(r):
     r.open()
-    driver.through(r, contacts, new_contact, groups, stranger, links)
+    driver.through(r, contacts, new_contact, groups, alone, stranger, links)
 
 
 if __name__ == "__main__":

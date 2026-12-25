@@ -177,6 +177,7 @@ class SharedScreens:
                                        lambda: self.edit_contact(self.model.user_of(self.info_chat))))
         self.info_manage = put(button("Mana_ge", lambda: self.open_manage(self.info_chat),
                                       about="Its name, its link, what members may do, its admins."))
+        self.info_add = put(button("A_dd members...", lambda: self.add_members(self.info_chat, self.members_added)))
         self.info_common = put(button("_Groups you share", self.groups_in_common))
         self.info_more = put(button("Mo_re", self.info_options, about="Everything you can do with this chat."))
         box.pack_start(strip(self.info_buttons), False, False, 0)
@@ -214,7 +215,8 @@ class SharedScreens:
 
     def screens_shown(self):
         """After show_all: what is hidden until it is needed."""
-        for b in (self.info_copy, self.info_contact, self.info_manage, self.info_common, self.member_buttons):
+        for b in (self.info_copy, self.info_contact, self.info_manage, self.info_add, self.info_common,
+                  self.member_buttons):
             b.hide()
 
     def screens_place(self, focus):
@@ -1080,7 +1082,9 @@ class SharedScreens:
         common = m.full_of(chat_id).get("group_in_common_count") if person else 0
         runs = m.my_status(chat_id).get("@type") in ("chatMemberStatusCreator", "chatMemberStatusAdministrator")
         for b, on in ((self.info_open, True), (self.info_mute, not me), (self.info_copy, bool(self.info_link)),
-                      (self.info_contact, person), (self.info_manage, runs), (self.info_common, bool(common))):
+                      (self.info_contact, person), (self.info_manage, runs),
+                      (self.info_add, not m.is_private(chat_id) and m.may_invite(chat_id)),
+                      (self.info_common, bool(common))):
             b.set_visible(on)
         for b, words in ((self.info_mute, "_Unmute" if m.is_muted(chat_id) else "M_ute"),
                          (self.info_contact, "Ch_ange the contact" if m.user_info(chat_id).get("is_contact")
@@ -1148,6 +1152,18 @@ class SharedScreens:
             and m.type_of(chat_id).get("supergroup_id") and (
                 "What they may do...", lambda: self.restrict_member(chat_id, user_id, row.member, again)),
             may and ("Remove...", lambda: self.remove_member(chat_id, user_id, again))]
+
+    def members_added(self, ids):
+        """People who came in by the button on this page: into the list."""
+        gen = self.info_gen
+
+        def got(member):
+            if gen == self.info_gen and self.page() == "info" and (member.get("status") or {}).get("@type") not in (
+                    "chatMemberStatusLeft", "chatMemberStatusBanned"):
+                self.show_members([member], self.members_done)
+        for user_id in ids:
+            self.ask({"@type": "getChatMember", "chat_id": self.info_chat,
+                      "member_id": {"@type": "messageSenderUser", "user_id": user_id}}, got, fail=False)
 
     def member_again(self, chat_id, user_id):
         """After something was done with a member: what their row says

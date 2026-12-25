@@ -25,6 +25,7 @@ class Messages:
         self.recent_stickers = [world.sticker(541, "\U0001F602")]
         self.gifs = [world.animation(542, "cat.mp4")]
         self.voters = {}                # (poll, its choice): who voted for it, besides you
+        self.started = []               # the names of bots that a link may start by itself
         self.next_file = 600
 
     # ----- reading -----
@@ -188,7 +189,8 @@ class Messages:
         mine, failed = m["is_outgoing"], bool(m.get("sending_state"))
         service = kind in ("messageChatAddMembers", "messageChatChangePhoto", "messageCall",
                            "messageForumTopicCreated", "messageSupergroupChatCreate", "messagePinMessage")
-        runs = q["chat_id"] in (NEWS, USERS)
+        runs = (self.supergroups.get(chat["type"].get("supergroup_id")) or {}).get("status", {}).get("@type") in (
+            "chatMemberStatusCreator", "chatMemberStatusAdministrator")
         return dict({
                 "@type": "messageProperties",
                 "can_be_copied": not service, "can_be_forwarded": not service and not failed and m["can_be_saved"],
@@ -241,8 +243,11 @@ class Messages:
 
     # ----- reactions, polls, lists -----
     def do_getMessageAvailableReactions(self, q):
+        secret = self.chat(q["chat_id"])["type"]["@type"] == "chatTypeSecret"
+
         def some(emoji):
-            return [{"@type": "availableReaction", "type": {"@type": "reactionTypeEmoji", "emoji": e}} for e in emoji]
+            return [{"@type": "availableReaction", "type": {"@type": "reactionTypeEmoji", "emoji": e}}
+                    for e in emoji if not secret]
         return {"@type": "availableReactions", "top_reactions": some("\U0001F44D\u2764\U0001F525\U0001F389"),
                 "recent_reactions": some("\U0001F602"),
                 "popular_reactions": some("\U0001F622\U0001F92F\U0001F44F\U0001F64F\U0001F914")}
@@ -619,8 +624,9 @@ class Messages:
 
     def do_editMessageCaption(self, q):
         m = self.message(q)
-        return self.edited(m, dict(m["content"], caption=q.get("caption") or world.text(""),
-                                   show_caption_above_media=q["show_caption_above_media"]))
+        above = {"show_caption_above_media": q["show_caption_above_media"]} if m["content"]["@type"] in (
+            "messagePhoto", "messageVideo", "messageAnimation") else {}
+        return self.edited(m, dict(m["content"], caption=q.get("caption") or world.text(""), **above))
 
     def edited(self, m, content):
         m["content"], m["edit_date"] = content, int(time.time())
@@ -862,7 +868,7 @@ class Messages:
         if "?start=" in name:
             bot, _, start = name.partition("?start=")
             return {"@type": "internalLinkTypeBotStart", "bot_username": bot, "start_parameter": start,
-                    "autostart": False}
+                    "autostart": bot in self.started}
         if name:
             return {"@type": "internalLinkTypePublicChat", "chat_username": name, "draft_text": "",
                     "open_profile": False}

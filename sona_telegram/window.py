@@ -639,6 +639,12 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
 
     def came_chat(self, chat_id):
         self.update_chat(chat_id)
+        if chat_id == self.current_chat and self.rights != self.model.rights_in(chat_id):
+            # You may do more there now, or less: also with its messages.
+            self.properties, self.rights = {}, self.model.rights_in(chat_id)
+            m = self.selected_message()
+            if m is not None:
+                self.want_properties(m["id"])
         if self.page() == "info" and chat_id == self.info_chat:
             self.update_info_buttons()
 

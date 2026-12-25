@@ -39,11 +39,12 @@ class Chats:
         self.cleared = {}       # chat: the last message before it was emptied
         self.secret_chats = {}  # number: its state
         self.folder_links = {}  # folder: the links to it
+        self.main_place = 0     # where "All chats" stands among the folders
         self.basic_groups = world.basic_groups()
         self.supergroups = world.supergroups()
 
     def ready_chats(self):
-        self.after("updateChatFolders", chat_folders=self.folder_infos(), main_chat_list_position=0)
+        self.after("updateChatFolders", chat_folders=self.folder_infos(), main_chat_list_position=self.main_place)
         for g in self.basic_groups.values():
             self.after("updateBasicGroup", basic_group=g)
         for g in self.supergroups.values():
@@ -357,7 +358,7 @@ class Chats:
                 "is_shareable": f.get("is_shareable", False)}
 
     def folders_changed(self):
-        self.send("updateChatFolders", chat_folders=self.folder_infos(), main_chat_list_position=0)
+        self.send("updateChatFolders", chat_folders=self.folder_infos(), main_chat_list_position=self.main_place)
         for chat_id in self.chats:
             self.move(chat_id)
 
@@ -392,6 +393,7 @@ class Chats:
         """Without Telegram Premium "All chats" stays the first one."""
         if not 0 <= q["main_chat_list_position"] <= len(self.folders):
             raise self.error(400, "Invalid main chat list position specified")
+        self.main_place = q["main_chat_list_position"] if self.premium else 0
         self.folders = {n: self.folders[n] for n in q["chat_folder_ids"]}
         self.folders_changed()
 

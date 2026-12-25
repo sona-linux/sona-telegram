@@ -169,7 +169,8 @@ class People:
         self.ask({"@type": "createNewSecretChat", "user_id": user_id}, lambda chat: self.open_chat(chat["id"]))
 
     # ----- members -----
-    def add_members(self, chat_id):
+    def add_members(self, chat_id, then=None):
+        """then(who): with the people who are in it now."""
         def people(ids):
             got = self.choose("Add to " + self.model.chat(chat_id), self.user_items(ids), "_Add", many=True,
                               name="Contacts")
@@ -189,12 +190,16 @@ class People:
                     left.extend(f.get("user_id") for f in result.get("failed_to_add_members") or [])
                     if parts:
                         add(parts.pop(0))
-                    elif not left:
+                        return
+                    if then:
+                        then([i for i in got if i not in left])
+                    if not left:
                         self.announce("Added.")
                     else:
                         self.announce(wording.sentences([
                             "%s could not be added" % wording.user_list(left, self.model),
-                            wording.error_words(wrong[0]) if wrong else "Send them the group's link."]))
+                            wording.error_words(wrong[0]) if wrong else "Send them the link of the %s." % (
+                                "channel" if self.model.kind(chat_id) == "channel" else "group")]))
                 q = {"@type": "addChatMembers", "user_ids": part} if large else {
                     "@type": "addChatMember", "user_id": part[0], "forward_limit": 100}
                 self.app.client.request(dict(q, chat_id=chat_id), answer)

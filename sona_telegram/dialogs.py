@@ -302,12 +302,19 @@ class Dialogs:
             find.grab_focus()
         answer = None
         while self.answer_of(d) == OK:
-            if not picked and not many and lst.get_selected_row() is not None:
-                picked.add(lst.get_selected_row().key)
+            if not many:
+                # Enter in the list presses the button: it means the row you
+                # are on, whatever was chosen before.
+                row = lst.get_selected_row()
+                if row is not None and not shown(row):
+                    focus_first()       # the search hid it: hear another one first
+                    continue
+                picked.clear()
+                picked.update({row.key} if row is not None else ())
             if picked or none or many and not items:
                 answer = [k for k in words_of if k in picked]
                 break
-            self.announce("Choose at least one. Space chooses.")
+            self.announce("Choose at least one. Space chooses." if many else "There is nothing to choose.")
         said = entry.get_text().strip()
         ticked = {key: w.get_active() for key, w in ticks.items()}
         d.destroy()

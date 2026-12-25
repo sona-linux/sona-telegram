@@ -129,7 +129,9 @@ class Manage:
             if may("can_change_info"):
                 self.add_button(box, "Reactions to messages: %s..." % self.reactions_words(chat_id),
                                 lambda: self.set_reactions(chat_id))
-            if sid and kind == "group" and may("can_change_info"):
+            # (Where there are topics, or comments to a channel, they do.)
+            if sid and kind == "group" and may("can_change_info") and not (
+                    m.is_forum(chat_id) or full.get("linked_chat_id")):
                 self.add_check(box, "New members see the old messages", full.get("is_all_history_available"),
                                lambda on: self.ask({"@type": "toggleSupergroupIsAllHistoryAvailable",
                                                     "supergroup_id": sid, "is_all_history_available": on},
@@ -286,6 +288,7 @@ class Manage:
         def switch(number):
             self.ask({"@type": "toggleSupergroupIsForum", "supergroup_id": number, "is_forum": on,
                       "has_forum_tabs": False, "has_forum_sidebar": False},
+                     lambda _r: self.redraw_page("Manage " + self.model.chat(chat_id)),
                      done="Topics are %s." % ("on" if on else "off"))
         sid = self.model.type_of(chat_id).get("supergroup_id")
         if sid:

@@ -31,6 +31,16 @@ STYLE_WORDS = {"bold": "Bold", "italic": "Italic", "underline": "Underlined", "s
                "mono": "Like code", "spoiler": "Hidden", "quote": "Quote"}
 
 
+def same_reply(one, other):
+    """Whether two replies (InputMessageReplyTo objects, or None) are to
+    the same words of the same message."""
+    def key(reply):
+        reply = reply or {}
+        return (reply.get("message_id", 0), reply.get("chat_id", 0),
+                wording.text_of((reply.get("quote") or {}).get("text")))
+    return key(one) == key(other)
+
+
 class Writing:
     """The message box (a part of window.Window)."""
 
@@ -119,10 +129,7 @@ class Writing:
         draft = self.model.draft(self.current_chat)
         content = (draft or {}).get("content") or {}
         self.fill_box(content.get("text") if content.get("@type") == "draftMessageContentText" else None)
-        reply = (draft or {}).get("reply_to") or {}
-        if reply.get("@type") == "inputMessageReplyToMessage" and reply.get("message_id"):
-            self.reply_to = reply["message_id"]
-            self.show_state("Replying to a message.", "Message, replying")
+        self.draft_reply((draft or {}).get("reply_to") or {})
         self.update_writing()
         # Also the message that a bot wants an answer to, when it is not
         # answered yet.
@@ -136,6 +143,25 @@ class Writing:
             self.app.client.request({"@type": "getMessage", "chat_id": self.current_chat,
                                      "message_id": chat["reply_markup_message_id"]}, got)
         self.commands_wanted()
+
+    def draft_reply(self, reply):
+        """What the draft is a reply to: a message here or in another
+        chat, perhaps some of its words. Telegram says whose it is."""
+        number, turn = reply.get("message_id"), self.turn
+        if not number:
+            return
+        self.reply_to, self.reply_chat, self.reply_quote = number, reply.get("chat_id", 0), reply.get("quote")
+        self.show_state("Replying to a message.", "Message, replying")
+
+        def got(m):
+            if turn != self.turn or self.reply_to != number:
+                return
+            if m.get("@type") == "message":
+                self.show_reply(m, self.reply_quote)
+            elif m.get("code") == 404:
+                self.stop_reply_edit(quiet=True)        # it was deleted
+        self.app.client.request({"@type": "getMessage", "chat_id": self.reply_chat or self.current_chat,
+                                 "message_id": number}, got)
 
     def writing_left(self):
         if self.app.recorder.recording or self.record_pending:
@@ -155,12 +181,12 @@ class Writing:
         old = self.model.draft(chat_id)
         before = wording.text_of(((old or {}).get("content") or {}).get("text"))
         # (That a bot wants an answer is no draft of yours.)
-        replies = bool(self.reply_to) and (bool(formatted["text"]) or not self.forced)
-        if formatted["text"] == before and bool(old and old.get("reply_to")) == replies:
+        reply = self.reply_object() if formatted["text"] or not self.forced else None
+        if formatted["text"] == before and same_reply(reply, (old or {}).get("reply_to")):
             return
         draft = None
-        if formatted["text"] or replies:
-            draft = {"@type": "draftMessage", "reply_to": self.reply_object(), "date": int(time.time()),
+        if formatted["text"] or reply:
+            draft = {"@type": "draftMessage", "reply_to": reply, "date": int(time.time()),
                      "content": {"@type": "draftMessageContentText", "text": formatted,
                                  "link_preview_options": {"@type": "linkPreviewOptions"}},
                      "effect_id": 0}

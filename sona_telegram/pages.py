@@ -176,7 +176,7 @@ class Pages:
         if self.place() in keys.LEFT_PLACES or page not in KEPT + ("chat",):
             self.under = [("left", None)]
         elif page == "chat":
-            self.under = [("chat", None)]
+            self.under = [("chat", self.composer.is_focus())]       # whether you were writing
         else:
             self.under.append((page, getattr(self, "keep_" + page)()))
 
@@ -191,6 +191,9 @@ class Pages:
         what, kept = self.under.pop() if self.under else ("left", None)
         if what in KEPT:
             getattr(self, "bring_" + what)(kept)
+        elif what == "chat" and self.current_chat and kept and self.write_row.get_visible():
+            self.show_right("chat")
+            self.composer.grab_focus()
         elif what == "chat" and self.current_chat:
             self.focus_messages()
         else:

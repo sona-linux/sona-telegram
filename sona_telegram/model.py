@@ -273,6 +273,12 @@ class Model:
         """What you are in a group or channel (a chatMemberStatus)."""
         return self.group_of(chat_id).get("status") or {}
 
+    def rights_in(self, chat_id):
+        """All that says what you may do in a chat, to see that it changed."""
+        chat = self.chats.get(chat_id) or {}
+        return (self.my_status(chat_id), chat.get("permissions"), chat.get("has_protected_content"),
+                self.options.get("is_premium"))
+
     def may(self, chat_id, right):
         """Whether you may do something in a group or channel: as its owner,
         or by a right of an admin (can_pin_messages...)."""

@@ -19,7 +19,7 @@ import zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import driver  # noqa: E402
-from standin_world import ALICE, CAROL  # noqa: E402
+from standin_world import ALICE, CAROL, NEWS  # noqa: E402
 
 
 def text_of(q):
@@ -314,6 +314,10 @@ def pasting(r):
 def forms(r):
     """A poll, a quiz, a place, a contact."""
     r.key("alt+shift+a")
+    if "Poll..." in r.entries(key=""):
+        driver.fail("two people are offered a poll, which Telegram does not have for them")
+    r.open_chat("Book Club")
+    r.key("alt+d", "alt+shift+a")
     r.choose("Poll...", key="")
     r.expect("FOCUS text|Question", "a poll")
     r.type("Tea or coffee?")
@@ -347,7 +351,24 @@ def forms(r):
     r.expect("SAY Poll sent.", "sent")
     r.requested("sendMessage", lambda q: q["input_message_content"].get("type", {}).get(
         "@type") == "inputPollTypeQuiz" and q["input_message_content"]["type"]["correct_option_ids"] == [0], "a quiz")
-    r.key("alt+shift+a")
+    r.open_chat("Sona News, channel")
+    r.key("alt+d", "alt+shift+a")
+    r.choose("Poll...", key="")
+    r.expect("FOCUS text|Question", "a poll in a channel")
+    if any("Nobody sees who voted" in x for x in r.go_round()):
+        driver.fail("in a channel nobody ever sees who voted, but it is asked")
+    r.type("Which day?")
+    r.press_to("Tab", "text|Choices, one on each line", 12)
+    r.type("Monday")
+    r.key("Return")
+    r.type("Friday")
+    r.tab_to("button|Send")
+    r.key("Return")
+    r.expect("SAY Poll sent.", "sent")
+    r.requested("sendMessage", lambda q: q["chat_id"] == NEWS and q["input_message_content"]["is_anonymous"],
+                "nobody sees who voted")
+    r.open_chat("Alice Example")
+    r.key("alt+d", "alt+shift+a")
     r.choose("Place...", key="")
     r.expect("FOCUS text|Where", "a place")
     r.type("here")

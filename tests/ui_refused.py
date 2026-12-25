@@ -106,28 +106,6 @@ def reader(r):
     r.key("Escape", "Escape")
 
 
-def secret(r):
-    """A secret chat waits for the other one, and ends."""
-    r.open_chat("Alice Example")
-    r.tab_to("button|More options", back=True)
-    r.choose("Secret chat", key="space")
-    r.requested("createNewSecretChat", what="a secret chat")
-    r.expect("FOCUS text|Message", "ready")
-    made = [q for q in r.asked("openChat")][-1]["chat_id"]
-    number = made + 2000000000000
-
-    def state(kind):
-        r.inject({"@type": "updateSecretChat", "secret_chat": {
-            "@type": "secretChat", "id": number, "user_id": ALICE, "is_outbound": True, "state": {"@type": kind}}})
-        time.sleep(0.4)
-    state("secretChatStatePending")
-    r.key("alt+d")
-    r.expect("SAY They have to be online once to start the secret chat.", "it waits for them")
-    state("secretChatStateClosed")
-    r.key("alt+d")
-    r.expect("SAY This secret chat has ended.", "they ended it")
-
-
 def starting(r):
     """A bot that you never wrote to."""
     r.key("ctrl+n")
@@ -144,61 +122,24 @@ def starting(r):
     r.expect("SAY Started.", "said")
 
 
-def bot_buttons(r):
-    """What a bot can ask for, under the message box."""
-    r.open_chat("Quiz Bot")
-
-    def keyboard(*buttons, **more):
-        r.inject({"@type": "updateChatReplyMarkup", "chat_id": BOT, "reply_markup_message": world.msg(
-            M(1500), BOT, BOT, world.plain("What now?"), 0, reply_markup=dict({
-                "@type": "replyMarkupShowKeyboard", "resize_keyboard": True, "input_field_placeholder": "", "rows": [
-                    [{"@type": "keyboardButton", "text": words, "style": {"@type": "buttonStyleDefault"},
-                      "type": dict({"@type": "keyboardButtonType" + kind}, **fields)}]
-                    for words, kind, fields in buttons]}, **more))})
-        time.sleep(0.4)
-        r.to_box()
-        r.press_to("Tab", "button|" + buttons[0][0], 12)
-    keyboard(("My number", "RequestPhoneNumber", {}), ("Where I am", "RequestLocation", {}),
-             ("A poll", "RequestPoll", {"force_regular": False, "force_quiz": False}),
-             ("The shop", "WebApp", {"url": "https://shop.example"}))
-    r.key("space")
-    r.expect("FOCUS button|Cancel", "a bot that wants your phone number: a question first")
-    r.tab_to("button|Send", back=True)
-    r.key("Return")
-    r.expect("SAY Your number was sent.", "sent")
-    r.requested("sendMessage", lambda q: q["chat_id"] == BOT and q["input_message_content"].get("contact", {}).get(
-        "phone_number") == world.PHONE, "to the bot")
-    r.press_to("Tab", "button|My number", 12)
-    r.key("Right", "space")
-    r.expect("FOCUS text|Where", "one that wants to know where you are")
-    r.key("Escape")
-    r.press_to("Tab", "button|Where I am", 12)
-    r.key("Right", "space")
-    r.expect("FOCUS text|Question", "one that wants a poll")
-    r.key("Escape")
-    r.press_to("Tab", "button|A poll", 12)
-    r.key("Right", "space")
-    r.expect("SAY This button needs one of Telegram's own programs.", "and one that can't be done here")
-    keyboard(("Yes", "Text", {}), one_time=True)
-    r.key("Escape")
-    r.expect("FOCUS text|Message", "Escape on its buttons: the message box")
-    r.press_to("Tab", "button|Yes", 12)
-    r.key("space")
-    r.requested("sendMessage", lambda q: q["input_message_content"].get("text", {}).get("text") == "Yes", "an answer")
-    r.expect("FOCUS text|Message", "the box again")
-    for _ in range(12):
-        r.key("Tab")
-        if r.last_focus().startswith("button|Yes"):
-            driver.fail("buttons for one time are still there")
-    print("ok: buttons for one time go after they were pressed")
-    r.new(BOT, 1600, "What is your name?", BOT, reply_markup={
-        "@type": "replyMarkupForceReply", "is_personal": True, "input_field_placeholder": "Your name"})
-    time.sleep(0.3)
-    r.inject({"@type": "updateChatReplyMarkup", "chat_id": BOT, "reply_markup_message": world.msg(
-        M(1600), BOT, BOT, world.plain("What is your name?"), 0, reply_markup={
-            "@type": "replyMarkupForceReply", "is_personal": True, "input_field_placeholder": "Your name"})})
-    r.expect("FOCUS text|Message, replying to Quiz Bot", "a question that wants an answer: replying to it")
-    r.key("Escape")
+def promoted(r):
+    """You become an admin while the chat is open: at once you may do
+    more with its messages; and less, when that is over."""
+    r.open_chat("Sona News Chat")
+    if "Delete..." in r.entries():
+        driver.fail("a member may delete what others wrote")
+    group_is(r, 201, world.ALL_ADMIN)
+    r.wait_for(lambda: len(r.asked("getMessageProperties", lambda q: q["chat_id"] == TALK)) > 1,
+               "what may be done with the message is asked again")
+    r.settle()
+    if "Delete..." not in r.entries() or "Pin..." not in r.entries():
+        driver.fail("an admin does not get more than a member")
+    print("ok: as an admin you may do more")
+    group_is(r, 201, world.MEMBER)
+    time.sleep(0.5)
+    if "Delete..." in r.entries():
+        driver.fail("somebody who is no admin any more still may delete")
+    print("ok: and less, when that is over")
 
 
 def recording(r):
@@ -245,7 +186,7 @@ def not_with_this(r):
 
 def run(r):
     r.open()
-    driver.through(r, no_chat, no_words, blocked, reader, secret, starting, bot_buttons, recording, not_with_this)
+    driver.through(r, no_chat, no_words, blocked, reader, promoted, starting, recording, not_with_this)
 
 
 if __name__ == "__main__":

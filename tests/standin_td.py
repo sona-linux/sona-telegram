@@ -276,9 +276,11 @@ class Standin(Chats, Messages, People, Account):
             elif obj.get("@type") == "standinSet":
                 # A part of its world, changed without a word.
                 if "key" in obj:
-                    getattr(self, obj["what"])[obj["key"]] = obj["value"]
+                    key = tuple(obj["key"]) if isinstance(obj["key"], list) else obj["key"]
+                    getattr(self, obj["what"])[key] = obj["value"]
                 else:
-                    setattr(self, obj["what"], obj["value"])
+                    old = getattr(self, obj["what"])
+                    setattr(self, obj["what"], set(obj["value"]) if isinstance(old, set) else obj["value"])
             else:
                 if obj.get("@type") == "updateSupergroup":
                     self.supergroups[obj["supergroup"]["id"]] = obj["supergroup"]

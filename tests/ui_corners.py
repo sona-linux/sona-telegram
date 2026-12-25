@@ -260,10 +260,13 @@ def pinning(r):
     """Pinned for everybody in a channel, and in your own notes."""
     r.open_chat("Sona News, channel")
     r.choose("Pin...")
-    r.expect("FOCUS button|Cancel", "pinning in a channel asks how")
-    r.tab_to("button|Pin quietly", back=True)
+    r.expect("FOCUS button|Cancel", "pinning in a channel asks")
+    r.tab_to("button|Pin it", back=True)
+    if any("Pin" in w and "Pin it" not in w for w in r.go_round()):
+        driver.fail("a channel, where nobody is told of it, asks whether to tell everybody")
+    r.press_to("Tab", "button|Pin it", 4)
     r.key("Return")
-    r.requested("pinChatMessage", lambda q: q["chat_id"] == NEWS and q["disable_notification"], "quietly")
+    r.requested("pinChatMessage", lambda q: q["chat_id"] == NEWS and not q["only_for_self"], "for everybody")
     r.expect("SAY Pinned.", "said")
     r.options("Pinned messages...")
     r.expect("TITLE Pinned messages", "all that is pinned")

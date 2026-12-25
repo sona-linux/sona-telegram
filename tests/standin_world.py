@@ -135,6 +135,9 @@ ADMIN = {"@type": "chatMemberStatusAdministrator", "can_be_edited": False,
          "rights": rights("can_manage_chat", "can_delete_messages", "can_invite_users", "can_pin_messages")}
 
 
+ALL_ADMIN = dict(ADMIN, rights=ALL_RIGHTS)
+
+
 def member(uid, status):
     return {"@type": "chatMember", "member_id": user_id(uid), "inviter_user_id": 0,
             "joined_chat_date": NOW - DAY, "status": status}

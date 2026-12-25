@@ -182,7 +182,7 @@ class Actions:
         secret = self.model.is_secret(m["chat_id"])
         marks = can.get("can_mark_tasks_as_done") and self.model.options.get("is_premium")
         return [
-            not service and ("React...", self.react_clicked),
+            not service and not secret and ("React...", self.react_clicked),
             (can.get("can_get_viewers") or can.get("can_get_read_date")) and ("Seen by...", lambda: self.seen_by(m)),
             None,
             not service and writes and ("Reply", self.key_reply, keys.shortcut("reply")),
