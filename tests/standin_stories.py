@@ -15,6 +15,7 @@ class Stories:
         self.story_lists = {world.DAVE: HIDDEN}
         self.stories_told = set()               # the lists that were loaded
         self.may_post = {"@type": "canPostStoryResultOk", "story_count": 3}
+        self.channels_to_post = [NEWS]          # that you may post some for
         self.close_friends = []
         self.post_fails = ""                    # why a story is not posted
         for there in self.stories.values():
@@ -39,8 +40,11 @@ class Stories:
             (send or self.after)("updateChatActiveStories", active_stories=self.active_stories(chat_id))
 
     def new_story(self, s):
-        """Somebody posted one."""
+        """Somebody posted one. Telegram's library tells of the chat
+        first."""
         chat_id = s["poster_chat_id"]
+        if chat_id > 0:
+            self.do_createPrivateChat({"user_id": chat_id})
         self.stories.setdefault(chat_id, []).append(s)
         self.active.setdefault(chat_id, []).append(s["id"])
         self.tell_stories(chat_id, self.send)
@@ -125,7 +129,7 @@ class Stories:
         return self.may_post
 
     def do_getChatsToPostStories(self, q):
-        return self.some_chats([NEWS])
+        return self.some_chats(self.channels_to_post)
 
     def do_getCloseFriends(self, q):
         return {"@type": "users", "total_count": len(self.close_friends), "user_ids": self.close_friends}
@@ -211,7 +215,8 @@ class Stories:
         return {"@type": "stories", "total_count": len(there), "stories": after[:min(q["limit"], 3)]}
 
     def do_getChatPostedToChatPageStories(self, q):
-        return self.some_stories(q, [s for s in self.stories.get(q["chat_id"], []) if s["is_posted_to_chat_page"]])
+        return self.some_stories(q, [s for s in self.stories.get(q["chat_id"], [])
+                                     if s.get("is_posted_to_chat_page")])
 
     def do_getChatArchivedStories(self, q):
         if q["chat_id"] not in (ME, NEWS):

@@ -88,6 +88,8 @@ def playing(r):
                  "list item|Reading Music, by The Quiet Band, 3 minutes 5 seconds"])
     r.key("Return")
     r.expect("PLAY ", "Enter plays the music here")
+    r.key("Return")
+    r.expect("SAY Paused.", "Enter again: a pause")
     r.key("Escape")
     r.expect("SAY Stopped.", "Escape stops it")
     r.key("alt+p")

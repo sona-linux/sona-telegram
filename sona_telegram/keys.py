@@ -111,8 +111,8 @@ SEARCH = [
 ]
 MESSAGES = [
     ("Return", "reply", "reply to the message"),
-    ("space", "activate", "play a voice message, music or the sound of a video, open a photo or a file, vote in a "
-     "poll"),
+    ("space", "activate", "play a voice message, music or the sound of a video, and pause it; open a photo or a file; "
+     "vote in a poll"),
     ("BackSpace", "edit", "edit your own message"),
     ("Delete", "delete", "delete it, after a question"),
     ("alt+f", "forward_message", "forward it"),
@@ -346,7 +346,7 @@ IN A CHAT, ANYWHERE
 STORIES
 Stories, above your chats, says how many chats have some. Enter shows those chats, and Enter on one shows its stories, a row for each: what it is, its words, its links, and when it was posted.
 The story you are on counts as seen, and whoever posted it can see that.
-Enter: shows the photo, or plays the sound of the video. Enter again stops it.
+Enter: shows the photo, or plays the sound of the video. Enter again pauses it, and Escape stops it.
 Typing: your answer goes into the box under the stories. Enter sends it.
 The menu key: react to it, copy or translate its words, send it to somebody, and more. For your own: who has seen it, who can see it, and deleting it.
 Next, under the stories, goes to the next chat with new ones.
@@ -363,7 +363,7 @@ Alt+K: the list of kinds. Alt+F: the Search box. Tab and Shift+Tab go through th
 Under the list of kinds is a button for each kind. Tab comes to them once; the Left and Right arrows go from one to the next, and Enter or Space shows that kind. The one shown says it is pressed.
 In the list of what was shared, each item says what it is first, then who sent it and when. Files say their name and size, links their title and address, music its title, performer and length, voice messages who sent them, when, and how long they are.
 More are loaded as you go down. At the end, you hear that it is the end of the list.
-Enter: open it, or play it. Voice messages, music and the sound of videos play here. Escape stops them.
+Enter: open it, or play it. Voice messages, music and the sound of videos play here: Enter again pauses them, and Escape stops them.
 Control+O: open it with the usual program. Control+S: save it in your Downloads folder. Control+L: copy the link, for links.
 Control+G: go to the message in the chat.
 F2: say the item again.

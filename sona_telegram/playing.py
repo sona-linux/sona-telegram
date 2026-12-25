@@ -48,7 +48,11 @@ class Playing:
 
     # ----- playing -----
     def play_here(self, m, quiet=False):
-        """A voice message, music, or the sound of a video."""
+        """A voice message, music, or the sound of a video. While it
+        plays: pauses it, and goes on, as in Unigram."""
+        if self.plays_now(m) and not quiet:
+            self.key_play_pause()
+            return
         what = "story" if m.get("@story") else PLAYS.get((m.get("content") or {}).get("@type"), "sound")
         speed = self.app.settings["speed"] if is_voice(m) else 1.0
 
@@ -84,6 +88,13 @@ class Playing:
         number here: that you saw it was told already.)"""
         if m["id"]:
             self.app.client.request({"@type": "openMessageContent", "chat_id": m["chat_id"], "message_id": m["id"]})
+
+    def plays_now(self, m):
+        """Whether this message, or story, is the one that plays, or is
+        paused."""
+        def which(x):
+            return x["chat_id"], x["id"], x.get("@story")
+        return bool(self.app.player.playing and self.now_playing) and which(self.now_playing) == which(m)
 
     def next_voice(self, m):
         """The voice message after this one, when it is new too."""

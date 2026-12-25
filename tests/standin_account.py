@@ -11,7 +11,8 @@ class Account:
     def start_account(self):
         self.bio = "Tester of things"
         self.birthdate = None
-        self.scopes = {s: {"@type": "scopeNotificationSettings", "mute_for": 0, "show_preview": True} for s in SCOPES}
+        self.scopes = {s: {"@type": "scopeNotificationSettings", "mute_for": 0, "show_preview": True,
+                           "use_default_mute_stories": True, "show_story_poster": True} for s in SCOPES}
         self.privacy = {}
         self.blocked = [user_id(DAVE)]
         self.password = PASSWORD

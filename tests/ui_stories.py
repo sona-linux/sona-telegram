@@ -14,7 +14,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import driver  # noqa: E402
 import standin_world as world  # noqa: E402
-from standin_world import ALICE, BOB, CAROL, DAVE, ME, NEWS  # noqa: E402
+from standin_world import ALICE, BOB, CAROL, ME, NEWS  # noqa: E402
+from ui_writing import make_files  # noqa: E402
 
 TREE = "list item|Photo: Our tree is up. Link: https://sonalinux.com/christmas. "
 SNOW = "list item|Video, 15 seconds: Snow at last, see @bob_example. For close friends. "
@@ -29,8 +30,13 @@ def to_stories(r):
     r.key("alt+1", "Home")
     r.on("list item|Stories, ", "the row above the chats")
     r.key("Return")
-    r.expect("TITLE Stories", "opens the page")
-    r.on("list item|Mine, ", "yours first")
+    r.both("TITLE Stories", "FOCUS list item|", "opens the page")
+
+
+def row_says(r, words, what):
+    """The row the keyboard is on has other words now."""
+    r.key("Tab", "shift+Tab")
+    r.on("list item|" + words, what)
 
 
 def whose(r):
@@ -67,15 +73,20 @@ def looking(r):
     r.expect("SAY Downloading", "Enter on a video")
     r.expect("PLAY ", "plays its sound")
     r.expect("SAY Playing. Escape stops.", "said")
-    r.tab_order(["button|Stop playing"])
+    r.tab_order(["button|Pause"])
     r.key("space")
-    r.expect("SAY Stopped.", "and stops it")
+    r.expect("SAY Paused.", "the button pauses it")
     r.key("shift+Tab", "Tab")
-    r.expect("FOCUS button|Play", "the button says Play again")
+    r.expect("FOCUS button|Go on", "and says so")
     r.key("shift+Tab", "Return")
-    r.expect("SAY Playing.", "again")
+    r.expect("SAY Playing.", "Enter goes on")
     r.key("Return")
-    r.expect("SAY Stopped.", "Enter stops it too")
+    r.expect("SAY Paused.", "Enter pauses it too")
+    r.key("Escape")
+    r.expect("SAY Stopped.", "Escape stops it")
+    r.tab_order(["button|Play"])
+    r.key("shift+Tab")
+    r.on(SNOW, "still at the story")
     r.choose("Open in another program")
     r.expect("OPEN story-12.mp4", "the picture, with the usual program")
     r.key("Up", "Return")
@@ -259,7 +270,7 @@ def hiding(r):
     r.key("ctrl+9")
     r.expect("FOCUS list item|", "the archive")
     r.key("Home")
-    r.on("list item|Hidden stories, 1 chat, 1 with new ones", "it has the hidden ones on top")
+    r.press_to("Down", "list item|Hidden stories, 1 chat, 1 with new ones", 2, "it has the hidden ones on top")
     r.key("Return")
     r.expect("TITLE Hidden stories", "Enter shows them")
     r.key("Escape")
@@ -344,15 +355,15 @@ def mine(r):
     r.key("Return")
     r.requested("editStory", lambda q: q["story_id"] == 21 and q["caption"]["text"] == "My new desk at home", "changed")
     r.expect("SAY Changed.", "said")
-    r.on("list item|Photo: My new desk at home. ", "and in the row")
+    row_says(r, "Photo: My new desk at home. ", "and in the row")
     r.choose("Who can see it...")
-    r.expect("FOCUS combo box|Who can see it", "who")
+    r.expect("FOCUS toggle button|Who can see it: Everybody", "who")
     r.key("Down")
     r.tab_to("button|Save")
     r.key("Return")
     r.requested("setStoryPrivacySettings", lambda q: q["story_id"] == 21 and q["privacy_settings"]["@type"]
                 == "storyPrivacySettingsContacts", "only your contacts")
-    r.on("list item|Photo: My new desk at home. Your contacts can see it. ", "and in the row")
+    row_says(r, "Photo: My new desk at home. Your contacts can see it. ", "and in the row")
     r.choose("Keep it on the profile")
     r.expect("SAY It stays on the profile.", "kept")
     r.choose("Save")
@@ -374,9 +385,135 @@ def mine(r):
     r.key("Escape")
 
 
+def may_post(r, kind, **more):
+    """What Telegram says when it is asked whether you can post one."""
+    r.inject({"@type": "standinSet", "what": "may_post", "value": dict({"@type": "canPostStoryResult" + kind}, **more)})
+    time.sleep(0.4)
+
+
+def post_it(r):
+    """The button at the end, after Cancel."""
+    r.tab_to("button|Cancel")
+    r.tab_order(["button|Post"])
+    r.key("Return")
+
+
+def post(r):
+    """A new one: which photo, its words, who sees it."""
+    folder = os.path.join(r.tmp, "home", "Pictures")
+    make_files(folder)
+    r.key("alt+1", "Home")
+    r.choose("New story...")
+    r.choose_file(os.path.join(folder, "notes.txt"))
+    r.expect("SAY Only photos can be a story from here.", "a file that is no photo")
+    to_stories(r)
+    r.button("New story...")
+    r.choose_file(os.path.join(folder, "a.png"))
+    r.expect("FOCUS text|Words with it", "a window for the rest")
+    r.type("Snow " * 45)
+    post_it(r)
+    r.expect("SAY At most 200 letters. These are 224.", "too many words")
+    r.press_to("Tab", "text|Words with it", 8)
+    r.key("ctrl+a")
+    r.type("A *new* day")
+    r.tab_order(["toggle button|Post it as: Sam Tester", "toggle button|Who can see it: Everybody",
+                 "check box|Keep it on the profile after that", "check box|Others may save it and pass it on"])
+    r.key("space")
+    r.press_to("shift+Tab", "toggle button|Who can see it", 3)
+    r.key("Down")
+    post_it(r)
+    q = r.requested("postStory", lambda q: q["chat_id"] == ME, "posted")
+    if (q["privacy_settings"]["@type"], q["active_period"], q["is_posted_to_chat_page"], q["protect_content"]) != (
+            "storyPrivacySettingsContacts", 86400, False, True) or not q["content"]["photo"]["path"].endswith(".jpg"):
+        driver.fail("another story: %s" % q)
+    r.expect("SAY Posting your story.", "said")
+    r.expect("SAY Your story is there for others now.", "and that it is there")
+    r.press_to("shift+Tab", "list item|", 6)
+    r.key("Home")
+    r.on("list item|Mine, 2 stories", "in the list")
+    r.key("Return")
+    r.expect("TITLE My stories", "yours")
+    r.key("Down")
+    r.expect("FOCUS list item|Photo: A new day. Your contacts can see it.", "the new one")
+    if len([x for x in r.lines()[-3:] if "Being posted" in x]):
+        driver.fail("the one on its way is still there")
+    r.key("Down")
+    r.never("FOCUS", 0.5)
+    # Only for some people, who are asked for.
+    for kind, name in (("My close friends", "Your close friends"), ("People I choose", "People who can see it")):
+        r.button("New story...")
+        r.choose_file(os.path.join(folder, "b.png"))
+        r.expect("FOCUS text|Words with it", "another one")
+        r.tab_to("toggle button|Who can see it")
+        r.press_to("Down", "toggle button|Who can see it: " + kind, 4)
+        post_it(r)
+        r.expect("FOCUS list item|Alice Example", name)
+        r.key("space", "Return")
+        r.expect("SAY Your story is there for others now.", "there")
+        r.press_to("shift+Tab", "list item|", 6)
+    r.requested("setCloseFriends", lambda q: q["user_ids"] == [ALICE], "Alice is a close friend now")
+    r.requested("postStory", lambda q: q["privacy_settings"]["@type"] == "storyPrivacySettingsCloseFriends",
+                "for the close friends")
+    r.requested("postStory", lambda q: q["privacy_settings"] == {
+        "@type": "storyPrivacySettingsSelectedUsers", "user_ids": [ALICE]}, "for the chosen ones")
+    r.key("Escape")
+
+
+def limits(r):
+    """Telegram does not take it."""
+    folder = os.path.join(r.tmp, "home", "Pictures")
+    r.inject({"@type": "standinSet", "what": "post_fails", "value": "STORY_SEND_FAILED"})
+    time.sleep(0.4)
+    r.key("alt+1", "Home")
+    r.choose("New story...")
+    r.choose_file(os.path.join(folder, "a.png"))
+    r.expect("FOCUS text|Words with it", "one that goes wrong")
+    post_it(r)
+    r.expect("SAY Your story was not posted. Telegram said: story send failed.", "said")
+    r.inject({"@type": "standinSet", "what": "post_fails", "value": ""})
+    # You may post none yourself, but the channel may.
+    may_post(r, "PremiumNeeded")
+    r.choose("New story...")
+    r.choose_file(os.path.join(folder, "a.png"))
+    r.expect("FOCUS text|Words with it", "for the channel only")
+    r.tab_order(["check box|Keep it on the profile after that"])
+    r.key("space")
+    may_post(r, "BoostNeeded")
+    post_it(r)
+    r.expect("SAY This chat needs more boosts from its members before it can have stories.", "not that either")
+    may_post(r, "WeeklyLimitExceeded", retry_after=7200)
+    r.inject({"@type": "standinSet", "what": "channels_to_post", "value": []})
+    time.sleep(0.4)
+    r.choose("New story...")
+    r.expect("SAY You have posted as many stories as Telegram allows this week. You can post the next one in 2 hours.",
+             "none at all: said at once")
+    may_post(r, "Ok", story_count=3)
+    # With Premium: for how long. And for nobody at all any more.
+    r.inject({"@type": "updateOption", "name": "is_premium", "value": {"@type": "optionValueBoolean", "value": True}})
+    time.sleep(0.4)
+    r.choose("New story...")
+    r.choose_file(os.path.join(folder, "a.png"))
+    r.expect("FOCUS text|Words with it", "with Premium")
+    r.tab_to("toggle button|How long it is there: A day")
+    r.key("Down")
+    post_it(r)
+    r.requested("postStory", lambda q: q["active_period"] == 2 * 86400, "for two days")
+    r.expect("SAY Your story is there for others now.", "there")
+    to_stories(r)
+    r.button("My close friends...")
+    r.expect("FOCUS list item|Alice Example", "your close friends")
+    r.key("space")
+    r.expect("SAY Not chosen. 0 in all.", "none of them any more")
+    r.key("Return")
+    r.requested("setCloseFriends", lambda q: q["user_ids"] == [], "and saved so")
+    r.expect("SAY Saved.", "said")
+    r.key("Escape")
+
+
 def run(r):
     r.open()
-    driver.through(r, whose, looking, what_to_do, answering, in_a_chat, slowly, profile, hiding, news, next_ones, mine)
+    driver.through(r, whose, looking, what_to_do, answering, in_a_chat, slowly, profile, hiding, news, next_ones, mine,
+                   post, limits)
 
 
 if __name__ == "__main__":

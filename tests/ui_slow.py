@@ -194,8 +194,8 @@ def pictures(r):
     r.expect("Video", "a video", kind="SAY")
     r.key("alt+2", "space")
     r.expect("PLAY ", "Space plays its sound")
-    r.key("space")
-    r.expect("SAY Stopped.", "and stops it")
+    r.key("Escape")
+    r.expect("SAY Stopped.", "Escape stops it")
     r.choose("Open in another program")
     r.expect("OPEN video-", "the menu opens it with the usual program")
     r.new(ALICE, 1108, {"@type": "messageContact", "contact": {

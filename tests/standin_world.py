@@ -180,7 +180,9 @@ def users():
 def notify(mute=None):
     """A chat's notification settings: like the others, or muted."""
     return {"@type": "chatNotificationSettings", "use_default_mute_for": mute is None, "mute_for": mute or 0,
-            "use_default_sound": True, "use_default_show_preview": True, "show_preview": True}
+            "use_default_sound": True, "use_default_show_preview": True, "show_preview": True,
+            "use_default_mute_stories": True, "use_default_story_sound": True, "use_default_show_story_poster": True,
+            "use_default_disable_pinned_message_notifications": True, "use_default_disable_mention_notifications": True}
 
 
 def a_chat(chat_id, title, kind, read=0, unread=0, **more):

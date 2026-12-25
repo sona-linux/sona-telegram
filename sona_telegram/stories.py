@@ -46,6 +46,11 @@ def as_message(story):
             "@story": story.get("id")}
 
 
+def has_sound(story):
+    content = story.get("content") or {}
+    return content.get("@type") == "storyContentVideo" and not (content.get("video") or {}).get("is_animation")
+
+
 class Stories:
     """Stories (a part of window.Window)."""
 
@@ -347,27 +352,21 @@ class Stories:
         opens, react = lst.buttons.get_children()[:2]
         kind = (s.get("content") or {}).get("@type")
         words = "Show the photo" if kind == "storyContentPhoto" else "Open"
-        if kind == "storyContentVideo":
-            words = "Stop playing" if self.playing_story(s) else "Play"
+        if self.plays_now(as_message(s)):
+            words = "Go on" if self.app.player.paused else "Pause"
+        elif has_sound(s):
+            words = "Play"
         if opens.get_label() != words:
             opens.set_label(words)
         react.set_visible(s.get("poster_chat_id") != self.model.me)
 
-    def playing_story(self, s):
-        now = self.now_playing or {}
-        return (self.app.player.playing and now.get("@story") == s.get("id")
-                and now.get("chat_id") == s.get("poster_chat_id"))
-
     def activate_story(self, key):
-        """Enter: a photo is shown, a video plays."""
+        """Enter: a photo is shown; a video plays, and pauses."""
         s = self.shown_story(key)
         if s is None:
             return
         kind = (s.get("content") or {}).get("@type")
-        if self.playing_story(s):
-            self.stop_playing()
-            self.announce("Stopped.")
-        elif kind == "storyContentVideo" and not ((s["content"].get("video") or {}).get("is_animation")):
+        if has_sound(s):
             self.play_here(as_message(s))
         elif kind in ("storyContentVideo", "storyContentPhoto"):
             self.open_attachment(as_message(s))
@@ -390,9 +389,10 @@ class Stories:
         video, photo = kind == "storyContentVideo", kind == "storyContentPhoto"
         chosen = s.get("chosen_reaction_type")
         return [
-            video and ("Stop playing" if self.playing_story(s) else "Play", lambda: self.activate_story(key), "Enter"),
+            has_sound(s) and ("Play" if not self.plays_now(as_message(s)) else "Go on" if self.app.player.paused
+                              else "Pause", lambda: self.activate_story(key), "Enter"),
             (video or photo) and ("Show the photo" if photo else "Open in another program",
-                                  lambda: self.open_attachment(as_message(s)), "Enter" if photo else ""),
+                                  lambda: self.open_attachment(as_message(s)), "" if has_sound(s) else "Enter"),
             not mine and ("React...", lambda: self.react_to_story(key)),
             chosen and ("Take back your reaction", lambda: self.set_story_reaction(s, None)), None,
             s.get("can_get_interactions") and ("Who has seen it...", lambda: self.story_viewers(s)),
