@@ -323,11 +323,12 @@ class Dialogs:
         return (answer, said, ticked) if comment or checks else answer
 
     # ----- chats and people to choose from -----
-    def chat_items(self, only=None):
-        """Your chats to choose from, Saved Messages first."""
+    def chat_items(self, only=None, first=()):
+        """Your chats to choose from: those in first, Saved Messages, the
+        others."""
         m = self.model
         mine = [i for i in m.chats if m.me and m.user_of(i) == m.me and not m.is_secret(i)]
-        out = mine + [i for i in m.listed("main") + m.listed("archive") if i not in mine]
+        out = dict.fromkeys([i for i in first if i in m.chats] + mine + m.listed("main") + m.listed("archive"))
         return [(i, ", ".join(x for x in (m.chat(i), m.kind_words(i)) if x))
                 for i in out if only is None or only(i)]
 

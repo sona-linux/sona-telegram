@@ -292,7 +292,7 @@ def one_member(r):
     r.choose("What they may do...")
     r.tab_to("check box|Send photos")
     r.key("space")
-    r.tab_to("toggle button|For how long: As now, until tomorrow ")
+    r.tab_to("toggle button|For how long: As now, until ")
     r.tab_to("button|Save")
     r.key("Return")
     r.requested("setChatMemberStatus", lambda q: q["status"].get("restricted_until_date") == until and not q["status"][

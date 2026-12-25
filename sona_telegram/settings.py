@@ -416,7 +416,8 @@ class SettingsPages:
 
             def people(title, now, put):
                 def show(ids):
-                    chosen = self.choose(title, self.user_items(list(dict.fromkeys(now + ids))), "_Save", many=True,
+                    # (Those chosen stand first, to be found in many.)
+                    chosen = self.choose(title, self.user_items(now) + self.user_items(ids), "_Save", many=True,
                                          chosen=now, name="People", none=True)
                     if chosen is not None:
                         put(chosen)
@@ -960,7 +961,7 @@ class SettingsPages:
                 return
             inside = list(old.get("pinned_chat_ids") or []) + list(old.get("included_chat_ids") or []) + list(chats)
             by_itself = any(v for k, v in got.items() if k.startswith("include"))
-            chosen = self.choose("Chats in " + got["name"].strip(), self.chat_items(), "_Save", many=True,
+            chosen = self.choose("Chats in " + got["name"].strip(), self.chat_items(first=inside), "_Save", many=True,
                                  chosen=inside, name="Chats", none=by_itself)
             if chosen is None:
                 return
