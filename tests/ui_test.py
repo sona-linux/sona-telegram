@@ -336,6 +336,18 @@ class Run:
         with open(self.inject_file, "a", encoding="utf-8") as f:
             f.write(json.dumps(obj) + "\n")
 
+    def on(self, name, what):
+        """The keyboard is on name now, however it got there."""
+        deadline = time.time() + TIMEOUT
+        last = ""
+        while time.time() < deadline:
+            last = next((x for x in reversed(self.lines()) if x.startswith("FOCUS ")), "")
+            if last.startswith("FOCUS " + name) and self.xdo("getwindowfocus", "getwindowname") == "Sona Telegram":
+                print("ok: " + what)
+                return
+            time.sleep(0.1)
+        fail("the keyboard is not on %r but on %r (%s)" % (name, last, what))
+
     def tab_order(self, names, back=False):
         for name in names:
             self.key("shift+Tab" if back else "Tab")
@@ -559,6 +571,7 @@ def main():
         r.key("alt+m")
         r.requested("deleteMessages", lambda q: q["revoke"] is False, "Delete for me only")
         r.expect("SAY Message deleted.", "deleting is said")
+        r.on("list item|", "the keyboard goes to the message beside it")
 
         # New messages: the open chat's is read out; another chat's gets a
         # sound and a notice; a muted chat stays quiet.
