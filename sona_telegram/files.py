@@ -91,8 +91,10 @@ def about_media(path):
     return out
 
 
-def content(path, caption, folder, as_file=False, hidden=False):
-    """The InputMessageContent for a file; caption is a formattedText."""
+def content(path, caption, folder, as_file=False, hidden=False, goes=None):
+    """The InputMessageContent for a file; caption is a formattedText.
+    goes: a MessageSelfDestructType, for a photo or video that goes away
+    after they opened it."""
     kind = "file" if as_file else kind_of(path)
     local = {"@type": "inputFileLocal", "path": path}
     if kind == "photo":
@@ -103,12 +105,14 @@ def content(path, caption, folder, as_file=False, hidden=False):
         else:
             return {"@type": "inputMessagePhoto", "photo": {
                 "@type": "inputPhoto", "photo": {"@type": "inputFileLocal", "path": small},
-                "width": width, "height": height}, "caption": caption, "has_spoiler": hidden}
+                "width": width, "height": height}, "caption": caption, "has_spoiler": hidden,
+                "self_destruct_type": goes}
     if kind == "video":
         about = about_media(path)
         return {"@type": "inputMessageVideo", "video": {
             "@type": "inputVideo", "video": local, "duration": about["duration"], "width": about["width"],
-            "height": about["height"], "supports_streaming": True}, "caption": caption, "has_spoiler": hidden}
+            "height": about["height"], "supports_streaming": True}, "caption": caption, "has_spoiler": hidden,
+            "self_destruct_type": goes}
     if kind == "gif":
         return {"@type": "inputMessageAnimation", "animation": {"@type": "inputAnimation", "animation": local},
                 "caption": caption, "has_spoiler": hidden}
@@ -120,6 +124,16 @@ def content(path, caption, folder, as_file=False, hidden=False):
             "performer": about["performer"]}, "caption": caption}
     return {"@type": "inputMessageDocument", "document": {
         "@type": "inputDocument", "document": local, "disable_content_type_detection": True}, "caption": caption}
+
+
+def goes_away(after):
+    """A MessageSelfDestructType: after "" it stays, "0" it can be opened
+    once, "10" it goes away ten seconds after they opened it."""
+    if not after:
+        return None
+    if after == "0":
+        return {"@type": "messageSelfDestructTypeImmediately"}
+    return {"@type": "messageSelfDestructTypeTimer", "self_destruct_time": int(after)}
 
 
 GROUP = {"inputMessagePhoto": "seen", "inputMessageVideo": "seen", "inputMessageAudio": "heard",

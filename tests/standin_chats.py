@@ -259,6 +259,8 @@ class Chats:
             self.send("updateBasicGroup", basic_group=g)
 
     def do_joinChat(self, q):
+        if self.supergroups.get(self.chat(q["chat_id"])["type"].get("supergroup_id"), {}).get("join_by_request"):
+            return {"@type": "chatJoinResultRequestSent"}
         self.set_status(q["chat_id"], world.MEMBER)
         self.place[q["chat_id"]] = MAIN
         self.move(q["chat_id"])

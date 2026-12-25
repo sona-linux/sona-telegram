@@ -227,9 +227,11 @@ class Standin(Chats, Messages, People, Account):
             self.later = []
             if obj.get("@type") == "standinNewMessage":
                 content = obj.get("content") or world.plain(obj["text"])
-                extra = {k: obj[k] for k in ("topic_id", "reply_to") if obj.get(k)}
+                extra = dict(obj.get("more") or {}, **{k: obj[k] for k in ("topic_id", "reply_to") if obj.get(k)})
                 self.arrived(world.msg(obj["id"], obj["chat_id"], obj.get("sender", world.ALICE), content, 0, **extra))
             else:
+                if obj.get("@type") == "updateSupergroup":
+                    self.supergroups[obj["supergroup"]["id"]] = obj["supergroup"]
                 self.say(obj)
             for update in self.later:
                 self.say(update)

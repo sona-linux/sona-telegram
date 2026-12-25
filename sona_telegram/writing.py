@@ -20,6 +20,7 @@ gi.require_version("Pango", "1.0")
 from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
 from . import config, emoji, entities, keys, menus, notices, wording  # noqa: E402
+from .files import goes_away  # noqa: E402
 from .model import editable  # noqa: E402
 from .widgets import Buttons, button, icon_button, label, said_of, strip  # noqa: E402
 
@@ -39,7 +40,6 @@ class Writing:
         self.reply_quote = None
         self.editing = 0
         self.record_pending = False
-        self.once = False               # a voice message to hear only once
         self.styles_now = set()         # styles for what is typed next
         self.suggestions, self.suggested = [], 0
         self.suggest_token = ""
@@ -176,7 +176,7 @@ class Writing:
             return
         self.show_side("right")
         self.show_right("chat")
-        if self.place() == "composer":
+        if self.place() == "composer" or self.bottom_button.is_focus():
             self.focus_messages()
         elif self.write_row.get_visible():
             self.composer.grab_focus()
@@ -614,21 +614,23 @@ class Writing:
             self.edit_message(m)
 
     def edit_message(self, m):
-        kind, formatted = editable(m)
-        can = self.properties.get(m["id"])
-        if not kind or can is not None and not can.get("can_be_edited"):
+        kind, formatted = editable(m, self.properties.get(m["id"]))
+        if not kind:
             self.announce("You can only edit your own messages with text, for two days." if m.get("is_outgoing")
                           else "You can only edit your own messages.")
             return
-        self.stop_reply_edit(quiet=True)
-        self.editing = m["id"]
-        self.fill_box(formatted)
-        self.show_state("Editing your message. Enter saves it, Escape stops editing.", "Message, editing your message")
-        self.update_send_button()
+        self.start_edit(m["id"], formatted)
         if self.composer.is_focus():
             # The keyboard was here already: nothing else says it.
             self.announce("Editing your message: " + wording.shorten(wording.text_of(formatted), 200))
         self.composer.grab_focus()
+
+    def start_edit(self, message_id, formatted):
+        self.stop_reply_edit(quiet=True)
+        self.editing = message_id
+        self.fill_box(formatted)
+        self.show_state("Editing your message. Enter saves it, Escape stops editing.", "Message, editing your message")
+        self.update_send_button()
 
     def key_edit_last(self):
         """Up in the empty box: your last message, to edit."""
@@ -768,7 +770,7 @@ class Writing:
 
     def save_edit(self, formatted):
         m = self.model.find(self.editing) or {}
-        kind, _old = editable(m)
+        kind, _old = editable(m, {"can_be_edited": True})
         q = {"chat_id": self.current_chat, "message_id": self.editing}
         if kind == "caption":
             q.update({"@type": "editMessageCaption", "caption": formatted})
@@ -784,10 +786,11 @@ class Writing:
 
         def answer(result):
             if result.get("@type") == "error":
-                if turn == self.turn and not self.composer_text() and self.model.find(number):
-                    self.edit_message(self.model.find(number))
-                    self.fill_box(formatted)
-                self.announce("Not saved. " + wording.error_words(result))
+                again = turn == self.turn and not self.composer_text() and self.model.find(number)
+                if again:
+                    self.start_edit(number, formatted)
+                self.announce(wording.sentences(["Not saved. " + wording.error_words(result),
+                                                 "You are still editing it." if again else ""]))
             else:
                 self.announce("Saved.")
         self.app.client.request(q, answer)
@@ -818,15 +821,20 @@ class Writing:
     def send_options(self):
         chat_id = self.current_chat
         mine = self.model.user_of(chat_id) == self.model.me
-        private = self.model.is_private(chat_id) and not mine and not self.model.is_bot(chat_id)
-        text = bool(self.composer_text().strip()) or self.app.recorder.recording
+        private = self.can_go_away()
+        # Whether Telegram tells you when they are there.
+        known = (self.model.user_info(chat_id).get("status") or {}).get("@type") in (
+            "userStatusOnline", "userStatusOffline")
+        records = self.app.recorder.recording
+        text = bool(self.composer_text().strip()) or records
         scheduled = (self.model.chats.get(chat_id) or {}).get("has_scheduled_messages")
         secret = self.model.is_secret(chat_id)
         menus.popup([
             text and not mine and ("Send without a sound", lambda: self.send_box(silent=True)),
             text and not secret and ("Set a reminder..." if mine else "Send later...", self.send_later),
-            text and private and not secret and ("Send when they are online", lambda: self.send_box(
+            text and private and known and ("Send when they are online", lambda: self.send_box(
                 plan={"@type": "messageSchedulingStateSendWhenOnline"})),
+            records and private and ("Send to be heard only once", lambda: self.send_recording(once=True)),
             None, scheduled and ("Reminders" if mine else "Scheduled messages", self.open_scheduled),
             None, ("Format", self.format_menu()),
             None, not text and ("Nothing is written yet.", self.composer.grab_focus)],
@@ -921,7 +929,7 @@ class Writing:
             self.state_label.hide()
         self.tell_action("chatActionCancel")
 
-    def send_recording(self, plan=None, silent=False):
+    def send_recording(self, plan=None, silent=False, once=False):
         path, seconds = self.app.recorder.finish()
         self.recording_ended()
         if not path or not os.path.exists(path):
@@ -929,7 +937,8 @@ class Writing:
             return
         self.send_content({"@type": "inputMessageVoiceNote", "voice_note": {
             "@type": "inputVoiceNote", "voice_note": {"@type": "inputFileLocal", "path": path},
-            "duration": seconds, "waveform": ""}}, plan, silent,
+            "duration": seconds, "waveform": ""},
+            "self_destruct_type": goes_away("0" if once else "")}, plan, silent,
             "Voice message sent, %s." % wording.duration_words(seconds) if plan is None else self.plan_words(plan))
 
     # ----- pasting -----

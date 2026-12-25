@@ -293,12 +293,15 @@ def media_words(content, names, revealed=False):
     if kind == "messageVoiceNote":
         voice = content.get("voice_note") or {}
         result = voice.get("speech_recognition_result") or {}
-        return sentences([with_caption("Voice message, " + duration_words(voice.get("duration")), content, revealed),
+        played = "" if content.get("is_listened", True) else ", not played"
+        return sentences([with_caption("Voice message, " + duration_words(voice.get("duration")) + played, content,
+                                       revealed),
                           "In words: " + result.get("text", "") if result.get("text") else ""])
     if kind == "messageVideoNote":
         note = content.get("video_note") or {}
         result = note.get("speech_recognition_result") or {}
-        return sentences(["Video message, " + duration_words(note.get("duration")),
+        played = "" if content.get("is_viewed", True) else ", not played"
+        return sentences(["Video message, " + duration_words(note.get("duration")) + played,
                           "In words: " + result.get("text", "") if result.get("text") else ""])
     if kind == "messageAudio":
         audio = content.get("audio") or {}
@@ -433,6 +436,16 @@ def content_words(content, names, sender="", revealed=False):
     return words
 
 
+def said_words(message, names, sender="", revealed=False):
+    """The same for a whole message: one that goes away after it was opened
+    says that first."""
+    words = content_words(message.get("content"), names, sender, revealed)
+    goes = {"messageSelfDestructTypeImmediately": "One-time ", "messageSelfDestructTypeTimer": "Self-destructing "}.get(
+        (message.get("self_destruct_type") or {}).get("@type"), "")
+    gone = (message.get("content") or {}).get("@type") in EXPIRED
+    return goes + small(words) if goes and not gone else words
+
+
 # ---------- what goes with a message ----------
 
 def reaction_kind(kind):
@@ -550,7 +563,7 @@ def message_words(message, names, find=lambda _id: None, now=None, seen=None, se
     own = message.get("is_outgoing") and not state_words(message) and not message.get("scheduling_state")
     body = sentences([
         reply_words(message, names, find), forward_words(message, names),
-        content_words(content, names, who, revealed) or "(empty)",
+        said_words(message, names, who, revealed) or "(empty)",
         "By " + message["author_signature"] if message.get("author_signature") else "",
         "Via " + names.user(message["via_bot_user_id"]) if message.get("via_bot_user_id") else "",
         "Edited" if message.get("edit_date") else "",
@@ -574,7 +587,7 @@ def preview_words(message, names, private):
         return ""
     who = sender_words(message, names)
     content = message.get("content") or {}
-    said = shorten(content_words(content, names, who))
+    said = shorten(said_words(message, names, who))
     if media_words(content, names) is None:
         return "%s %s" % (who, said)
     sender = message.get("sender_id") or {}
@@ -601,7 +614,7 @@ def notice_words(chat_title, private, message, names, limit=300):
     """What is said for a new message in a chat that is not open."""
     who = sender_words(message, names)
     content = message.get("content") or {}
-    said = shorten(content_words(content, names, who), limit)
+    said = shorten(said_words(message, names, who), limit)
     if media_words(content, names) is None:
         return "%s: %s %s" % (chat_title, who, said)
     if private:
@@ -650,30 +663,62 @@ def action_words(actions, names, private):
 
 # ---------- errors ----------
 
+# What Telegram answers when something can't be done; the first that fits.
+ERRORS = (
+    ("PHONE_NUMBER_INVALID", "Telegram says this phone number is not right. "
+                             "Type it with the country code, for example +1 for the United States."),
+    ("PHONE_NUMBER_BANNED", "Telegram has blocked this phone number."),
+    ("PHONE_NUMBER_FLOOD", "Telegram asked for too many codes for this number. Try again later."),
+    ("PHONE_CODE_INVALID", "That code is not right. Check it, and type it again."),
+    ("PHONE_CODE_EMPTY", "Type the code Telegram sent you."),
+    ("PHONE_CODE_EXPIRED", "That code has run out. Choose Send the code again."),
+    ("PASSWORD_HASH_INVALID", "That password is not right. Try again."),
+    ("EMAIL_INVALID", "That email address is not right."),
+    ("CODE_INVALID", "That code is not right. Check it, and type it again."),
+    ("FRESH_RESET_AUTHORISATION_FORBIDDEN", "You logged in here less than a day ago. Telegram lets you log out other "
+                                            "devices from here after 24 hours."),
+    ("MESSAGE_NOT_MODIFIED", "The message is the same as before."),
+    ("MESSAGE_TOO_LONG", "The message is too long."),
+    ("CAPTION_TOO_LONG", "The words are too long to go with a photo or a file."),
+    ("MESSAGE_ID_INVALID", "That message can't be changed."),
+    ("MESSAGE_EDIT_TIME_EXPIRED", "It is too late to edit that message."),
+    ("MESSAGE_DELETE_FORBIDDEN", "You can't delete that message."),
+    ("MESSAGE_POLL_CLOSED", "This poll is over."),
+    ("REACTION_INVALID", "This reaction is not allowed here."),
+    ("CHAT_FORWARDS_RESTRICTED", "This chat does not let its messages be forwarded."),
+    ("VOICE_MESSAGES_FORBIDDEN", "They do not want voice messages."),
+    ("CHAT_SEND_", "You can't send that in this chat."),
+    ("CHAT_WRITE_FORBIDDEN", "You can't write in this chat."),
+    ("no write access", "You can't write in this chat."),
+    ("CHAT_ADMIN_REQUIRED", "Only admins can do that, with the right for it."),
+    ("RIGHT_FORBIDDEN", "Only admins can do that, with the right for it."),
+    ("PRIVACY_RESTRICTED", "Their privacy settings do not allow that."),
+    ("NOT_MUTUAL_CONTACT", "That works only when they have you in their contacts too."),
+    ("USER_ALREADY_PARTICIPANT", "They are in it already."),
+    ("USERS_TOO_MUCH", "It is full: Telegram takes no more people there."),
+    ("CHANNELS_TOO_MUCH", "Too many groups and channels: leave one first."),
+    ("INVITE_HASH_EXPIRED", "That invite link does not work any more."),
+    ("INVITE_HASH_INVALID", "That invite link is not right."),
+    ("USERNAME_OCCUPIED", "Somebody has that username already."),
+    ("USERNAME_INVALID", "That username is not allowed."),
+    ("USERNAME_NOT_OCCUPIED", "Nobody has that username."),
+    ("STICKERSET_INVALID", "That sticker set is not there any more."),
+    ("PREMIUM_ACCOUNT_REQUIRED", "That needs Telegram Premium."),
+    ("PEER_FLOOD", "Telegram does not let you write to more people you don't know, for now."),
+)
+
+
 def error_words(error):
     """A TDLib error in plain words."""
     message = (error or {}).get("message", "") or ""
     code = (error or {}).get("code", 0)
-    plain = {
-        "PHONE_NUMBER_INVALID": "Telegram says this phone number is not right. "
-                                "Type it with the country code, for example +1 for the United States.",
-        "PHONE_NUMBER_BANNED": "Telegram has blocked this phone number.",
-        "PHONE_NUMBER_FLOOD": "Telegram asked for too many codes for this number. Try again later.",
-        "PHONE_CODE_INVALID": "That code is not right. Check it, and type it again.",
-        "PHONE_CODE_EMPTY": "Type the code Telegram sent you.",
-        "PHONE_CODE_EXPIRED": "That code has run out. Choose Send the code again.",
-        "PASSWORD_HASH_INVALID": "That password is not right. Try again.",
-        "MESSAGE_NOT_MODIFIED": "The message is the same as before.",
-        "MESSAGE_ID_INVALID": "That message can't be changed.",
-        "MESSAGE_EDIT_TIME_EXPIRED": "It is too late to edit that message.",
-        "MESSAGE_DELETE_FORBIDDEN": "You can't delete that message.",
-        "CHAT_WRITE_FORBIDDEN": "You can't write in this chat.",
-        "EMAIL_INVALID": "That email address is not right.",
-        "CODE_INVALID": "That code is not right. Check it, and type it again.",
-    }
-    for key, words in plain.items():
+    for key, words in ERRORS:
         if key in message:
             return words
+    slow = re.search(r"SLOWMODE_WAIT_(\d+)", message)
+    if slow:
+        return "Everybody has to wait between two messages here. You can write again in %s." % duration_words(
+            int(slow.group(1)))
     if code == 429 or "Too Many Requests" in message:
         seconds = "".join(ch for ch in message.rsplit(" ", 1)[-1] if ch.isdigit())
         if seconds:
@@ -683,7 +728,9 @@ def error_words(error):
         return "Telegram logged this computer out. Log in again."
     if "network" in message.lower() or "connection" in message.lower() or code == -1:
         return "Telegram can't be reached. Check the internet connection."
-    return "Telegram said: " + (message or "an error, number %s" % code) + "."
+    if re.fullmatch(r"[A-Z0-9_]+", message):
+        message = message.replace("_", " ").lower()
+    return "Telegram said: " + (message.rstrip(".") or "an error, number %s" % code) + "."
 
 
 def phone_words(number, execute=None):

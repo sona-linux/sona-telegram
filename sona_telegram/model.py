@@ -692,12 +692,15 @@ class Model:
         return self._message_field(u, ("unread_reactions", "unread_reactions")) + [("chat", u.get("chat_id"))]
 
     def on_updateMessageContentOpened(self, u):
+        """A voice or video message was played, by you or by them."""
+        last = (self.chats.get(u.get("chat_id")) or {}).get("last_message") or {}
         m = self._open_message(u)
-        kind = ((m or {}).get("content") or {}).get("@type")
-        if kind == "messageVoiceNote":
-            m["content"]["is_listened"] = True
-        elif kind == "messageVideoNote":
-            m["content"]["is_viewed"] = True
+        for one in (m, last if last.get("id") == u.get("message_id") else None):
+            content = (one or {}).get("content") or {}
+            field = {"messageVoiceNote": "is_listened", "messageVideoNote": "is_viewed"}.get(content.get("@type"))
+            if field:
+                content[field] = True
+        return self._message_field(u)
 
     def on_updatePoll(self, u):
         poll = u.get("poll") or {}
@@ -783,12 +786,13 @@ def is_voice(message):
     return ((message or {}).get("content") or {}).get("@type") == "messageVoiceNote"
 
 
-def editable(message):
-    """What of your own message can be edited: ("text", its text),
-    ("caption", its caption), or ("", None)."""
+def editable(message, can=None):
+    """What of a message can be edited: ("text", its text), ("caption",
+    its caption), or ("", None). can: what Telegram says may be done with
+    it (an admin edits the posts of others too); without it, only your own."""
     c = (message or {}).get("content") or {}
     kind = c.get("@type", "")
-    if not (message or {}).get("is_outgoing"):
+    if not (can["can_be_edited"] if can and "can_be_edited" in can else (message or {}).get("is_outgoing")):
         return "", None
     if kind == "messageText":
         return "text", c.get("text")

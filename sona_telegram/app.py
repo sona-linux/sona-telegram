@@ -331,13 +331,15 @@ class App(Gtk.Application):
         Gtk.Application.do_shutdown(self)
 
     def clean_cache(self):
-        """Voice messages recorded more than a day ago (they were sent)."""
-        for path in glob.glob(os.path.join(config.cache_dir(), "voice-*.ogg")):
-            try:
-                if os.path.getmtime(path) < time.time() - 86400:
-                    os.remove(path)
-            except OSError:
-                pass
+        """What was made to be sent, more than a week ago: voice messages,
+        photos made smaller, pictures from the clipboard."""
+        for name in ("voice-*.ogg", "photo-*.jpg", "picture-*.png"):
+            for path in glob.glob(os.path.join(config.cache_dir(), name)):
+                try:
+                    if os.path.getmtime(path) < time.time() - 7 * 86400:
+                        os.remove(path)
+                except OSError:
+                    pass
 
 
 def main():

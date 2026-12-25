@@ -80,13 +80,13 @@ class Actions:
                 (self.reply_button, not service and self.write_row.get_visible()),
                 (self.forward_button, not service and can.get("can_be_forwarded", True)),
                 (self.react_button, not service and not self.model.is_secret(self.current_chat)),
-                (self.copy_button, m is not None and can.get("can_be_copied", True)),
-                (self.edit_button, m is not None and bool(editable(m)[0]) and can.get("can_be_edited", True)),
+                (self.copy_button, not service and m.get("can_be_saved", True)),
+                (self.edit_button, m is not None and bool(editable(m, can)[0])),
                 (self.delete_button, m is not None and (can.get("can_be_deleted_only_for_self", True)
                                                         or can.get("can_be_deleted_for_all_users", True))),
                 (self.play_button, plays or self.app.player.playing),
                 (self.open_button, m is not None and not plays and bool(self.opens(m))),
-                (self.save_button, m is not None and bool(attachment(m)[0]) and can.get("can_be_saved", True)),
+                (self.save_button, m is not None and bool(attachment(m)[0]) and m.get("can_be_saved", True)),
                 (self.more_button, m is not None)):
             if b.get_visible() != bool(on):
                 b.set_visible(bool(on))
@@ -179,7 +179,7 @@ class Actions:
             not service and writes and ("Reply", self.key_reply, keys.shortcut("reply")),
             text and writes and can.get("can_be_replied", True) and ("Quote part of it...", lambda: self.quote_part(m)),
             can.get("can_be_replied_in_another_chat") and ("Reply in another chat...", lambda: self.reply_elsewhere(m)),
-            can.get("can_be_edited") and editable(m)[0] and ("Edit", self.key_edit, keys.shortcut("edit")),
+            can.get("can_be_edited") and editable(m, can)[0] and ("Edit", self.key_edit, keys.shortcut("edit")),
             can.get("can_get_message_thread") and ("Show the comments" if post else "Show the replies",
                                                    lambda: self.open_thread(m)),
             None,
@@ -198,7 +198,7 @@ class Actions:
             None,
             can_play(m) and ("Play", lambda: self.play_voice(m), "Space"),
             attachment(m)[0] and not can_play(m) and ("Open", lambda: self.open_attachment(m), "Space"),
-            attachment(m)[0] and can.get("can_be_saved", True) and ("Save", self.key_save, keys.shortcut("save")),
+            attachment(m)[0] and m.get("can_be_saved", True) and ("Save", self.key_save, keys.shortcut("save")),
             can.get("can_recognize_speech") and ("Write down what it says", lambda: self.to_words(m)),
             kind == "messageAnimation" and ("Add to your GIFs", lambda: self.keep_gif(m)),
             kind == "messageSticker" and ("Add to your favorite stickers", lambda: self.keep_sticker(m)),
@@ -208,7 +208,7 @@ class Actions:
             self.opens(m) == "contact" and ("Write to them", lambda: self.open_message(m)),
             len(links) == 1 and ("Open the link: " + wording.shorten(links[0][0], 50), links[0][1], "Space"),
             len(links) > 1 and ("Links", links), ("Buttons", buttons), None,
-            text and can.get("can_be_copied", True) and ("Copy", self.key_copy, keys.shortcut("copy")),
+            text and m.get("can_be_saved", True) and ("Copy", self.key_copy, keys.shortcut("copy")),
             text and ("Translate", lambda: self.translate(m)),
             has_hidden(m) and m["id"] not in self.model.shown and ("Show what is hidden", lambda: self.reveal(m)),
             ("Select", self.key_select_message, keys.shortcut("select_message")),
@@ -398,6 +398,9 @@ class Actions:
     def key_copy(self):
         found = self.acted_on()
         if not found:
+            return
+        if not all(m.get("can_be_saved", True) for m in found):
+            self.announce("This can't be copied: whoever wrote it, or this chat, does not allow it.")
             return
         if len(found) == 1:
             text = self.full_text(found[0])

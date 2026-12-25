@@ -102,13 +102,13 @@ class Messages:
                            "messageForumTopicCreated", "messageSupergroupChatCreate", "messagePinMessage")
         runs = q["chat_id"] in (NEWS, USERS)
         return {"@type": "messageProperties",
-                "can_be_copied": not service, "can_be_forwarded": not service and not failed,
+                "can_be_copied": not service, "can_be_forwarded": not service and not failed and m["can_be_saved"],
                 "can_be_deleted_only_for_self": private or q["chat_id"] == world.CLUB,
                 "can_be_deleted_for_all_users": mine or private or runs,
                 "can_be_edited": (mine or q["chat_id"] == NEWS) and not failed and kind in (
                     "messageText", "messagePhoto", "messageDocument", "messagePoll"),
                 "can_be_pinned": not service and (private or runs), "can_be_replied": not service,
-                "can_be_replied_in_another_chat": not service, "can_be_saved": True,
+                "can_be_replied_in_another_chat": not service, "can_be_saved": m["can_be_saved"],
                 "can_get_link": chat["type"]["@type"] == "chatTypeSupergroup",
                 "can_get_message_thread": bool((m.get("interaction_info") or {}).get("reply_info")),
                 "can_get_read_date": mine and private, "can_get_viewers": mine and not private and not runs,
@@ -292,6 +292,8 @@ class Messages:
         if kind == "inputMessageText":
             if not c["text"]["text"].strip():
                 raise self.error(400, "Message must be non-empty")
+            if "please refuse" in c["text"]["text"]:
+                raise self.error(400, "MESSAGE_TOO_LONG")
             return {"@type": "messageText", "text": c["text"]}
         if kind == "inputMessagePhoto":
             f, _ = self.file_of(c["photo"]["photo"])
@@ -436,7 +438,7 @@ class Messages:
         m = self.message(q)
         if not m["is_outgoing"] and q["chat_id"] != NEWS:
             raise self.error(400, "MESSAGE_ID_INVALID")
-        return self.edited(m, {"@type": "messageText", "text": q["input_message_content"]["text"]})
+        return self.edited(m, self.content_of(q["input_message_content"]))
 
     def do_editMessageCaption(self, q):
         m = self.message(q)

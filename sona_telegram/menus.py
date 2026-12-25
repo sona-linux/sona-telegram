@@ -53,6 +53,9 @@ def build(entries):
 
 def extend(menu, entries):
     """Entries more for a menu that GTK made (the one of a text box)."""
+    for item in menu.get_children():
+        item.connect("select", lambda i: notices.test_log("FOCUS", "menu item|" + i.get_label().replace("_", "")))
+    menu.connect("hide", lambda _m: notices.test_log("MENU", "closed"))
     for entry in entries:
         item = item_of(entry)
         item.show_all()

@@ -237,7 +237,11 @@ class Errors(unittest.TestCase):
                          "That password is not right. Try again.")
         self.assertEqual(wording.error_words({"code": 429, "message": "Too Many Requests: retry after 125"}),
                          "Telegram asks you to wait 2 minutes 5 seconds before trying again.")
-        self.assertEqual(wording.error_words({"code": 400, "message": "WEIRD"}), "Telegram said: WEIRD.")
+        self.assertEqual(wording.error_words({"code": 400, "message": "WEIRD_THING"}), "Telegram said: weird thing.")
+        self.assertEqual(wording.error_words({"code": 400, "message": "SLOWMODE_WAIT_30"}),
+                         "Everybody has to wait between two messages here. You can write again in 30 seconds.")
+        self.assertEqual(wording.error_words({"code": 400, "message": "CHAT_SEND_PHOTOS_FORBIDDEN"}),
+                         "You can't send that in this chat.")
 
     def test_phone_numbers_in_groups(self):
         self.assertEqual(wording.phone_words("15555550100"), "+1 555 555 0100")

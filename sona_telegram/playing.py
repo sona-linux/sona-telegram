@@ -228,10 +228,15 @@ class Playing:
             notices.test_log("OPEN", name)
             if notices.start(["xdg-open", path]):
                 self.announce("Opening %s." % name)
-                self.app.client.request({"@type": "openMessageContent", "chat_id": m["chat_id"],
-                                         "message_id": m["id"]})
+                # What goes away after it was opened is taken away by Telegram:
+                # the program that shows it needs a moment to read it first.
+                GLib.timeout_add_seconds(3 if m.get("self_destruct_type") else 0, tell)
             else:
                 self.announce("There is no program to open it.")
+
+        def tell():
+            self.app.client.request({"@type": "openMessageContent", "chat_id": m["chat_id"], "message_id": m["id"]})
+            return False
         self.with_file(m, opened)
 
     def key_save(self):
@@ -239,6 +244,9 @@ class Playing:
         if not found:
             if self.selected_message() is not None:
                 self.announce("This message has no attachment.")
+            return
+        if not all(m.get("can_be_saved", True) for m in found):
+            self.announce("This can't be saved: whoever sent it, or this chat, does not allow it.")
             return
         for m in found:
             self.save_attachment(m)

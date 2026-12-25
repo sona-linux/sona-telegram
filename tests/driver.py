@@ -109,11 +109,14 @@ class Run:
             with open(path, "w") as f:
                 f.write("#!/bin/sh\necho \"%s $*\" >> %s\n" % (name, self.jobs))
             os.chmod(path, 0o755)
-        # The voice message player plays for a long time, until stopped;
-        # the recorder writes a little file and waits.
+        # The voice message player plays for a long time, until stopped, or
+        # as long as the file "seconds" says; the recorder writes a little
+        # file and waits.
         player = os.path.join(stubs, "voice-player")
+        self.play_seconds = os.path.join(self.tmp, "seconds")
         with open(player, "w") as f:
-            f.write("#!/bin/sh\necho \"voice-player $*\" >> %s\nexec sleep 30\n" % self.jobs)
+            f.write("#!/bin/sh\necho \"voice-player $*\" >> %s\nexec sleep $(cat %s 2>/dev/null || echo 30)\n"
+                    % (self.jobs, self.play_seconds))
         recorder = os.path.join(stubs, "voice-recorder")
         with open(recorder, "w") as f:
             f.write("#!/bin/sh\necho \"voice-recorder $*\" >> %s\necho OggS > \"$1\"\nexec sleep 60\n"

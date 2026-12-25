@@ -184,11 +184,15 @@ class ChatView:
                 "Opens the chat's info. Shortcut: %s." % keys.shortcut("chat_info"))
         self.topics_button.set_visible(self.model.is_forum(self.current_chat))
         c = self.model.chats.get(self.current_chat) or {}
+        before = self.jump_buttons.usable()
         for b, field, what in ((self.mention_button, "unread_mention_count", "mention"),
                                (self.reaction_button, "unread_reaction_count", "reaction")):
             n = c.get(field) or 0
             b.set_visible(bool(n))
             b.set_label("Next %s, %d new" % (what, n))
+        jumps, focus = self.jump_buttons.usable(), self.get_focus()
+        if jumps != before and not (focus is not None and focus.is_ancestor(self.jump_buttons)):
+            self.jump_buttons.stop_at(jumps[0])         # Tab comes to what is new
         unread = c.get("unread_count") or 0
         self.newest_button.set_label("Newest message" + (", %d unread" % unread if unread else ""))
 
@@ -252,8 +256,8 @@ class ChatView:
         if not self.need_chat():
             return
         self.show_side("right")
-        if self.page() == "chat":
-            self.title_button.grab_focus()
+        self.show_right("chat")
+        self.title_button.grab_focus()
 
     # ----- opening and leaving -----
     def open_chat(self, chat_id, target=0, topic=None, focus=True):

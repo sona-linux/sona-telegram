@@ -69,6 +69,10 @@ class Sending:
         if seen:
             fields += [("check", "as_files", "Send as files, just as they are", as_files),
                        ("check", "hidden", "Hide it until it is pressed", False)]
+        if any(k in ("photo", "video") for k in kinds) and self.can_go_away():
+            fields.append(("choice", "goes", "After they opened it", "", [
+                ("", "it stays"), ("0", "it is gone, they see it once")] + [
+                    (str(n), "it goes away in %s" % wording.duration_words(n)) for n in (3, 10, 30, 60)]))
         fields.append(("check", "silent", "Without a sound", False))
         got = self.form("Send " + self.files_words(kinds), fields, "_Send", about=names)
         if got is None:
@@ -76,9 +80,10 @@ class Sending:
             return
         folder = config.private_dir(config.cache_dir())
         caption = self.parsed(got["caption"])
-        contents = [files.content(p, entities.plain(""), folder, got.get("as_files", False), got.get("hidden", False))
-                    for p in paths]
-        groups = files.albums(contents)
+        goes = files.goes_away(got.get("goes"))
+        contents = [files.content(p, entities.plain(""), folder, got.get("as_files", False), got.get("hidden", False),
+                                  goes) for p in paths]
+        groups = [[c] for c in contents] if goes else files.albums(contents)
         # Photos have their caption on the first one, files on the last.
         first = groups[0][0] if files.GROUP.get(groups[0][0]["@type"]) == "seen" else groups[-1][-1]
         first["caption"] = caption
@@ -87,6 +92,13 @@ class Sending:
         self.announce("Sending %s." % self.files_words(kinds))
         for group in groups:
             self.send_content(group if len(group) > 1 else group[0], silent=got["silent"], done="")
+
+    def can_go_away(self):
+        """Whether what you send can go away after it was opened: only
+        between two people. (A secret chat has a time for all of it.)"""
+        chat_id, m = self.current_chat, self.model
+        return (m.is_private(chat_id) and not m.is_secret(chat_id) and not m.is_bot(chat_id)
+                and m.user_of(chat_id) != m.me)
 
     def parsed(self, text):
         """Typed words with **bold** and the like."""
