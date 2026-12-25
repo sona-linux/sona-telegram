@@ -11,7 +11,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import driver  # noqa: E402
-from standin_world import BOT, HELP, IDEAS, M, TALK, USERS  # noqa: E402
+from standin_world import BOT, HELP, M, TALK, USERS  # noqa: E402
 
 
 def topics(r):

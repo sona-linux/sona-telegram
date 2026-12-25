@@ -13,20 +13,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import driver  # noqa: E402
 from standin_world import FAMILY, NEWS  # noqa: E402
-from ui_settings import button  # noqa: E402
 from ui_writing import make_files  # noqa: E402
-
-
-def sure(r, name):
-    """A question: the keyboard is on Cancel; Shift+Tab to the answer."""
-    r.expect("FOCUS button|Cancel", "asks first")
-    r.tab_to("button|" + name, back=True)
-    r.key("Return")
 
 
 def profile(r):
     r.settings_page("My profile")
-    button(r, "Birthday: ")
+    r.button("Birthday: ")
     r.expect("FOCUS text|Birthday", "your birthday")
     r.type("tomorrowish")
     r.key("Return")
@@ -39,7 +31,7 @@ def profile(r):
     r.on("button|Birthday: March 5, 1990...", "the page says it")
     folder = os.path.join(r.tmp, "home", "Pictures")
     make_files(folder)
-    button(r, "Photo")
+    r.button("Photo")
     r.choose_file(os.path.join(folder, "notes.txt"))
     r.expect("SAY This is not a photo.", "a file that is no photo")
     r.key("space")
@@ -55,7 +47,7 @@ def profile(r):
 
 
 def number(r):
-    button(r, "Phone number: ")
+    r.button("Phone number: ")
     r.expect("FOCUS text|New phone number", "another number")
     r.type("+1 555 555 0177")
     r.key("Return")
@@ -71,9 +63,9 @@ def number(r):
 
 def password(r):
     r.settings_page("Privacy and security")
-    button(r, "Two-step password")
+    r.button("Two-step password")
     r.expect("TITLE Two-step password", "a page")
-    button(r, "Change the password...")
+    r.button("Change the password...")
     r.expect("FOCUS password text|The password now", "to change it")
     r.type("wrong")
     r.key("Tab")
@@ -95,7 +87,7 @@ def password(r):
     r.requested("setPassword", lambda q: q["old_password"] == "banana" and q["new_password"] == "cherry", "changed")
     r.expect("SAY Saved.", "said")
     r.on("button|Change the password...", "the keyboard stays")
-    button(r, "Add a recovery email...")
+    r.button("Add a recovery email...")
     r.expect("FOCUS password text|The password now", "a recovery email")
     r.type("cherry")
     r.key("Tab")
@@ -108,7 +100,7 @@ def password(r):
     r.requested("checkRecoveryEmailAddressCode", lambda q: q["code"] == "123456", "typed")
     r.expect("SAY Saved.", "said")
     r.on("button|Recovery email...", "the page has it now")
-    button(r, "Switch it off...")
+    r.button("Switch it off...")
     r.expect("FOCUS password text|The password now", "switching it off asks for it")
     r.type("cherry")
     r.key("Return")
@@ -120,7 +112,7 @@ def password(r):
 def privacy(r):
     r.key("Escape")
     r.expect("TITLE Privacy and security", "back")
-    button(r, "Websites you are logged in to with Telegram")
+    r.button("Websites you are logged in to with Telegram")
     r.expect("FOCUS list item|quiz.example, Firefox, Testland, last used ", "websites")
     r.key("Return")
     r.requested("disconnectWebsite", lambda q: str(q["website_id"]) == "31", "logged out there")
@@ -128,7 +120,7 @@ def privacy(r):
     r.expect("SAY You are not logged in to any website with Telegram.", "and the list is empty")
     r.key("Escape")
     r.expect("TITLE Privacy and security", "back")
-    button(r, "New chats delete their messages...")
+    r.button("New chats delete their messages...")
     r.expect("FOCUS toggle button|Delete their messages: Never", "for new chats")
     r.key("space", "Down", "Down", "Return")
     r.tab_to("button|Save")
@@ -139,27 +131,27 @@ def privacy(r):
     r.key("space", "Up", "Return")
     r.requested("setAccountTtl", lambda q: q["ttl"]["days"] < 365, "when you are away for long")
     r.expect("SAY Saved.", "said")
-    button(r, "Delete all drafts...")
-    sure(r, "Delete them")
+    r.button("Delete all drafts...")
+    r.sure("Delete them")
     r.requested("clearAllDraftMessages", what="all drafts")
     r.expect("SAY Deleted.", "said")
     r.settings_page("Notifications and sounds")
-    button(r, "Forget all that is muted...")
-    sure(r, "Forget it")
+    r.button("Forget all that is muted...")
+    r.sure("Forget it")
     r.requested("resetAllNotificationSettings", what="nothing is muted any more")
     r.expect("SAY Done.", "said")
 
 
 def storage(r):
     r.settings_page("Data and storage")
-    button(r, "Delete the files...")
-    sure(r, "Delete them")
+    r.button("Delete the files...")
+    r.sure("Delete them")
     r.requested("optimizeStorage", lambda q: q["size"] == 0 and q["ttl"] == 0, "the files on this computer")
     r.expect("SAY Deleted.", "said")
     r.on("button|Delete the files...", "the keyboard stays")
-    button(r, "Proxies")
+    r.button("Proxies")
     r.expect("TITLE Proxies", "proxies")
-    button(r, "New proxy...")
+    r.button("New proxy...")
     r.expect("FOCUS toggle button|Kind: SOCKS5", "a new one")
     r.tab_to("text|Server")
     r.type("nowhere.example")
@@ -193,25 +185,25 @@ def devices(r):
     r.expect("FOCUS list item|", "where you are logged in")
     r.press_to("End", "list item|Phone", 2)
     r.press("Log it out...")
-    sure(r, "Log it out")
+    r.sure("Log it out")
     r.requested("terminateSession", lambda q: str(q["session_id"]) == "2", "logged out")
     r.expect("SAY Logged out.", "said")
     r.tab_to("toggle button|Log out devices that nobody uses for")
     r.key("space", "Up", "Return")
     r.requested("setInactiveSessionTtl", lambda q: q["inactive_session_ttl_days"] < 180, "after a shorter time")
     r.expect("SAY Saved.", "said")
-    button(r, "Log out all other devices...")
-    sure(r, "Log them out")
+    r.button("Log out all other devices...")
+    r.sure("Log them out")
     r.requested("terminateAllOtherSessions", what="all others")
     r.expect("SAY All others are logged out.", "said")
 
 
 def stickers(r):
     r.settings_page("Stickers")
-    button(r, "Forget the recent stickers")
+    r.button("Forget the recent stickers")
     r.requested("clearRecentStickers", what="the recent ones")
     r.expect("SAY Forgotten.", "said")
-    button(r, "New sets...")
+    r.button("New sets...")
     r.expect("FOCUS list item|Sad Dog, 1 sticker", "sets that many people use")
     r.key("space")
     r.tab_to("button|Add")
@@ -231,7 +223,7 @@ def folders(r):
     r.key("Return")
     r.requested("createChatFolderInviteLink", lambda q: q["chat_folder_id"] == FAMILY and q["chat_ids"] == [NEWS], "made")
     r.expect("COPIED https://t.me/addlist/Folder1", "and copied")
-    button(r, "Folders Telegram suggests...")
+    r.button("Folders Telegram suggests...")
     r.expect("FOCUS list item|Unread. Messages you have not read", "folders that Telegram suggests")
     r.key("Return")
     r.requested("createChatFolder", lambda q: q["folder"]["exclude_read"], "taken")

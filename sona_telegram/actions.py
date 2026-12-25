@@ -348,7 +348,11 @@ class Actions:
         m = self.need_message()
         if m is None:
             return
-        parts = [("Sent " if m.get("is_outgoing") else "Received ") + wording.time_words(m.get("date"))]
+        parts = [wording.when_words(m)]
+        if m.get("sending_state") or m.get("scheduling_state"):
+            # On its way: how far it is, and nobody can have seen it.
+            self.announce(wording.sentences(parts + [self.model.progress(m)]))
+            return
         if m.get("edit_date"):
             parts.append("Edited " + wording.time_words(m["edit_date"]))
         info = m.get("interaction_info") or {}

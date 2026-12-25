@@ -15,12 +15,8 @@ import driver  # noqa: E402
 from standin_world import ALICE, BOT, M, TALK, USERS  # noqa: E402
 
 
-def follow(r, address):
-    r.program(address).wait(driver.TIMEOUT)
-
-
 def message(r):
-    follow(r, "https://t.me/sonausers/421")
+    r.follow("https://t.me/sonausers/421")
     r.requested("getMessageLinkInfo", lambda q: q["url"].endswith("sonausers/421"), "a link to a message")
     r.expect("FOCUS list|Messages in Sona Users", "opens its chat")
     r.expect("FOCUS list item|Bob Example: My sound is gone", "at the message")
@@ -28,14 +24,14 @@ def message(r):
 
 
 def bot(r):
-    follow(r, "https://t.me/quiz_test_bot?start=level2")
+    r.follow("https://t.me/quiz_test_bot?start=level2")
     r.expect("FOCUS list|Messages in Quiz Bot", "a link to a bot")
     r.requested("sendBotStartMessage", lambda q: q["bot_user_id"] == BOT and q["parameter"] == "level2",
                 "starts it, with what the link says")
 
 
 def stickers(r):
-    follow(r, "https://t.me/addstickers/SadDog")
+    r.follow("https://t.me/addstickers/SadDog")
     r.expect("FOCUS button|Cancel", "a link to stickers asks")
     r.tab_to("button|Add", back=True)
     r.key("Return")
@@ -45,7 +41,7 @@ def stickers(r):
 
 
 def folder(r):
-    follow(r, "https://t.me/addlist/Reading1")
+    r.follow("https://t.me/addlist/Reading1")
     r.expect("FOCUS list item|Sona News Chat", "a link to a chat folder: its chats, all chosen")
     r.tab_to("button|Add")
     r.key("Return")
@@ -54,7 +50,7 @@ def folder(r):
 
 
 def proxy(r):
-    follow(r, "https://t.me/proxy?server=proxy.example&port=443&secret=0123456789abcdef0123456789abcdef")
+    r.follow("https://t.me/proxy?server=proxy.example&port=443&secret=0123456789abcdef0123456789abcdef")
     r.expect("FOCUS button|Cancel", "a link to a proxy asks first")
     if r.asked("addProxy"):
         driver.fail("the proxy was added before you said so")
@@ -64,7 +60,7 @@ def proxy(r):
 
 
 def other(r):
-    follow(r, "tg://something?new=1")
+    r.follow("tg://something?new=1")
     r.expect("SAY Telegram does not know this link.", "a link that Telegram does not know")
     r.never("OPEN ")        # it would come back to Sona Telegram, for ever
 

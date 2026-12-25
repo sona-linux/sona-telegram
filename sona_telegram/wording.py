@@ -82,16 +82,16 @@ def span_words(seconds):
 
 
 def size_words(size):
+    """2 kilobytes, 1.5 megabytes, 8 megabytes."""
     size = int(size or 0)
     if size <= 0:
         return ""
     if size < 1000:
         return plural(size, "byte")
-    if size < 1000 * 1000:
-        return "%d kilobytes" % round(size / 1000)
-    if size < 1000 * 1000 * 1000:
-        return "%.1f megabytes" % (size / 1e6)
-    return "%.1f gigabytes" % (size / 1e9)
+    for unit, name in ((1e3, "kilobyte"), (1e6, "megabyte"), (1e9, "gigabyte")):
+        n = round(size / unit, 0 if unit == 1e3 else 1)
+        if n < 1000 or unit == 1e9:
+            return "%g %s" % (n, name if n == 1 else name + "s")
 
 
 # ---------- times ----------

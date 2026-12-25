@@ -742,9 +742,7 @@ class Window(ChatList, ChatView, Writing, Sending, Playing, Actions, Links, Page
     def on_close(self, *_):
         if (self.model.auth or {}).get("@type") != READY:
             return False
-        if self.app.recorder.recording or self.record_pending:
-            self.app.recorder.cancel()
-            self.recording_ended()
+        self.stop_recording()
         self.stop_playing()
         self.save_draft()
         self.hide()

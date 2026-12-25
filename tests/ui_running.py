@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import driver  # noqa: E402
 from standin_world import NEWS, USERS  # noqa: E402
-from ui_manage import button, manage  # noqa: E402
+from ui_manage import manage  # noqa: E402
 from ui_writing import make_files  # noqa: E402
 
 
@@ -42,7 +42,7 @@ def group(r):
     r.expect("SAY Saved.", "said")
     folder = os.path.join(r.tmp, "home", "Pictures")
     make_files(folder)
-    button(r, "Photo...")
+    r.button("Photo...")
     r.choose_file(os.path.join(folder, "a.png"))
     r.requested("setChatPhoto", lambda q: q["chat_id"] == USERS and q["photo"]["@type"] == "inputChatPhotoStatic" and q[
         "photo"]["photo"]["path"].endswith(".jpg"), "a photo, made fit for Telegram")
@@ -60,7 +60,7 @@ def group(r):
 
 
 def links_and_time(r):
-    button(r, "What members may do")
+    r.button("What members may do")
     r.expect("TITLE What members may do", "a page")
     r.press_to("Tab", "toggle button|Time between two messages of a member: Off", 20)
     r.key("space", "Down", "Down", "Return")        # its list: Off, 10 seconds, 30 seconds
@@ -69,9 +69,9 @@ def links_and_time(r):
     r.on("toggle button|Time between two messages of a member: 30 seconds", "the button says it")
     r.key("Escape")
     r.expect("TITLE Manage Sona Users", "back")
-    button(r, "Invite links", back=True)
+    r.button("Invite links", back=True)
     r.expect("FOCUS list item|The main link", "the invite links")
-    button(r, "New link...")
+    r.button("New link...")
     r.expect("FOCUS text|Name, only admins see it", "a new one")
     r.type("Guests")
     r.key("Return")
@@ -92,7 +92,7 @@ def links_and_time(r):
 
 def channel(r):
     manage(r, "Sona News, channel")
-    button(r, "The group for its comments...")
+    r.button("The group for its comments...")
     r.expect("FOCUS list item|No group, no comments", "where the comments go")
     r.key("Down")
     r.expect("FOCUS list item|Sona Users", "a group of yours")
@@ -106,7 +106,7 @@ def larger(r):
     """A new small group; topics need a large one."""
     r.key("ctrl+n")
     r.expect("TITLE New message", "a new group")
-    button(r, "New group...")
+    r.button("New group...")
     r.type("Walkers")
     r.key("Return")
     r.expect("FOCUS list item|", "who comes in")

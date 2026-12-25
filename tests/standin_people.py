@@ -26,6 +26,7 @@ class People:
                       NEWS: [invite("https://t.me/+SonaNews", primary=True)]}
         self.revoked = {}
         self.events = []        # what happened in a group, when a test says it
+        self.bots = {}          # group: its bots with their commands, when a test says it
         self.requests = {USERS: [{"@type": "chatJoinRequest", "user_id": 8, "date": world.NOW - 3600,
                                   "bio": "I like Sona"}]}
         self.banned = {USERS: [member(DAVE, {"@type": "chatMemberStatusBanned"})]}
@@ -80,6 +81,7 @@ class People:
         owner = next((m["member_id"]["user_id"] for m in self.members[chat_id]
                       if m["status"]["@type"] == "chatMemberStatusCreator"), 0)
         return {"@type": "basicGroupFullInfo", "description": self.about.get(chat_id, ""), "creator_user_id": owner,
+                "bot_commands": self.bots.get(chat_id, []),
                 "invite_link": invite("https://t.me/+BookClub123", primary=True), "members": self.members[chat_id]}
 
     # ----- members -----

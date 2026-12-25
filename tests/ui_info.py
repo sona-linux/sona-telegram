@@ -15,15 +15,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import driver  # noqa: E402
-from standin_world import ALICE, BOB, CLUB, M, NEWS, TALK  # noqa: E402
-from ui_corners import fail_next, gone  # noqa: E402
-from ui_people import button  # noqa: E402
-
-
-def slow(r, kind, on=True):
-    """Telegram takes its time with this kind of request, or goes on."""
-    r.inject({"@type": "standinHold", "kind": kind, "on": on})
-    time.sleep(0.4)
+from standin_world import ALICE, CLUB, M, NEWS  # noqa: E402
 
 
 def media(r, name):
@@ -118,20 +110,20 @@ def all_chats(r):
 
 def not_loaded(r):
     """What Telegram can't give is said in words."""
-    fail_next(r, "searchChatMessages", "FILE_REFERENCE_EXPIRED")
+    r.fail_next("searchChatMessages", "FILE_REFERENCE_EXPIRED")
     media(r, "Book Club")
     r.expect("SAY Telegram said: file reference expired.", "shared media that can't be loaded")
     r.key("Escape")
     r.on("list item|Book Club", "back")
     for name, kind in (("Book Club", "getBasicGroupFullInfo"), ("Quiz Bot", "getUserFullInfo"),
                        ("Sona Users", "getSupergroup"), ("Sona Users", "getSupergroupFullInfo")):
-        fail_next(r, kind, "CHANNEL_PRIVATE")
+        r.fail_next(kind, "CHANNEL_PRIVATE")
         r.to_chat(name)
         r.key("ctrl+i")
         r.expect("SAY The chat's info could not be loaded. ", kind + " goes wrong: said")
         r.key("Escape")
         r.on("list item|" + name, "back")
-    fail_next(r, "getSupergroupMembers", "CHAT_ADMIN_REQUIRED")
+    r.fail_next("getSupergroupMembers", "CHAT_ADMIN_REQUIRED")
     info(r, "Sona News Chat")
     r.expect("SAY The members could not be loaded. Only admins can do that, with the right for it.", "members too")
     r.key("Escape")
@@ -202,7 +194,7 @@ def members(r):
     r.expect("SAY That is you.", "and the button")
     r.press_to("shift+Tab", "list item|", 4)
     r.key("Down")
-    fail_next(r, "createPrivateChat", "USER_PRIVACY_RESTRICTED")
+    r.fail_next("createPrivateChat", "USER_PRIVACY_RESTRICTED")
     r.key("Return")
     r.expect("SAY The chat could not be opened. Their privacy settings do not allow that.", "one that can't be opened")
     r.press("What you can do with them")
@@ -295,7 +287,7 @@ def settings_too(r):
 
 def takes_time(r):
     """Telegram is slow: what is said, and what comes later."""
-    slow(r, "getUserFullInfo")
+    r.slow("getUserFullInfo")
     r.to_chat("Alice Example")
     r.key("ctrl+i")
     r.expect("SAY Loading the chat's info.", "the info takes its time")
@@ -305,29 +297,29 @@ def takes_time(r):
     r.expect("SAY Loading the chat's info.", "back: still loading")
     r.key("Escape")
     r.on("list item|Alice Example", "Escape: the chats")
-    slow(r, "getUserFullInfo", False)
+    r.slow("getUserFullInfo", False)
     r.never("A private chat", 0.8)
-    slow(r, "searchChatMessages")
+    r.slow("searchChatMessages")
     media(r, "Book Club")
     r.key("Return")
     r.expect("SAY Loading photos.", "Enter on a kind that is not there yet")
-    slow(r, "searchChatMessages", False)
+    r.slow("searchChatMessages", False)
     r.expect("FOCUS list item|", "the keyboard goes to it when it comes")
     if "|Photo" not in r.last_focus():
         driver.fail("not on a photo: " + r.last_focus())
-    slow(r, "getSupergroupMembers")
+    r.slow("getSupergroupMembers")
     info(r, "Sona News Chat")
     r.press_to("Tab", "text|Search the members", 14)
     r.key("Return")
     r.expect("SAY Loading the members.", "its members take their time")
-    slow(r, "getSupergroupMembers", False)
+    r.slow("getSupergroupMembers", False)
     r.expect("FOCUS list item|", "the keyboard goes to them when they come")
     r.key("Escape")
-    slow(r, "getSupergroupMembers")
+    r.slow("getSupergroupMembers")
     info(r, "Sona News Chat")
     r.key("ctrl+m")
     r.expect("PAGE media", "Control+M while they are on their way")
-    slow(r, "getSupergroupMembers", False)
+    r.slow("getSupergroupMembers", False)
     r.key("Escape")
     r.expect("SAY About Sona News Chat", "back")
     r.press_to("Tab", "text|Search the members", 14)
@@ -338,7 +330,7 @@ def contacts(r):
     """A contact who is on Telegram; one that comes with no number."""
     r.key("ctrl+n")
     r.expect("TITLE New message", "a new contact")
-    button(r, "New contact...")
+    r.button("New contact...")
     r.expect("FOCUS text|Phone number", "with a number")
     r.key("Return")
     r.expect("SAY Type the phone number with its country code.", "without one")
@@ -350,7 +342,7 @@ def contacts(r):
     r.expect("FOCUS text|Message", "the chat with them opens")
     r.key("ctrl+n")
     r.expect("TITLE New message", "by a username")
-    button(r, "Write to a username...")
+    r.button("Write to a username...")
     r.expect("FOCUS text|", "or a link")
     r.type("https://t.me/sonanews")
     r.key("Return")

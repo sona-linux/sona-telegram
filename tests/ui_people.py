@@ -15,12 +15,6 @@ import driver  # noqa: E402
 from standin_world import ALICE, BOB, CAROL, DAVE  # noqa: E402
 
 
-def button(r, name, back=False):
-    """Tab to a button of the page, and press it."""
-    r.tab_to("button|" + name, back)
-    r.key("space")
-
-
 def contacts(r):
     r.key("ctrl+n")
     r.expect("TITLE New message", "Control+N: writing to somebody")
@@ -47,7 +41,7 @@ def contacts(r):
 def new_contact(r):
     r.key("ctrl+n")
     r.expect("TITLE New message", "again")
-    button(r, "New contact...")
+    r.button("New contact...")
     r.expect("FOCUS text|Phone number", "a new contact")
     r.type("+1 555 555 0109")
     r.key("Tab")
@@ -62,7 +56,7 @@ def new_contact(r):
 def groups(r):
     r.key("ctrl+n")
     r.expect("TITLE New message", "again")
-    button(r, "New group...")
+    r.button("New group...")
     r.expect("FOCUS text|Name of the group", "a new group")
     r.type("Walkers")
     r.key("Return")
@@ -81,14 +75,14 @@ def groups(r):
     r.key("alt+t")
     r.expect("SAY Walkers", "Alt+T says it")
     r.key("ctrl+n")
-    button(r, "New channel...")
+    r.button("New channel...")
     r.expect("FOCUS text|Name of the channel", "a new channel")
     r.type("Garden news")
     r.key("Return")
     r.requested("createNewSupergroupChat", lambda q: q["title"] == "Garden news" and q["is_channel"], "made")
     r.expect("PAGE chat", "and open")
     r.key("ctrl+n")
-    button(r, "New secret chat...")
+    r.button("New secret chat...")
     r.expect("FOCUS list item|", "a secret chat: with whom")
     r.press_to("Down", "list item|Bob Example")
     r.key("Return")

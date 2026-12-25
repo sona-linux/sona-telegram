@@ -8,7 +8,7 @@ import unittest
 import helpers
 from sona_telegram import model, shared
 from sona_telegram.keys import action
-from standin_world import ALICE, BOB, CLUB, M, ME, NEWS
+from standin_world import ALICE, BOB, CLUB, M, NEWS
 
 
 class Session(unittest.TestCase):

@@ -415,6 +415,35 @@ class Run:
         with open(self.inject_file, "a", encoding="utf-8") as f:
             f.write(json.dumps(obj) + "\n")
 
+    # ----- Telegram's side -----
+    def new(self, chat_id, number, words, sender=world.ALICE, **more):
+        """A message that arrives: words, or its content."""
+        self.inject(dict({"@type": "standinNewMessage", "chat_id": chat_id, "id": world.M(number), "sender": sender,
+                          "more": more}, **({"text": words} if isinstance(words, str) else {"content": words})))
+
+    def gone(self, chat_id, *numbers):
+        """Messages that somebody deleted for everyone."""
+        self.inject({"@type": "updateDeleteMessages", "chat_id": chat_id, "message_ids": [world.M(n) for n in numbers],
+                     "is_permanent": True, "from_cache": False})
+
+    def connection(self, state):
+        self.inject({"@type": "updateConnectionState", "state": {"@type": "connectionState" + state}})
+
+    def fail_next(self, kind, message, code=400):
+        """The next request of this kind goes wrong."""
+        self.inject({"@type": "standinFail", "kind": kind, "message": message, "code": code})
+        time.sleep(0.4)
+
+    def answer_next(self, kind, answer):
+        """What the next request of this kind gets."""
+        self.inject({"@type": "standinAnswer", "kind": kind, "answer": answer})
+        time.sleep(0.4)
+
+    def slow(self, kind, on=True):
+        """Telegram takes its time with this kind of request, or goes on."""
+        self.inject({"@type": "standinHold", "kind": kind, "on": on})
+        time.sleep(0.4)
+
     def last_focus(self):
         return next((x[6:] for x in reversed(self.lines()) if x.startswith("FOCUS ")), "")
 
@@ -465,7 +494,30 @@ class Run:
         self.press_to("Right", "button|" + name, 12)
         self.key("space")
 
+    def button(self, name, back=False):
+        """Tab to a button of the page, and press it."""
+        self.tab_to("button|" + name, back)
+        self.key("space")
+
+    def options(self, *names):
+        """An entry of More options, the button by the chat's name."""
+        self.tab_to("button|More options", back=True)
+        self.choose(*names, key="space")
+
+    def sure(self, name):
+        """A question: the keyboard is on Cancel; Shift+Tab to the answer."""
+        self.expect("FOCUS button|Cancel", "asks first")
+        self.tab_to("button|" + name, back=True)
+        self.key("Return")
+
     # ----- going places -----
+    def follow(self, address):
+        """A link that another program hands over."""
+        self.program(address).wait(TIMEOUT)
+
+    def at(self, words, key="Down"):
+        self.press_to(key, "list item|" + words, what="at " + words)
+
     def to_chat(self, name):
         """The keyboard to a chat in the list of chats."""
         self.key("alt+1")

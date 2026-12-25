@@ -19,6 +19,13 @@ AUTH_WORDS = {
     "authorizationStateClosed": "Closed.",
 }
 
+OTHER_WAYS = {
+    "authorizationStateWaitRegistration":
+        "This phone number has no Telegram account yet. Make one with the Telegram app on a phone.",
+    "authorizationStateWaitPremiumPurchase":
+        "Telegram asks for a payment to log in with this phone number here. Log in with the Telegram app on a phone.",
+}
+
 
 class Login:
     """The pages before the chats (a part of window.Window)."""
@@ -213,10 +220,12 @@ class Login:
                            "and press Enter.")
         elif kind == "authorizationStateWaitEmailCode":
             self.show_step("email_code", "Telegram sent a code to your email. Type it, and press Enter.")
-        elif kind == "authorizationStateWaitRegistration":
-            self.wait(
-                "This phone number has no Telegram account yet. Make one with the Telegram app "
-                "on a phone first, then log in here.", speak=True)
+        elif kind in OTHER_WAYS:
+            # Nothing can be done about it here, but to try again.
+            stays = self.step == "phone"
+            self.show_step("phone", OTHER_WAYS[kind] + " Then type the phone number again, or another one.")
+            if stays:
+                self.announce(self.login_info.get_text())       # else it is read with the box
         elif kind == "authorizationStateWaitOtherDeviceConfirmation":
             self.wait("Telegram asks you to confirm this login on another device.", speak=True)
         elif kind == "authorizationStateReady":

@@ -66,6 +66,14 @@ class Times(unittest.TestCase):
         self.assertEqual(wording.span_words(3600), "1 hour")
         self.assertEqual(wording.size_words(2100), "2 kilobytes")
         self.assertEqual(wording.size_words(2_100_000), "2.1 megabytes")
+        self.assertEqual(wording.size_words(8_000_000), "8 megabytes")
+        self.assertEqual(wording.size_words(1_020_000), "1 megabyte")
+        self.assertEqual(wording.size_words(1200), "1 kilobyte")
+        self.assertEqual(wording.size_words(999_700), "1 megabyte")
+        self.assertEqual(wording.size_words(1_250_000_000), "1.2 gigabytes")
+        self.assertEqual(wording.size_words(4_000_000_000_000), "4000 gigabytes")
+        self.assertEqual(wording.size_words(1), "1 byte")
+        self.assertEqual(wording.size_words(0), "")
         self.assertEqual(wording.number(1234567), "1,234,567")
 
     def test_days_as_people_type_them(self):

@@ -16,15 +16,9 @@ import driver  # noqa: E402
 from standin_world import ALICE, BOB, CAROL, CLUB, DAVE, HELP, IDEAS, M, NEWS, USERS  # noqa: E402
 
 
-def options(r, *names):
-    """An entry of More options, the button by the chat's name."""
-    r.tab_to("button|More options", back=True)
-    r.choose(*names, key="space")
-
-
 def header(r):
     r.open_chat("Alice Example")
-    options(r, "Delete messages by themselves", "After 1 day")
+    r.options("Delete messages by themselves", "After 1 day")
     r.requested("setChatMessageAutoDeleteTime", lambda q: q["chat_id"] == ALICE and q[
         "message_auto_delete_time"] == 86400, "messages that go by themselves")
     r.expect("SAY After 1 day.", "said")
@@ -36,7 +30,7 @@ def header(r):
         r.key("Return")
         r.requested("pinChatMessage", lambda q, n=number: q["message_id"] == n, "pinned")
         r.expect("SAY Pinned.", "said")
-    options(r, "Pinned messages...")
+    r.options("Pinned messages...")
     r.expect("TITLE Pinned messages", "all that is pinned")
     r.expect("FOCUS list item|", "in a list")
     r.tab_to("button|Unpin all...")
@@ -51,7 +45,7 @@ def header(r):
 def adding(r):
     """Members: to a big group with one request, to a small one by one."""
     r.open_chat("Book Club")
-    options(r, "Add members...")
+    r.options("Add members...")
     r.expect("FOCUS list item|", "who comes in")
     r.press_to("Down", "list item|Carol Sample")
     r.key("space")
@@ -63,7 +57,7 @@ def adding(r):
     r.key("Return")
     r.expect("FOCUS list|Messages in Sona News", "a channel")
     r.expect("FOCUS list item|", "with its messages")
-    options(r, "Add members...")
+    r.options("Add members...")
     r.expect("FOCUS list item|", "who comes in")
     r.press_to("Down", "list item|Bob Example")
     r.key("space")
@@ -139,7 +133,7 @@ def secret(r):
     r.key("Return")
     r.expect("FOCUS list|Messages in Alice Example", "Alice")
     r.expect("FOCUS list item|", "her messages")
-    options(r, "Secret chat")
+    r.options("Secret chat")
     r.requested("createNewSecretChat", lambda q: q["user_id"] == ALICE, "a secret chat")
     r.expect("FOCUS text|Message", "opens, with no messages yet")
     r.key("alt+1")
@@ -177,7 +171,7 @@ def topics(r):
     r.key("space")
     r.expect("FOCUS list|Messages in Sona Users", "all messages")
     r.expect("FOCUS list item|", "as one chat")
-    options(r, "Show as one chat")
+    r.options("Show as one chat")
     r.requested("toggleChatViewAsTopics", lambda q: q["chat_id"] == USERS and not q["view_as_topics"],
                 "always as one chat")
     r.expect("SAY Shown as one chat.", "said")

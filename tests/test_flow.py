@@ -12,7 +12,7 @@ import unittest
 
 import helpers
 from sona_telegram import config, model, td, wording
-from standin_world import ALICE, BOB, BOT, CLUB, DAVE, M, ME, NEWS, TALK, USERS
+from standin_world import ALICE, BOB, BOT, CLUB, DAVE, M, NEWS, TALK, USERS
 
 
 class Flow(unittest.TestCase):

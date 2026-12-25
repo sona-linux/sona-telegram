@@ -19,7 +19,7 @@ import zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import driver  # noqa: E402
-from standin_world import ALICE, CAROL, CLUB, M  # noqa: E402
+from standin_world import ALICE, CAROL  # noqa: E402
 
 
 def text_of(q):

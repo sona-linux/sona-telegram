@@ -34,7 +34,7 @@ class ChatView:
         self.turn = 0               # goes up with every chat that is opened
         self.older_done = self.newer_done = False
         self.loading_older = self.loading_newer = False
-        self.then_step = 0
+        self.then_step = self.then_down = 0
         self.chosen_messages = None
         self.properties = {}        # message: what may be done with it
         self.matches, self.match_index = [], 0
@@ -483,7 +483,9 @@ class ChatView:
                 self.announce("This is the first message of the chat.")
         self.load(oldest, 0, PAGE, loaded)
 
-    def load_newer(self, then=None):
+    def load_newer(self, step=0):
+        """step: 1 when the Down key waits for the message below."""
+        self.then_down = step
         if self.loading_newer or self.newer_done or not self.model.messages:
             return
         self.loading_newer = True
@@ -493,8 +495,9 @@ class ChatView:
             self.loading_newer = False
             if not added or self.has_newest():
                 self.newer_done = True
-            if then and added:
-                then()
+            step, self.then_down = self.then_down, 0
+            if step and added:
+                self.row_step(step)
         self.load(newest, -PAGE, PAGE, loaded)
 
     def load_newest(self, focus=True):
@@ -672,7 +675,7 @@ class ChatView:
         if index < NEAR:
             GLib.idle_add(lambda: self.load_older(self.then_step) and False)
         if index >= len(self.message_list.get_children()) - NEAR:
-            GLib.idle_add(lambda: self.load_newer() and False)
+            GLib.idle_add(lambda: self.load_newer(self.then_down) and False)
 
     def key_maybe_older(self):
         row = self.message_list.get_selected_row()
@@ -688,7 +691,7 @@ class ChatView:
         row = self.message_list.get_selected_row()
         if row is None or row.get_index() != len(self.message_list.get_children()) - 1 or self.newer_done:
             return False
-        self.load_newer(lambda: self.row_step(1))
+        self.load_newer(1)
         return True
 
     def key_newest(self):

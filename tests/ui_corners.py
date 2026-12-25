@@ -11,36 +11,12 @@ runs them all.
 import datetime
 import os
 import sys
-import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import driver  # noqa: E402
 import standin_world as world  # noqa: E402
 from standin_world import ALICE, BOB, BOT, CLUB, DAVE, M, NEWS, TALK  # noqa: E402
-from ui_coming import new  # noqa: E402
-
-
-def fail_next(r, kind, message, code=400):
-    """The next request of this kind goes wrong."""
-    r.inject({"@type": "standinFail", "kind": kind, "message": message, "code": code})
-    time.sleep(0.4)
-
-
-def gone(r, chat_id, *numbers):
-    """Messages that somebody deleted for everyone."""
-    r.inject({"@type": "updateDeleteMessages", "chat_id": chat_id, "message_ids": [M(n) for n in numbers],
-              "is_permanent": True, "from_cache": False})
-
-
-def follow(r, address):
-    r.program(address).wait(driver.TIMEOUT)
-
-
-def options(r, *names):
-    """An entry of More options, the button by the chat's name."""
-    r.tab_to("button|More options", back=True)
-    r.choose(*names, key="space")
 
 
 def nothing_yet(r):
@@ -158,9 +134,9 @@ def places(r):
     r.open_chat("Bob Example")
     r.key("alt+3")
     r.expect("SAY There are no unread messages here.", "Alt+3 with nothing new")
-    new(r, BOB, 1000, "Something new", BOB)
+    r.new(BOB, 1000, "Something new", BOB)
     r.key("End", "alt+1")
-    new(r, BOB, 1001, "And something else", BOB)
+    r.new(BOB, 1001, "And something else", BOB)
     r.settle()
     r.key("ctrl+j")
     r.expect("TITLE Downloads", "a page over the chat")
@@ -192,15 +168,15 @@ def deleted(r):
     """Messages that go while you are on them."""
     r.key("alt+2")
     r.press_to("Up", "list item|The end is", 24)
-    gone(r, BOB, 788)
+    r.gone(BOB, 788)
     r.expect("FOCUS list item|", "the message you are on is deleted")
     if "all" not in r.last_focus():
         driver.fail("the keyboard should be at the call after it, not on " + r.last_focus())
     r.open_chat("Book Club")
     r.press_to("shift+Tab", "button|Pinned message: ", 8)
-    gone(r, CLUB, 37)
+    r.gone(CLUB, 37)
     r.wait_for(lambda: "Pinned message" not in r.last_focus() or r.key("Tab"), "a pinned message goes: its button too")
-    new(r, CLUB, 500, "Yes to that", BOB, reply_to={"@type": "messageReplyToMessage", "chat_id": CLUB,
+    r.new(CLUB, 500, "Yes to that", BOB, reply_to={"@type": "messageReplyToMessage", "chat_id": CLUB,
                                                     "message_id": M(37)})
     r.expect("SAY Bob Example: ", "a reply to it")
     r.key("alt+2")
@@ -213,7 +189,7 @@ def days(r):
     """A day before the chat began, and one that has not come."""
     r.key("alt+2")
     for day, focus, words in (("1/1/2020", "Yesterday", ""), ("12/31/2099", "Bob Example: ", "")):
-        options(r, "Go to a day...")
+        r.options("Go to a day...")
         r.expect("FOCUS text|Day", "Go to a day")
         r.type(day)
         r.key("Return")
@@ -225,7 +201,7 @@ def errors(r):
     """What Telegram can't do is said, and the keyboard stays somewhere."""
     r.key("Escape")
     r.to_chat("Alice Example")
-    fail_next(r, "getChatHistory", "CHANNEL_PRIVATE")
+    r.fail_next("getChatHistory", "CHANNEL_PRIVATE")
     r.key("Return")
     r.expect("SAY ", "messages that can't be loaded: why")
     if "CHANNEL_PRIVATE" in r.lines()[r.seen - 1]:
@@ -289,12 +265,12 @@ def pinning(r):
     r.key("Return")
     r.requested("pinChatMessage", lambda q: q["chat_id"] == NEWS and q["disable_notification"], "quietly")
     r.expect("SAY Pinned.", "said")
-    options(r, "Pinned messages...")
+    r.options("Pinned messages...")
     r.expect("TITLE Pinned messages", "all that is pinned")
     r.expect("FOCUS list item|", "in a list")
     r.key("Return")
     r.expect("FOCUS list item|Sona News: ", "Enter: the message in the chat")
-    options(r, "Pinned messages...")
+    r.options("Pinned messages...")
     r.expect("TITLE Pinned messages", "and the page again")
     r.press("Unpin")
     r.requested("unpinChatMessage", lambda q: q["chat_id"] == NEWS, "one unpinned from there")
@@ -346,11 +322,11 @@ def not_so(r):
     what can't be deleted."""
     r.open_chat("Bob Example")
     note = {"@type": "messageVoiceNote", "is_listened": True, "voice_note": world.voice(591, 4), "caption": world.text("")}
-    new(r, BOB, 1010, note, BOB)
+    r.new(BOB, 1010, note, BOB)
     r.expect("SAY Voice message, 4 seconds", "one comes")
     r.key("alt+2")
     r.expect("FOCUS list item|Voice message, 4 seconds", "a voice message")
-    fail_next(r, "recognizeSpeech", "PREMIUM_ACCOUNT_REQUIRED")
+    r.fail_next("recognizeSpeech", "PREMIUM_ACCOUNT_REQUIRED")
     r.choose("Write down what it says")
     r.expect("SAY ", "one that can't be written down")
     r.never("Telegram is listening", 0.5)
@@ -358,7 +334,7 @@ def not_so(r):
     r.expect("SAY Telegram could not write it down. It could not make out the words.", "or Telegram gives up")
     poll = world.poll("12", "Tea or coffee?", ("Tea", "Coffee"), 1)
     poll["options"][0].update(is_chosen=True, voter_count=1, vote_percentage=100)
-    new(r, BOB, 1011, {"@type": "messagePoll", "poll": dict(poll, allows_revoting=False), "description": world.text("")},
+    r.new(BOB, 1011, {"@type": "messagePoll", "poll": dict(poll, allows_revoting=False), "description": world.text("")},
         BOB)
     r.expect("SAY Poll: Tea or coffee? Choices: Tea, 100 percent, your vote", "a poll")
     r.key("alt+2")
@@ -367,7 +343,7 @@ def not_so(r):
     r.expect("SAY You voted already.", "Space says so")
     r.inject({"@type": "standinCan", "id": M(1012), "can": {
         "can_be_deleted_only_for_self": False, "can_be_deleted_for_all_users": False}})
-    new(r, BOB, 1012, "I stay", BOB)
+    r.new(BOB, 1012, "I stay", BOB)
     r.expect("SAY I stay", "one more")
     r.key("alt+2")
     r.expect("FOCUS list item|I stay", "a message that can't be deleted")
@@ -385,7 +361,7 @@ def not_so(r):
 def details(r):
     """Alt+W on a post: how many saw it."""
     r.open_chat("Sona News, channel")
-    new(r, NEWS, 600, "Seen by many", NEWS, is_channel_post=True, interaction_info=dict(
+    r.new(NEWS, 600, "Seen by many", NEWS, is_channel_post=True, interaction_info=dict(
         world.interaction(2500), forward_count=3))
     r.expect("SAY Sona News: Seen by many", "a post comes")
     r.key("alt+2")
@@ -396,24 +372,24 @@ def details(r):
 
 def links(r):
     """Links that lead nowhere, or to a part of the program."""
-    follow(r, "https://t.me/nobody_here")
+    r.follow("https://t.me/nobody_here")
     r.expect("SAY There is nobody called @nobody_here on Telegram.", "a name that nobody has")
-    follow(r, "tg://resolve?phone=15550001111")
+    r.follow("tg://resolve?phone=15550001111")
     r.expect("COPIED 15550001111", "a number that is not on Telegram")
     r.expect("SAY Nobody with this number is on Telegram, or they don't show it. The number is copied.", "said")
-    follow(r, "tg://settings")
+    r.follow("tg://settings")
     r.expect("FOCUS list item|My profile", "a link to the settings")
-    follow(r, "tg://contacts")
+    r.follow("tg://contacts")
     r.expect("TITLE Contacts", "to your contacts")
-    follow(r, "tg://new")
+    r.follow("tg://new")
     r.expect("TITLE New message", "to a new message")
-    follow(r, "tg://saved")
+    r.follow("tg://saved")
     r.expect("FOCUS list|Messages in Saved Messages", "to your notes")
-    follow(r, "tg://boost")
+    r.follow("tg://boost")
     r.expect("OPEN https://t.me/sonanews?boost", "one for the browser")
-    follow(r, "tg://premium_offer")
+    r.follow("tg://premium_offer")
     r.expect("SAY This link needs one of Telegram's own programs.", "and one that can't be done here")
-    follow(r, "tg://msg?text=Hello")
+    r.follow("tg://msg?text=Hello")
     r.expect("FOCUS list item|", "words to send: to whom")
     r.press_to("Down", "list item|Bob Example")
     r.key("Return")
@@ -423,14 +399,14 @@ def links(r):
     r.key("Return")
     r.requested("sendMessage", lambda q: q["chat_id"] == BOB and q["input_message_content"]["text"]["text"] == "Hello",
                 "the words were in the box, not sent by themselves")
-    follow(r, "https://t.me/sonanews/9999")
+    r.follow("https://t.me/sonanews/9999")
     r.expect("FOCUS list|Messages in Sona News", "a message that is not there: its chat")
 
 
 def in_words(r):
     """An email address, a command, a hashtag and a person in a message."""
     said = "Write to sam@example.org or send /help about #radio to Bob"
-    new(r, BOB, 1020, {"@type": "messageText", "text": world.text(
+    r.new(BOB, 1020, {"@type": "messageText", "text": world.text(
         said, ("EmailAddress", "sam@example.org"), ("BotCommand", "/help"), ("Hashtag", "#radio"),
         ("MentionName", "Bob", {"user_id": BOB}))}, BOB)
     r.open_chat("Bob Example")

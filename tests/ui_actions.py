@@ -16,13 +16,9 @@ import driver  # noqa: E402
 from standin_world import ALICE, BOB, BOT, CLUB, M, NEWS, TALK, USERS  # noqa: E402
 
 
-def at(r, words, key="Down"):
-    r.press_to(key, "list item|" + words, what="at " + words)
-
-
 def as_words(r):
     r.open_chat("Alice Example")
-    at(r, "Voice message, 7 seconds")
+    r.at("Voice message, 7 seconds")
     r.choose("Write down what it says")
     r.expect("SAY Telegram is listening to it.", "a voice message as words")
     r.requested("recognizeSpeech", lambda q: q["chat_id"] == ALICE and q["message_id"] == M(14), "asked for")
@@ -113,7 +109,7 @@ def talk(r):
 def poll(r):
     """Your own poll, ended."""
     r.open_chat("Sona News, channel")
-    at(r, "Sona News: Poll: Which reader do you use?", "Up")
+    r.at("Sona News: Poll: Which reader do you use?", "Up")
     r.choose("Stop the poll...")
     r.expect("FOCUS button|Cancel", "ending a poll asks first")
     r.tab_to("button|Stop it", back=True)
@@ -128,7 +124,7 @@ def poll(r):
 def stickers(r):
     r.open_chat("Bob Example")
     r.key("Home")
-    at(r, "Sticker \U0001F602")
+    r.at("Sticker \U0001F602")
     r.choose("Its sticker set...")
     r.expect("FOCUS button|Cancel", "a set that you have")
     r.tab_to("button|Take away", back=True)

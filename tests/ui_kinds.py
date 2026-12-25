@@ -13,17 +13,13 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import driver  # noqa: E402
-from standin_world import ALICE, BOB, CLUB, DAVE, M  # noqa: E402
-
-
-def at(r, words, key="Down"):
-    r.press_to(key, "list item|" + words, what="at " + words)
+from standin_world import ALICE, BOB, CLUB, M  # noqa: E402
 
 
 def links(r):
     r.open_chat("Bob Example")
     r.key("Home")
-    at(r, "Look at the Sona page or write to @alice_example, #reading. Received ")
+    r.at("Look at the Sona page or write to @alice_example, #reading. Received ")
     r.key("space")
     r.expect("FOCUS list item|Sona page: https://sonalinux.com", "Space: several links, to choose from")
     r.key("Return")
@@ -37,24 +33,24 @@ def links(r):
 
 def look(r):
     """Photos, stickers, places, contacts."""
-    at(r, "Photo: Our garden")
+    r.at("Photo: Our garden")
     r.key("space")
     r.expect("OPEN photo-", "Space opens a photo")
     r.key("ctrl+s")
     r.expect("SAY Saved in Downloads as photo-", "Control+S saves it")
-    at(r, "Sticker \U0001F602")
+    r.at("Sticker \U0001F602")
     r.choose("Add to your favorite stickers")
     r.expect("SAY Added to your favorite stickers.", "a sticker to keep")
     r.choose("Its sticker set...")
     r.expect("FOCUS button|Cancel", "its set, with a question")
     r.key("Escape")
-    at(r, "Location")
+    r.at("Location")
     r.key("space")
     r.expect("OPEN https://www.openstreetmap.org/?mlat=41.88&mlon=-87.63", "Space shows a place on a map")
-    at(r, "GIF")
+    r.at("GIF")
     r.choose("Add to your GIFs")
     r.expect("SAY Added to your GIFs.", "a GIF to keep")
-    at(r, "Contact: Dave Stranger, +1 555 555 0106", "Up")
+    r.at("Contact: Dave Stranger, +1 555 555 0106", "Up")
     r.key("space")
     r.expect("FOCUS list|Messages in Dave Stranger", "Space on a contact: your chat with them")
     r.key("alt+Left")
@@ -63,7 +59,7 @@ def look(r):
 
 
 def polls(r):
-    at(r, "Poll: When shall we meet? Choices: Friday; Saturday; Sunday. 1 vote")
+    r.at("Poll: When shall we meet? Choices: Friday; Saturday; Sunday. 1 vote")
     r.key("space")
     r.expect("FOCUS list item|Friday", "Space: the choices of a poll")
     r.key("Down", "Return")
@@ -77,7 +73,7 @@ def polls(r):
     r.on("list item|Poll", "back")
     r.choose("Take back your vote")
     r.expect("SAY Your vote is taken back.", "and back")
-    at(r, "Checklist: Picnic. 1 of 2 done. Bread; Cheese, done")
+    r.at("Checklist: Picnic. 1 of 2 done. Bread; Cheese, done")
     r.key("space")
     r.expect("FOCUS list item|Bread", "Space: the tasks of a checklist")
     r.key("space")
@@ -91,15 +87,15 @@ def polls(r):
 
 def words(r):
     """Hidden words, another language, an album, one that did not go out."""
-    at(r, "The end is (hidden text). Received ")
+    r.at("The end is (hidden text). Received ")
     r.key("space")
     r.expect("SAY The end is a surprise", "Space shows hidden words")
-    at(r, "Guten Tag")
+    r.at("Guten Tag")
     r.choose("Translate")
     r.expect("FOCUS text|Translation", "a translation, in a window")
     r.requested("translateMessageText", lambda q: q["to_language_code"] == "en", "into English")
     r.key("Escape")
-    at(r, "You: This one did not go out. Not sent")
+    r.at("You: This one did not go out. Not sent")
     r.choose("Send again")
     r.expect("SAY Sending again.", "a message that failed goes again")
     r.requested("resendMessages", lambda q: q["message_ids"] == [M(797)], "at Telegram")
@@ -108,21 +104,21 @@ def words(r):
 def several(r):
     """Several messages: chosen, forwarded with your words, deleted."""
     r.key("Home")
-    at(r, "Photo: Our garden")
+    r.at("Photo: Our garden")
     r.key("ctrl+space")
     r.expect("SAY Chosen. 1 message in all.", "Control+Space chooses a message")
-    at(r, "Location")
+    r.at("Location")
     r.key("space")
     r.expect("SAY Chosen. 2 messages in all.", "Space chooses more")
     r.key("Up", "Down")
     r.expect("FOCUS list item|Chosen: Location", "the message says it")
     r.press("Forward")
     r.expect("FOCUS list item|Saved Messages", "Forward: where to")
-    at(r, "Alice Example")
+    r.at("Alice Example")
     r.key("space")
     r.expect("SAY Chosen. 1 in all.", "one chat")
     r.key("Down", "Down")
-    at(r, "Book Club", "Up")
+    r.at("Book Club", "Up")
     r.key("space")
     r.expect("SAY Chosen. 2 in all.", "two chats")
     r.tab_to("text|Your words with it")
@@ -147,7 +143,7 @@ def several(r):
 def quoting(r):
     """A reply to a part of a message, and one in another chat."""
     r.key("Home")
-    at(r, "Look at the Sona page")
+    r.at("Look at the Sona page")
     r.choose("Quote part of it...")
     r.expect("FOCUS text|Select the words to quote", "its words, to select some")
     for _ in range(4):
@@ -160,10 +156,10 @@ def quoting(r):
     r.requested("sendMessage", lambda q: ((q.get("reply_to") or {}).get("quote") or {}).get("text", {}).get(
         "text") == "Look", "the reply has the quoted words")
     r.key("alt+d")
-    at(r, "Look at the Sona page", "Up")
+    r.at("Look at the Sona page", "Up")
     r.choose("Reply in another chat...")
     r.expect("FOCUS list item|", "the chats")
-    at(r, "Alice Example")
+    r.at("Alice Example")
     r.key("Return")
     r.expect("FOCUS text|Message, replying to Bob Example", "that chat opens, replying")
     r.type("See this")

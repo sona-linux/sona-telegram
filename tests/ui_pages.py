@@ -17,11 +17,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import driver  # noqa: E402
 import standin_world as world  # noqa: E402
-from standin_world import ALICE, BOB, CAROL, CLUB, ME, USERS  # noqa: E402
-from ui_account import sure  # noqa: E402
-from ui_corners import fail_next  # noqa: E402
+from standin_world import ALICE, BOB, CAROL, ME, USERS  # noqa: E402
 from ui_manage import manage  # noqa: E402
-from ui_settings import button  # noqa: E402
 from ui_writing import make_files  # noqa: E402
 
 
@@ -57,7 +54,7 @@ def downloads(r):
     if not os.path.exists(os.path.join(r.env["HOME"], "Downloads", "reading-list (2).txt")):
         driver.fail("the file itself is gone")
     r.press("Delete the file...")
-    sure(r, "Delete")
+    r.sure("Delete")
     r.expect("SAY Deleted.", "the file itself, after a question")
     if os.path.exists(os.path.join(r.env["HOME"], "Downloads", "reading-list.txt")):
         driver.fail("the file is still there")
@@ -72,9 +69,9 @@ def storage(r):
     r.key("space", "Down", "Return")
     r.requested("setOption", lambda q: q["name"] == "use_storage_optimizer", "how long files stay")
     r.expect("SAY Saved.", "said")
-    button(r, "Proxies")
+    r.button("Proxies")
     r.expect("TITLE Proxies", "proxies")
-    button(r, "New proxy...")
+    r.button("New proxy...")
     r.expect("FOCUS toggle button|Kind: SOCKS5", "a new one")
     r.key("space", "Down", "Down", "Return")
     r.tab_to("text|Server")
@@ -99,7 +96,7 @@ def storage(r):
     r.press("Try it")
     r.expect("SAY Trying it.", "tried")
     r.expect("SAY It works. Telegram answered in ", "it works")
-    button(r, "New proxy...")
+    r.button("New proxy...")
     r.expect("FOCUS toggle button|Kind: SOCKS5", "one more")
     r.key("space", "Down", "Return")
     r.tab_to("text|Server")
@@ -115,7 +112,7 @@ def storage(r):
 def contact(r):
     """Your own number, sent to somebody."""
     r.settings_page("My profile")
-    button(r, "Send my contact to somebody")
+    r.button("Send my contact to somebody")
     r.expect("FOCUS list item|", "to whom")
     r.press_to("Down", "list item|Alice Example")
     r.key("Return")
@@ -127,13 +124,13 @@ def contact(r):
 def privacy(r):
     """Who is allowed although the others are not."""
     r.settings_page("Privacy and security")
-    button(r, "Who can call me")
+    r.button("Who can call me")
     r.expect("TITLE ", "a page with the rule")
     r.press_to("Tab", "toggle button|", 6)
     r.key("space", "Down", "Down", "Return")
     r.requested("setUserPrivacySettingRules", lambda q: q["rules"]["rules"][-1]["@type"] == (
         "userPrivacySettingRuleRestrictAll"), "nobody")
-    button(r, "Always allow: nobody chosen...")
+    r.button("Always allow: nobody chosen...")
     r.expect("FOCUS list item|Alice Example, ", "but these")
     r.key("space")
     r.tab_to("button|Save")
@@ -146,9 +143,9 @@ def privacy(r):
 def password(r):
     """The first two-step password, with no email and with one."""
     r.settings_page("Privacy and security")
-    button(r, "Two-step password")
+    r.button("Two-step password")
     r.expect("TITLE Two-step password", "a page")
-    button(r, "Switch it off...")
+    r.button("Switch it off...")
     r.expect("FOCUS password text|The password now", "off first")
     r.type("banana")
     r.key("Return")
@@ -229,7 +226,7 @@ def folders(r):
         q["folder"]["included_chat_ids"]) == [ALICE, BOB], "saved, with the chats it had")
     r.expect("SAY Saved.", "said")
     r.on("list item|Home", "the list has the new name")
-    button(r, "New folder...")
+    r.button("New folder...")
     r.expect("FOCUS text|Name", "a new one")
     r.key("Return")
     r.expect("SAY Type a name.", "without a name")
@@ -302,7 +299,7 @@ def admins(r):
     world_is(r, "members", [world.member(ME, world.OWNER), world.member(BOB, world.ADMIN),
                             world.member(ALICE, dict(world.ADMIN, can_be_edited=True))], USERS)
     manage(r, "Sona Users")
-    button(r, "Admins")
+    r.button("Admins")
     r.expect("FOCUS list item|You, owner", "its admins")
     r.press_to("Down", "list item|Bob Example, admin", 4)
     r.key("Return")
@@ -326,7 +323,7 @@ def small_group(r):
     """A small group of your own: its photo, and a public link, which
     only a large one can have."""
     r.key("ctrl+n")
-    button(r, "New group...")
+    r.button("New group...")
     r.expect("FOCUS text|Name of the group", "a new group")
     r.type("Walkers")
     r.key("Return")
@@ -342,20 +339,20 @@ def small_group(r):
     r.expect("TITLE Manage Walkers", "running it")
     folder = os.path.join(r.tmp, "home", "Pictures")
     make_files(folder)
-    button(r, "Photo...")
+    r.button("Photo...")
     r.choose_file(os.path.join(folder, "a.png"))
     r.requested("setChatPhoto", lambda q: q["photo"]["photo"]["path"].endswith(".jpg"), "a photo")
     r.expect("SAY The photo is changed.", "said")
     r.on("button|Photo...", "back at the button")
     r.key("space")
-    sure(r, "Take it away")
+    r.sure("Take it away")
     r.requested("setChatPhoto", lambda q: q["photo"] is None, "taken away")
     r.expect("SAY The photo is gone.", "said")
-    button(r, "Public link...")
+    r.button("Public link...")
     r.expect("FOCUS text|Its name", "a public link")
     r.type("https://t.me/walkers_club")
     r.key("Return")
-    sure(r, "Make it a large group")
+    r.sure("Make it a large group")
     r.requested("upgradeBasicGroupChatToSupergroupChat", what="Telegram makes a large group of it")
     r.requested("setSupergroupUsername", lambda q: q["username"] == "walkers_club", "with that link")
     r.expect("SAY It is public: t.me/walkers_club.", "said")
@@ -394,7 +391,7 @@ def lately(r):
         {"@type": "chatEvent", "id": str(900 - n), "date": world.NOW - 60 * n, "member_id": person(ALICE),
          "action": dict({"@type": "chatEvent" + kind}, **more)} for n, (kind, more, _words) in enumerate(happened)])
     manage(r, "Sona Users")
-    button(r, "What happened lately")
+    r.button("What happened lately")
     for n, (_kind, _more, words) in enumerate(happened):
         if n:
             r.key("Down")
@@ -405,8 +402,8 @@ def lately(r):
 def refused(r):
     """What Telegram does not allow, or can't give."""
     r.expect("TITLE Manage", "still running the group")
-    fail_next(r, "getChatEventLog", "CHAT_ADMIN_REQUIRED")
-    button(r, "What happened lately")
+    r.fail_next("getChatEventLog", "CHAT_ADMIN_REQUIRED")
+    r.button("What happened lately")
     r.expect("SAY Only admins can do that, with the right for it.", "said, and the page stays")
     r.on("button|What happened lately", "with the keyboard where it was")
     r.key("Escape", "Escape")
@@ -417,9 +414,9 @@ def websites(r):
            "last_active_date": world.NOW - 3600, "log_in_date": world.NOW - 7200, "bot_user_id": world.BOT}
     world_is(r, "websites", [dict(one, id="31", domain_name="quiz.example"), dict(one, id="32", domain_name="b.example")])
     r.settings_page("Privacy and security")
-    button(r, "Websites you are logged in to with Telegram")
+    r.button("Websites you are logged in to with Telegram")
     r.expect("FOCUS list item|quiz.example", "two websites")
-    button(r, "Log out of all of them")
+    r.button("Log out of all of them")
     r.requested("disconnectAllWebsites", what="logged out of both")
     r.expect("SAY Logged out.", "said")
     r.expect("TITLE Privacy and security", "and back")

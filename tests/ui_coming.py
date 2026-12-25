@@ -18,20 +18,10 @@ import standin_world as world  # noqa: E402
 from standin_world import ALICE, BOB, CLUB, M, NEWS  # noqa: E402
 
 
-def new(r, chat_id, number, words, sender=ALICE, **more):
-    """A message that arrives: words, or its content."""
-    r.inject(dict({"@type": "standinNewMessage", "chat_id": chat_id, "id": M(number), "sender": sender, "more": more},
-                  **({"text": words} if isinstance(words, str) else {"content": words})))
-
-
-def connection(r, state):
-    r.inject({"@type": "updateConnectionState", "state": {"@type": "connectionState" + state}})
-
-
 def many(r):
     """Many at once: the first ones are said, then how many more."""
     for n in range(7):
-        new(r, CLUB, 100 + n, "Number %d" % n)
+        r.new(CLUB, 100 + n, "Number %d" % n)
     r.expect("SAY Book Club, from Alice Example: Number 0", "the first is said")
     r.expect("SAY Book Club, from Alice Example: Number 3", "and the fourth")
     r.expect("SAY And 3 more new messages on Telegram.", "then only how many more there were")
@@ -41,13 +31,13 @@ def many(r):
 
 def back_again(r):
     """After the computer was away: one count, not each message."""
-    connection(r, "Updating")
-    new(r, CLUB, 120, "While you were away")
-    new(r, CLUB, 121, "And one more")
-    new(r, ALICE, 122, "Are you there?")
-    new(r, BOB, 1000, "Muted, not counted", BOB)
+    r.connection("Updating")
+    r.new(CLUB, 120, "While you were away")
+    r.new(CLUB, 121, "And one more")
+    r.new(ALICE, 122, "Are you there?")
+    r.new(BOB, 1000, "Muted, not counted", BOB)
     r.never("While you were away")
-    connection(r, "Ready")
+    r.connection("Ready")
     r.expect("SAY 3 new messages on Telegram, in 2 chats.", "how many came, and in how many chats")
 
 
@@ -117,7 +107,7 @@ def voices(r):
         f.write("1")
     r.open_chat("Alice Example")
     for n in (200, 201):
-        new(r, ALICE, n, {"@type": "messageVoiceNote", "is_listened": False, "voice_note": world.voice(560 + n, n - 195),
+        r.new(ALICE, n, {"@type": "messageVoiceNote", "is_listened": False, "voice_note": world.voice(560 + n, n - 195),
                           "caption": world.text("")})
     r.expect("SAY Voice message, 5 seconds, not played", "a new voice message: not played yet")
     r.expect("SAY Voice message, 6 seconds, not played", "and another one")
@@ -134,10 +124,10 @@ def voices(r):
 
 def once(r):
     """What goes away after it was opened, and what may not be kept."""
-    new(r, ALICE, 210, {"@type": "messagePhoto", "photo": world.photo(570, 5000), "caption": world.text("")},
+    r.new(ALICE, 210, {"@type": "messagePhoto", "photo": world.photo(570, 5000), "caption": world.text("")},
         self_destruct_type={"@type": "messageSelfDestructTypeTimer", "self_destruct_time": 10}, can_be_saved=False)
     r.expect("SAY Self-destructing photo", "a photo that goes away says so")
-    new(r, ALICE, 211, {"@type": "messageVoiceNote", "is_listened": False, "voice_note": world.voice(571, 3),
+    r.new(ALICE, 211, {"@type": "messageVoiceNote", "is_listened": False, "voice_note": world.voice(571, 3),
                         "caption": world.text("")},
         self_destruct_type={"@type": "messageSelfDestructTypeImmediately"}, can_be_saved=False)
     r.expect("SAY One-time voice message, 3 seconds, not played", "a voice message to hear only once")
@@ -159,7 +149,7 @@ def once(r):
 def edits(r):
     """An admin edits a post that another admin wrote."""
     r.open_chat("Sona News, channel")
-    new(r, NEWS, 300, "A post with a mistke", NEWS, is_channel_post=True)
+    r.new(NEWS, 300, "A post with a mistke", NEWS, is_channel_post=True)
     r.key("End")
     r.press_to("End", "A post with a mistke", 5)
     r.key("BackSpace")

@@ -62,6 +62,19 @@ def locking(r):
     r.expect("FOCUS list item|", "back in the chat, at a message")
 
 
+def a_link_meanwhile(r):
+    """Another program hands over a link while it is locked."""
+    r.key("ctrl+l")
+    r.expect("PAGE locked", "locked again")
+    r.follow("https://t.me/sonanews")
+    r.never("Sona News", 0.8)
+    r.type("2468")
+    r.key("Return")
+    r.expect("PAGE main", "unlocked")
+    r.expect("FOCUS list|Messages in Sona News", "the link opens then")
+    r.expect("FOCUS list item|", "at a message")
+
+
 def starting(r):
     """After quitting: it starts locked."""
     r.key("ctrl+q")
@@ -106,7 +119,7 @@ def forgotten(r):
 
 def run(r):
     r.open()
-    for part in (setting, locking, starting, forgotten):
+    for part in (setting, locking, a_link_meanwhile, starting, forgotten):
         print("--", part.__name__)
         part(r)
 

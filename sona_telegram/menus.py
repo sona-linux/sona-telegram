@@ -126,9 +126,13 @@ def on_menu_key(widget, entries):
         return True
 
     def pressed(_w, event):
-        if event.button == 3:
-            popup(entries() or [], widget, event)
-            return True
-        return False
+        if event.button != 3:
+            return False
+        row = widget.get_row_at_y(int(event.y)) if isinstance(widget, Gtk.ListBox) else None
+        if row is not None:
+            widget.select_row(row)      # the menu is for the row under the pointer
+            row.grab_focus()
+        popup(entries() or [], widget, event)
+        return True
     widget.connect("popup-menu", opened)
     widget.connect("button-press-event", pressed)

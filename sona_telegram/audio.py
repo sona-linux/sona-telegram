@@ -59,6 +59,7 @@ class Command:
 class Player:
     def __init__(self):
         self.current = None
+        self.let_go = None      # closes what plays
         self.paused = False
         self.speed = 1.0
         self.started = 0.0      # for the stand-in, which has no clock of its own
@@ -90,23 +91,35 @@ class Player:
         tempo = Gst.ElementFactory.make("scaletempo", None)
         if tempo is not None:
             pipe.set_property("audio-filter", tempo)
+        sink = os.environ.get("SONA_TELEGRAM_PLAY_SINK")
+        if sink:
+            # For the tests, which play for real, but where nobody hears it.
+            pipe.set_property("audio-sink", Gst.parse_bin_from_description(sink, True))
         pipe.set_property("uri", GLib.filename_to_uri(path, None))
         bus = pipe.get_bus()
         bus.add_signal_watch()
         faster = [self.speed != 1.0]
 
         def message(_bus, msg):
-            if msg.type in (Gst.MessageType.EOS, Gst.MessageType.ERROR) and self.current is pipe:
-                pipe.set_state(Gst.State.NULL)
-                bus.remove_signal_watch()
+            if self.current is not pipe:
+                return
+            if msg.type in (Gst.MessageType.EOS, Gst.MessageType.ERROR):
+                self.let_go()
                 ended()
-            elif msg.type == Gst.MessageType.ASYNC_DONE and faster[0] and self.current is pipe:
+            elif msg.type == Gst.MessageType.ASYNC_DONE and faster[0]:
                 # The speed can only be set once it plays.
                 faster[0] = False
                 self.jump(0)
-        bus.connect("message", message)
-        pipe.set_state(Gst.State.PLAYING)
+        heard = bus.connect("message", message)
+
+        def let_go():
+            """Nothing of it stays open."""
+            pipe.set_state(Gst.State.NULL)
+            bus.disconnect(heard)
+            bus.remove_signal_watch()
+        self.let_go = let_go
         self.current = pipe
+        pipe.set_state(Gst.State.PLAYING)
         return True
 
     def pause(self, on):
@@ -158,7 +171,7 @@ class Player:
         if isinstance(current, Command):
             current.stop()
         else:
-            current.set_state(Gst.State.NULL)
+            self.let_go()
         return True
 
 

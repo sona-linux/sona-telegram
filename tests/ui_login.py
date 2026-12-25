@@ -15,6 +15,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import driver  # noqa: E402
+import standin_world as world  # noqa: E402
 from driver import ApiStandin, fail  # noqa: E402
 from standin_world import ALICE, CLUB, M  # noqa: E402
 
@@ -70,6 +71,16 @@ def by_email(r):
     r.key("Return")
     r.requested("checkAuthenticationEmailCode", lambda q: q["code"] == {
         "@type": "emailAddressAuthenticationCode", "code": "123456"}, "which is typed")
+    state("authorizationStateWaitRegistration", terms_of_service={
+        "@type": "termsOfService", "text": world.text("Be kind.")})
+    r.expect("INFO This phone number has no Telegram account yet.", "a number without an account: said with the box")
+    r.expect("FOCUS text|Phone number", "for the phone number, again")
+    state("authorizationStateWaitPremiumPurchase", store_product_id="p", support_email_address="x@example.com",
+          support_email_subject="Help")
+    r.expect("SAY Telegram asks for a payment to log in with this phone number here.", "a payment: said")
+    r.on("text|Phone number", "still at the phone number")
+    state("authorizationStateWaitOtherDeviceConfirmation", link="tg://login?token=1")
+    r.expect("SAY Telegram asks you to confirm this login on another device.", "on another device")
     state("authorizationStateWaitPhoneNumber")
     r.expect("FOCUS text|Phone number", "the phone number again")
 
@@ -153,9 +164,19 @@ def log_out(r):
 def forgot(r):
     """Without the two-step password: a code to the recovery email."""
     number_and_code(r)
+    r.key("Return")
+    r.expect("SAY Type something first.", "Enter in an empty box")
     r.type("12345")
     r.key("Return")
     r.expect("FOCUS password text|Two-step password", "the password box again")
+    r.inject({"@type": "updateAuthorizationState", "authorization_state": {
+        "@type": "authorizationStateWaitPassword", "password_hint": "", "has_recovery_email_address": False}})
+    time.sleep(0.4)
+    r.key("alt+f")
+    r.expect("SAY Your account has no recovery email", "no recovery email: said")
+    r.inject({"@type": "updateAuthorizationState", "authorization_state": {
+        "@type": "authorizationStateWaitPassword", "password_hint": "", "has_recovery_email_address": True}})
+    time.sleep(0.4)
     r.tab_to("button|Forgot the password")
     r.key("space")
     r.expect("FOCUS text|Code from your email", "Forgot the password: a code comes by email")

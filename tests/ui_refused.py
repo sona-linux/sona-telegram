@@ -14,9 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import driver  # noqa: E402
 import standin_world as world  # noqa: E402
-from standin_world import ALICE, BOB, BOT, CLUB, M, NEWS, TALK, USERS  # noqa: E402
-from ui_coming import new  # noqa: E402
-from ui_people import button  # noqa: E402
+from standin_world import ALICE, BOB, BOT, CLUB, M, NEWS, TALK  # noqa: E402
 
 
 def group_is(r, number, status, **more):
@@ -121,7 +119,7 @@ def starting(r):
     """A bot that you never wrote to."""
     r.key("ctrl+n")
     r.expect("TITLE New message", "a new chat")
-    button(r, "Write to a username...")
+    r.button("Write to a username...")
     r.expect("FOCUS text|", "by its username")
     r.type("gif")
     r.key("Return")
@@ -180,7 +178,7 @@ def bot_buttons(r):
         if r.last_focus().startswith("button|Yes"):
             driver.fail("buttons for one time are still there")
     print("ok: buttons for one time go after they were pressed")
-    new(r, BOT, 1600, "What is your name?", BOT, reply_markup={
+    r.new(BOT, 1600, "What is your name?", BOT, reply_markup={
         "@type": "replyMarkupForceReply", "is_personal": True, "input_field_placeholder": "Your name"})
     time.sleep(0.3)
     r.inject({"@type": "updateChatReplyMarkup", "chat_id": BOT, "reply_markup_message": world.msg(
@@ -223,7 +221,7 @@ def not_with_this(r):
     r.expect("SAY This message replies to nothing.", "Left on a message that is no reply")
     r.key("ctrl+s")
     r.expect("SAY This message has no attachment.", "Control+S with nothing to save")
-    new(r, BOB, 1700, "Only for you", BOB, can_be_saved=False)
+    r.new(BOB, 1700, "Only for you", BOB, can_be_saved=False)
     r.key("End")
     r.press_to("End", "Only for you", 5)
     r.key("ctrl+c")

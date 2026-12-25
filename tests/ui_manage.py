@@ -17,12 +17,6 @@ from standin_world import NEWS, USERS  # noqa: E402
 NAME = "Sona Users"
 
 
-def button(r, name, back=False):
-    """Tab to a button of the page, and press it."""
-    r.tab_to("button|" + name, back)
-    r.key("space")
-
-
 def manage(r, name):
     """The page Manage, from the chat's info."""
     r.to_chat(name)
@@ -44,7 +38,7 @@ def names(r):
     r.key("Return")
     r.requested("setChatTitle", lambda q: q["chat_id"] == USERS and q["title"] == "Sona Friends", "changed")
     r.expect("SAY Saved.", "and said")
-    button(r, "Public link...")
+    r.button("Public link...")
     r.expect("FOCUS text|Its name", "a public link")
     r.key("ctrl+a")
     r.type("sona_friends")
@@ -54,12 +48,12 @@ def names(r):
 
 
 def invites(r):
-    button(r, "Invite links")
+    r.button("Invite links")
     r.expect("TITLE Invite links", "its invite links")
     r.expect("FOCUS list item|The main link", "the main one")
     r.key("Return")
     r.expect("COPIED https://t.me/+", "Enter copies it")
-    button(r, "New link...")
+    r.button("New link...")
     r.expect("FOCUS text|Name, only admins see it", "a new link")
     r.type("For the club")
     r.key("Tab")
@@ -82,7 +76,7 @@ def invites(r):
 
 
 def joining(r):
-    button(r, "Who wants to join")
+    r.button("Who wants to join")
     r.expect("FOCUS list item|Erin Public", "who wants to come in")
     r.key("Return")
     r.requested("processChatJoinRequest", lambda q: q["approve"], "Enter lets them in")
@@ -92,7 +86,7 @@ def joining(r):
 
 
 def members(r):
-    button(r, "What members may do")
+    r.button("What members may do")
     r.expect("FOCUS check box|", "what everybody may do")
     r.key("space")
     r.requested("setChatPermissions", what="Space switches one")
@@ -100,9 +94,9 @@ def members(r):
     r.press_to("Tab", "toggle button|Time between two messages of a member: Off", 20)
     r.key("Escape")
     r.expect("TITLE Manage", "back")
-    button(r, "Admins")
+    r.button("Admins")
     r.expect("FOCUS list item|", "its admins")
-    button(r, "New admin...")
+    r.button("New admin...")
     r.expect("FOCUS list item|", "a new one: who")
     who = r.last_focus()[10:].split(",")[0]
     r.key("Return")
@@ -142,13 +136,13 @@ def removing(r):
 
 def lately(r):
     manage(r, "Sona Friends")
-    button(r, "What happened lately")
+    r.button("What happened lately")
     r.expect("FOCUS list item|", "what happened in the last two days")
     r.key("Down")
     r.expect("FOCUS list item|", "one after the other")
     r.key("Escape")
     r.expect("TITLE Manage", "back")
-    button(r, "Removed people")
+    r.button("Removed people")
     r.expect("FOCUS list item|", "who was removed")
     r.press_to("Down", "list item|Bob Example", 3)
     r.key("Return")
@@ -158,13 +152,13 @@ def lately(r):
 
 def channel(r):
     manage(r, "Sona News, channel")
-    button(r, "The group for its comments...")
+    r.button("The group for its comments...")
     r.expect("FOCUS list item|No group, no comments", "where the comments go")
     r.key("Escape")
     r.tab_to("check box|Sign messages with the admin's name")
     r.key("space")
     r.requested("toggleSupergroupSignMessages", lambda q: q["sign_messages"], "a check box")
-    button(r, "Numbers")
+    r.button("Numbers")
     r.expect("TEXT ", "how many read it")
     r.expect("FOCUS text|Numbers", "in a window to read")
     r.requested("getChatStatistics", lambda q: q["chat_id"] == NEWS, "from Telegram")

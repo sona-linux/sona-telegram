@@ -863,10 +863,8 @@ class SharedScreens:
             self.private_info(gen, chat_id, t.get("user_id"))
         elif kind == "chatTypeBasicGroup":
             self.basic_group_info(gen, chat_id, t.get("basic_group_id"))
-        elif kind == "chatTypeSupergroup":
-            self.supergroup_info(gen, chat_id, t.get("supergroup_id"))
         else:
-            self.show_info(gen, shared.info_words(title, shared.chat_type_words(self.model, chat_id)))
+            self.supergroup_info(gen, chat_id, t.get("supergroup_id"))
 
     def info_failed(self, gen, result):
         if gen != self.info_gen:

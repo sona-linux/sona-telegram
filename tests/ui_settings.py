@@ -24,12 +24,6 @@ def kept(r, name):
         return None
 
 
-def button(r, name):
-    """Tab to a button of the page, and press it."""
-    r.tab_to("button|" + name)
-    r.key("space")
-
-
 def pages(r):
     """The list of pages, and that Escape goes back to it and out."""
     r.key("ctrl+comma")
@@ -60,7 +54,7 @@ def profile(r):
     r.key("Return")
     r.requested("setName", lambda q: q["first_name"] == "Samuel" and q["last_name"] == "Tester", "changed at Telegram")
     r.on("button|Name: Samuel Tester...", "the page says the new one")
-    button(r, "Username: @sam_tester...")
+    r.button("Username: @sam_tester...")
     r.expect("FOCUS text|Username", "a username")
     r.key("ctrl+a")
     r.type("no")
@@ -71,17 +65,17 @@ def profile(r):
     r.key("Return")
     r.requested("setUsername", lambda q: q["username"] == "samuel_tester", "changed")
     r.on("button|Username: @samuel_tester...", "and said")
-    button(r, "About me: ")
+    r.button("About me: ")
     r.expect("FOCUS text|A few words about you", "a few words about you")
     r.key("ctrl+a")
     r.type("Reads books.")
     r.key("Return")
     r.requested("setBio", lambda q: q["bio"] == "Reads books.", "changed")
     r.on("button|About me: Reads books....", "and said")
-    button(r, "Birthday: ")
+    r.button("Birthday: ")
     r.expect("FOCUS ", "a birthday")
     r.key("Escape")
-    button(r, "Copy my link")
+    r.button("Copy my link")
     r.expect("COPIED https://t.me/samuel_tester", "your link, to give to somebody")
 
 
@@ -95,7 +89,7 @@ def reading(r):
     r.wait_for(lambda: kept(r, "read_open") == (not was), "and back")
     r.key("Tab")
     r.expect("FOCUS toggle button|Say who sent each message: ", "who sent each message")
-    button(r, "Translate to: English...")
+    r.button("Translate to: English...")
     r.expect("FOCUS list item|", "the languages")
     r.type("german")
     r.expect("SAY 1 found.", "typing finds one")
@@ -131,10 +125,10 @@ def notifications(r):
 
 def privacy(r):
     r.settings_page("Privacy and security")
-    button(r, "Who sees when I was last online: everybody...")
+    r.button("Who sees when I was last online: everybody...")
     r.expect("TITLE Who sees when I was last online", "a page for one rule")
     r.expect("FOCUS toggle button|", "who")
-    button(r, "Never allow: nobody chosen...")
+    r.button("Never allow: nobody chosen...")
     r.expect("FOCUS list item|", "somebody who never may")
     r.press_to("Down", "list item|Bob Example")
     r.key("space")
@@ -147,9 +141,9 @@ def privacy(r):
     r.key("Escape")
     r.expect("TITLE Privacy and security", "Escape: back to the page before")
     r.on("button|Who sees when I was last online: ", "at the same button")
-    button(r, "Blocked people")
+    r.button("Blocked people")
     r.expect("TITLE Blocked people", "blocked people")
-    button(r, "Block somebody...")
+    r.button("Block somebody...")
     r.expect("FOCUS list item|", "whom to block")
     r.press_to("Down", "list item|Alice Example")
     r.key("Return")
@@ -174,7 +168,7 @@ def folders(r):
     r.press("Up")
     r.expect("SAY Moved, now number 2.", "a folder goes up")
     r.requested("reorderChatFolders", lambda q: q["chat_folder_ids"] == [CHANNELS, FAMILY], "at Telegram")
-    button(r, "New folder...")
+    r.button("New folder...")
     r.expect("FOCUS text|Name", "a new one")
     r.type("Friends")
     r.key("Return")
@@ -198,7 +192,7 @@ def folders(r):
 def others(r):
     """Data, devices, stickers, keys, about."""
     r.settings_page("Data and storage")
-    button(r, "Proxies")
+    r.button("Proxies")
     r.expect("TITLE Proxies", "proxies")
     r.key("Escape")
     r.expect("TITLE Data and storage", "and back")

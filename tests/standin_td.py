@@ -26,7 +26,8 @@ that the real TDLib could not give. The tests ask for the problems.
                          with a message (standinCan), a part of its world is
                          another (standinSet), or it takes its time with a
                          kind of request until it is told to go on
-                         (standinHold)
+                         (standinHold), or gives this answer to the next one
+                         of a kind (standinAnswer)
 
 Nothing here ever connects anywhere.
 """
@@ -71,6 +72,7 @@ class Standin(Chats, Messages, People, Account):
         self.failing = {}       # request: the errors that the next ones of it get
         self.can = {}           # message: what may be done with it, unlike the others
         self.held = {}          # request: those of it that wait for their answers
+        self.answers = {}       # request: what the next ones of it get
         self.next_id = world.M(900)
         self.users = world.users()
         self.start_chats()
@@ -129,7 +131,9 @@ class Standin(Chats, Messages, People, Account):
                 raise TdError(401, "Unauthorized")
             if self.failing.get(kind):
                 raise TdError(*self.failing[kind].pop(0))
-            if handler is not None:
+            if self.answers.get(kind):
+                result = self.answers[kind].pop(0)
+            elif handler is not None:
                 result = handler(q)
             elif SCHEMA.functions.get(kind, ({}, ""))[1] == "Ok":
                 result = None
@@ -246,6 +250,8 @@ class Standin(Chats, Messages, People, Account):
             elif obj.get("@type") == "standinFail":
                 # The next request of this kind goes wrong.
                 self.failing.setdefault(obj["kind"], []).append((obj.get("code", 400), obj["message"]))
+            elif obj.get("@type") == "standinAnswer":
+                self.answers.setdefault(obj["kind"], []).append(obj["answer"])
             elif obj.get("@type") == "standinHold":
                 if obj["on"]:
                     self.held[obj["kind"]] = []
