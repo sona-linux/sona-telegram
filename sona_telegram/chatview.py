@@ -61,7 +61,7 @@ class ChatView:
                                     "The topics of this group.")
         self.search_button = icon_button("system-search-symbolic", "Search this chat", self.key_find,
                                          keys.shortcut("find"))
-        self.options_button = icon_button("view-more-symbolic", "Chat options", self.header_menu,
+        self.options_button = icon_button("view-more-symbolic", "More options", self.header_menu,
                                           about="Everything you can do with this chat.")
         head.pack_start(self.back_button, False, False, 0)
         head.pack_start(self.title_button, True, True, 0)
@@ -138,14 +138,6 @@ class ChatView:
         self.inline_shown = None
         box.pack_start(strip(self.inline_buttons), False, False, 0)
         box.pack_start(strip(self.message_buttons), False, False, 0)
-        self.jump_buttons = Buttons("Go to")
-        self.mention_button = self.jump_buttons.put(button("Next mention", self.next_mention))
-        self.reaction_button = self.jump_buttons.put(button("Next reaction", self.next_reaction))
-        self.newest_button = self.jump_buttons.put(button("Newest message", self.key_newest, keys.shortcut("newest")))
-        for b in (self.mention_button, self.reaction_button):
-            b.set_no_show_all(True)
-        box.pack_start(strip(self.jump_buttons), False, False, 0)
-
         self.message_choosing = Gtk.Box(spacing=6)
         self.message_choosing_words = label("", wrap=False)
         self.message_choosing.pack_start(self.message_choosing_words, False, False, 0)
@@ -159,6 +151,14 @@ class ChatView:
         self.message_choosing.set_no_show_all(True)
         self.message_choosing.hide()
         box.pack_start(self.message_choosing, False, False, 0)
+
+        self.jump_buttons = Buttons("Go to")
+        self.mention_button = self.jump_buttons.put(button("Next mention", self.next_mention))
+        self.reaction_button = self.jump_buttons.put(button("Next reaction", self.next_reaction))
+        self.newest_button = self.jump_buttons.put(button("Newest message", self.key_newest, keys.shortcut("newest")))
+        for b in (self.mention_button, self.reaction_button):
+            b.set_no_show_all(True)
+        box.pack_start(strip(self.jump_buttons), False, False, 0)
         box.pack_start(self.writing_part(), False, False, 0)
         self.search_bar.hide()
         return box

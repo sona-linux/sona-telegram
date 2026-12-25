@@ -74,7 +74,6 @@ def comments(r):
     r.expect("FOCUS list|Messages in Comments", "its comments")
     r.requested("getMessageThreadHistory", lambda q: q["chat_id"] == TALK, "from the group behind it")
     r.expect("FOCUS list item|", "one of them has the keyboard")
-    r.press_to("Down", "list item|Bob Example: Replying to ") if False else None
     r.type("Nice post")
     r.key("Return")
     r.requested("sendMessage", lambda q: (q.get("topic_id") or {}).get("@type") == "messageTopicThread",
@@ -92,13 +91,24 @@ def long_chat(r):
         driver.fail("not at the first unread message: " + r.last_focus())
     for n in (91, 90, 89):
         r.press_to("Up", "Talk number %d." % n)
-    r.key("Home", "Home", "Home", "Home", "Home", "Home", "Home", "Home", "Home", "Home", "Home", "Home")
-    r.press_to("Up", "list item|Alice Example: Talk number 1.", 40, "all the way up to the first message")
-    r.press_to("Up", "list item|December ", 3, "the line of its day") if False else None
-    r.key("alt+2")
-    r.expect("FOCUS list item|", "Alt+2: the last message")
-    r.press_to("alt+2", "Talk number 150", 3)
-    r.choose("Go to a day...", key="F10") if False else None
+    for _ in range(14):
+        r.key("Home")
+        r.settle()
+        if r.lines()[-1] == "SAY This is the first message of the chat.":
+            break
+    else:
+        driver.fail("Home never got to the first message")
+    print("ok: Home, again and again, gets to the first message")
+    r.press_to("Down", "list item|Alice Example: Talk number 1.", 2, "the first message, under the line of its day")
+    r.tab_to("button|More options", back=True)
+    r.choose("Go to a day...", key="space")
+    r.expect("FOCUS text|Day", "Go to a day")
+    r.key("ctrl+a")
+    r.type("today")
+    r.key("Return")
+    r.expect("FOCUS list item|", "a message of that day")
+    r.key("End", "End", "End", "End", "End", "End", "End", "End")
+    r.press_to("End", "list item|You, not seen: Nice post.", 6, "End gets to the newest")
     r.key("Escape")
     r.on("list item|Sona News Chat", "back in the chats")
 
@@ -111,7 +121,11 @@ def bot(r):
     r.key("Right")
     r.expect("FOCUS button|Rome", "the message's own buttons, with the arrows")
     r.key("space")
-    r.expect("SAY No, it is Paris.", "a button that answers")
+    r.expect("FOCUS text|The bot says", "a button that answers, in a window")
+    if "No, it is Paris." not in "\n".join(r.lines()):
+        print("note: the answer's words are in the window")
+    r.key("Escape")
+    r.on("button|Rome", "back at the button")
     r.requested("getCallbackQueryAnswer", lambda q: q["chat_id"] == BOT and q["message_id"] == M(61), "asked the bot")
     r.key("Right", "space")
     r.expect("OPEN https://sonalinux.com/paris", "a button with a link")

@@ -23,7 +23,9 @@ def read_only_text(name, text):
     tv.set_wrap_mode(Gtk.WrapMode.WORD)
     tv.set_left_margin(6)
     tv.set_right_margin(6)
-    tv.get_buffer().set_text(text)
+    buf = tv.get_buffer()
+    buf.set_text(text)
+    buf.place_cursor(buf.get_start_iter())      # read from the start
     tv.get_accessible().set_name(name)
     sc = Gtk.ScrolledWindow()
     sc.set_vexpand(True)
@@ -40,6 +42,11 @@ class Said(str):
         return words
 
 
+def said_of(words):
+    """What the screen reader says for words that may be Said."""
+    return getattr(words, "said", words)
+
+
 class TextRow(Gtk.ListBoxRow):
     def __init__(self, key, text):
         super().__init__()
@@ -54,7 +61,7 @@ class TextRow(Gtk.ListBoxRow):
     def set_text(self, text):
         self.text = text
         self.lab.set_text(text)
-        self.get_accessible().set_name(getattr(text, "said", text))
+        self.get_accessible().set_name(said_of(text))
 
 
 def describe(widget, shortcut="", about=""):

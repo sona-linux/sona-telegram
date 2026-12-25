@@ -14,7 +14,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, Gtk  # noqa: E402
 
-from . import wording  # noqa: E402
+from . import notices, wording  # noqa: E402
 from .widgets import TextRow, choice_box, describe, focus_list, label, read_only_text, scrolled  # noqa: E402
 
 OK, CANCEL = Gtk.ResponseType.OK, Gtk.ResponseType.CANCEL
@@ -63,12 +63,14 @@ class Dialogs:
             d.add_button(text, number)
         d.add_button("_Cancel", CANCEL)
         d.set_default_response(CANCEL)
+        d.get_widget_for_response(CANCEL).grab_focus()
         answer = d.run()
         d.destroy()
         return answer if answer > 0 else 0
 
     def text_dialog(self, title, text):
         """Words to read, line by line."""
+        notices.test_log("TEXT", " ".join(text.split()))
         d, box = self.new_dialog(title, cancel="_Close")
         d.set_default_size(560, 420)
         tv, sc = read_only_text(title, text)
@@ -323,8 +325,9 @@ class Dialogs:
         known.sort(key=lambda i: m.user(i).lower())
         return [(i, "%s, %s" % (m.user(i), wording.status_words(m.users[i].get("status")))) for i in known]
 
-    def choose_time(self, title, ok, about=""):
-        """A day and a time in the future, as a number of seconds, or None."""
+    def choose_time(self, title, ok, about="", at=0):
+        """A day and a time in the future, as a number of seconds, or None.
+        at: what is there first; else the next hour."""
         now = datetime.datetime.now()
         days = []
         for n in range(0, 366):
@@ -332,7 +335,8 @@ class Dialogs:
             name = "Today" if n == 0 else "Tomorrow" if n == 1 else \
                 "%s, %s" % (day.strftime("%A"), wording.date_words(day, now.date()))
             days.append((day.isoformat(), name))
-        soon = now + datetime.timedelta(hours=1)
+        soon = datetime.datetime.fromtimestamp(at) if at > now.timestamp() else \
+            (now + datetime.timedelta(hours=1)).replace(minute=0)
         found = {}
 
         def check(values):
@@ -346,7 +350,7 @@ class Dialogs:
             found["when"] = int(when.timestamp())
             return ""
         got = self.form(title, [("choice", "day", "Day", soon.date().isoformat(), days),
-                                ("text", "time", "Time", wording.clock(soon.replace(minute=0)), "Like 3:05 PM")],
+                                ("text", "time", "Time", wording.clock(soon), "Like 3:05 PM")],
                         ok, about, check)
         return found["when"] if got else None
 

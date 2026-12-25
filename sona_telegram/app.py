@@ -227,6 +227,11 @@ class App(Gtk.Application):
         query = {"@type": "loadChats", "chat_list": list_of(key), "limit": 100}
 
         def answer(result):
+            if key == MAIN and self.model.me and "me" not in self.loaded:
+                # Saved Messages: to forward to, also before its first use.
+                self.loaded.add("me")
+                self.client.request({"@type": "createPrivateChat", "user_id": self.model.me, "force": False},
+                                    lambda _r: None)
             if result.get("@type") == "ok" and key in self.loaded:
                 GLib.timeout_add(300, lambda: self.client.request(query, answer) and False)
         self.client.request(query, answer)

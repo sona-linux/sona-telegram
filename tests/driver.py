@@ -92,7 +92,7 @@ class Run:
     # ----- a place of its own -----
     def environment(self):
         env = {}
-        for k in ("PATH", "LANG", "LC_ALL", "FONTCONFIG_FILE", "TZ", "GI_TYPELIB_PATH",
+        for k in ("PATH", "LANG", "LC_ALL", "FONTCONFIG_FILE", "TZ", "TZDIR", "GI_TYPELIB_PATH",
                   "XDG_DATA_DIRS", "GDK_PIXBUF_MODULE_FILE", "PYTHONPATH",
                   "SONA_TELEGRAM_TDJSON", "SONA_TELEGRAM_TL", "LIBX11"):
             if k in os.environ:
@@ -471,6 +471,12 @@ class Run:
         self.expect("FOCUS list|Messages in " + name.split(",")[0], "opened " + name)
         self.expect("FOCUS list item|", "a message has the keyboard")
 
+    def to_box(self):
+        """The keyboard to the message box (Alt+D there goes back)."""
+        if not self.last_focus().startswith("text|Message"):
+            self.key("alt+d")
+            self.expect("FOCUS text|Message", "Alt+D: the message box")
+
     def settings_page(self, name):
         """Opens a page of the settings, from anywhere."""
         self.key("ctrl+comma")
@@ -493,7 +499,8 @@ class Run:
                     break
                 self.key("Down")
             else:
-                fail("the menu has no %r" % name)
+                fail("the menu has no %r, but %s" % (name, " | ".join(dict.fromkeys(
+                    x[16:].split("|")[0] for x in self.lines()[-40:] if x.startswith("FOCUS menu item|")))))
             self.key("Right" if n < len(names) - 1 else "Return")
         self.expect("MENU closed", "chose %s in the menu" % ", ".join(names))
 

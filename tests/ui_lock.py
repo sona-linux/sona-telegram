@@ -32,7 +32,7 @@ def setting(r):
     r.key("ctrl+a")
     r.type("2468")
     r.key("Return")
-    r.expect("SAY The passcode is set.", "set")
+    r.expect("SAY Saved. Control+L locks.", "set")
     with open(os.path.join(r.config, "settings.json")) as f:
         kept = f.read()
     if "2468" in kept or not json.loads(kept).get("passcode"):
@@ -76,12 +76,12 @@ def starting(r):
     r.settings_page("Privacy and security")
     r.tab_to("button|Passcode of this window")
     r.key("space")
-    r.tab_to("button|Take the passcode away")
+    r.tab_to("button|Switch it off...")
     r.key("space")
     r.expect("FOCUS password text|", "asks for it once more")
     r.type("2468")
     r.key("Return")
-    r.expect("SAY The passcode is gone.", "no passcode any more")
+    r.expect("SAY The passcode is off.", "no passcode any more")
 
 
 def forgotten(r):
@@ -92,7 +92,7 @@ def forgotten(r):
     r.key("Tab")
     r.type("1357")
     r.key("Return")
-    r.expect("SAY The passcode is set.", "a new one")
+    r.expect("SAY Saved. Control+L locks.", "a new one")
     r.key("ctrl+l")
     r.expect("PAGE locked", "locked")
     r.tab_to("button|I forgot the passcode...")

@@ -49,9 +49,8 @@ def opening(r):
                "button|Send options|", "button|Open menu", "text|Search", "button|New message", "page tab|All chats",
                "list item|Alice Example", "button|Open chat", "button|Chat options", "page tab|Chats",
                "button|Back to chats|", "button|Alice Example, last seen ", "button|Search this chat|",
-               "button|Chat options|", "list item|" + LIST]
+               "button|More options|", "list item|" + LIST]
     r.tab_order(forward)
-    r.tab_order(list(reversed(forward[:4])) + ["list item|" + LIST], back=True) if False else None
 
 
 def buttons(r):

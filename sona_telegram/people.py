@@ -325,7 +325,8 @@ class People:
                           "scheduling_state": None}, lambda _r: lists[0].take(i), done="Sent.")
 
             def later(i):
-                when = self.choose_time("Another time", "_Save")
+                plan = found[i].get("scheduling_state") or {}
+                when = self.choose_time("Another time", "_Save", at=plan.get("send_date", 0))
                 if when:
                     self.ask({"@type": "editMessageSchedulingState", "chat_id": chat_id, "message_id": i,
                               "scheduling_state": {"@type": "messageSchedulingStateSendAtDate", "send_date": when,
@@ -343,8 +344,5 @@ class People:
                     buttons=(("Another time...", later, "Enter"), ("Send now", send_now), ("Delete...", drop)),
                     empty="Nothing is waiting to be sent.")]
                 box.pack_start(lists[0], True, True, 0)
-            if self.page() == "page" and self.pages:
-                self.pages.pop()        # the same page, made again
-                self.show_right("chat")
             self.open_page("Reminders" if mine else "Scheduled messages", fill)
         self.ask({"@type": "getChatScheduledMessages", "chat_id": chat_id}, show)

@@ -21,7 +21,7 @@ from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
 from . import config, emoji, entities, keys, menus, notices, wording  # noqa: E402
 from .model import editable  # noqa: E402
-from .widgets import Buttons, button, icon_button, label, strip  # noqa: E402
+from .widgets import Buttons, button, icon_button, label, said_of, strip  # noqa: E402
 
 TYPING_EVERY = 5            # seconds between telling them that you type
 SUGGEST_AFTER = 350         # milliseconds without a key, then suggestions
@@ -429,7 +429,7 @@ class Writing:
         sign, letters = token
         self.suggest_token = sign + letters
         if sign == ":":
-            self.show_suggestions(token, [("%s, %s" % (e, name), e, None) for e, name in emoji.find(letters)[:20]])
+            self.show_suggestions(token, [(emoji.words(e, name), e, None) for e, name in emoji.find(letters)[:20]])
         elif sign == "/":
             found = [(c, about) for c, about in self.commands() if c.startswith(letters.lower())]
             self.show_suggestions(token, [("/%s, %s" % (c, about) if about else "/" + c, "/%s " % c, None)
@@ -476,7 +476,7 @@ class Writing:
             self.forget_suggestions()
             return
         self.draw_suggestions()
-        words = found[0][0]
+        words = said_of(found[0][0])
         if len(found) > 1:
             words += ", 1 of %d" % len(found)
         self.announce(words + (". Tab takes it." if new else "."))
@@ -498,7 +498,7 @@ class Writing:
         self.stepped = True
         self.suggested = (self.suggested + by) % len(self.suggestions)
         self.draw_suggestions()
-        self.announce("%s, %d of %d" % (self.suggestions[self.suggested][0], self.suggested + 1,
+        self.announce("%s, %d of %d" % (said_of(self.suggestions[self.suggested][0]), self.suggested + 1,
                                         len(self.suggestions)))
         return True
 
@@ -523,7 +523,7 @@ class Writing:
         self.filling = False
         self.forget_suggestions()
         self.update_send_button()
-        self.announce(words.split(",")[0] if put.startswith(("@", "/", "#")) or tag else words)
+        self.announce(words.split(",")[0] if put.startswith(("@", "/", "#")) or tag else said_of(words))
         return True
 
     def commands_wanted(self):

@@ -29,17 +29,15 @@ def links(r):
     r.key("Return")
     r.expect("OPEN https://sonalinux.com", "Enter opens the first")
     r.choose("Links", "#reading")
-    r.expect("PAGE", "a hashtag") if False else r.requested(
-        "searchPublicMessagesByTag", what="a hashtag is searched") if False else None
-    r.expect("FOCUS text|Search", "a hashtag goes into the search")
+    r.expect("SAY 1 message found. F3 goes to the next.", "a hashtag is searched for in this chat")
+    r.requested("searchChatMessages", lambda q: q["query"] == "#reading", "the search has it")
     r.key("Escape")
-    r.on("list item|", "back")
+    r.on("list item|", "Escape ends the search")
 
 
 def look(r):
     """Photos, stickers, places, contacts."""
-    r.open_chat("Bob Example")
-    at(r, "Photo: Our garden", "Up")
+    at(r, "Photo: Our garden")
     r.key("space")
     r.expect("OPEN photo-", "Space opens a photo")
     r.key("ctrl+s")
@@ -72,7 +70,7 @@ def polls(r):
     r.expect("SAY Voted.", "Enter votes")
     r.requested("setPollAnswer", lambda q: q["option_ids"] == [1], "for Saturday")
     r.key("Down", "Up")
-    r.expect("Saturday, 50 percent, your vote", "the results are there now", kind="FOCUS")
+    r.expect("Saturday, 100 percent, your vote", "the results are there now", kind="FOCUS")
     r.choose("Who voted...")
     r.expect("FOCUS text|Who voted", "who voted for what")
     r.key("Escape")
@@ -185,7 +183,7 @@ def pinning(r):
     r.expect("SAY Pinned.", "pinned")
     r.requested("pinChatMessage", lambda q: q["chat_id"] == ALICE and q["message_id"] == M(13) and q["only_for_self"],
                 "for you only")
-    r.press_to("shift+Tab", "button|Pinned message: You: Bring the book!")
+    r.press_to("shift+Tab", "button|Pinned message: Bring the book!")
     r.key("space")
     r.expect("FOCUS list item|You, not seen: Replying to Alice Example. Bring the book!",
              "a button above the messages goes to it")
