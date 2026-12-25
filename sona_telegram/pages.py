@@ -8,7 +8,8 @@
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gdk, Gtk  # noqa: E402
+gi.require_version("Atk", "1.0")
+from gi.repository import Atk, Gdk, Gtk  # noqa: E402
 
 from . import keys, menus, notices  # noqa: E402
 from .widgets import (Buttons, TextRow, button, choice_box, describe, enter, focus_list, label,  # noqa: E402
@@ -32,6 +33,7 @@ class PageList(Gtk.Box):
         self.list = Gtk.ListBox()
         self.list.set_selection_mode(Gtk.SelectionMode.BROWSE)
         self.list.get_accessible().set_name(name)
+        self.type_into = None       # what a letter goes into that is typed in the list
         self.placeholder = label(empty)
         self.placeholder.show()
         self.list.set_placeholder(self.placeholder)
@@ -45,6 +47,7 @@ class PageList(Gtk.Box):
             self.find.connect("key-press-event", lambda _w, e: Gdk.keyval_name(e.keyval) == "Down" and self.focus())
             self.pack_start(self.find, False, False, 0)
             self.list.set_filter_func(self.shown)
+            self.type_into = self.find
         self.pack_start(scrolled(self.list), True, True, 0)
         self.list.connect("row-activated", lambda _l, r: self.open_row and self.open_row(r.key))
         self.list.connect("key-press-event", self.pressed)
@@ -137,15 +140,21 @@ class PageList(Gtk.Box):
         return True
 
     def pressed(self, _w, event):
-        """A letter in the list goes to its search box."""
+        """A letter in the list goes to its search box, or its answer box."""
         letter = chr(Gdk.keyval_to_unicode(event.keyval) or 0)
-        if self.find is not None and letter.isalnum() and not event.state & (
+        if self.type_into is not None and letter.isalnum() and not event.state & (
                 Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK):
-            self.find.grab_focus()
-            self.find.set_text(self.find.get_text() + letter)
-            self.find.set_position(-1)
+            self.type_into.grab_focus()
+            self.type_into.set_text(self.type_into.get_text() + letter)
+            self.type_into.set_position(-1)
             return True
         return False
+
+    def answers_in(self, entry):
+        """What you type in the list goes into this box. With the plain
+        role "list", Linda leaves the letters to the window."""
+        self.type_into = entry
+        self.list.get_accessible().set_role(Atk.Role.LIST)
 
     def empty_said(self, *_):
         if not self.list.get_children():

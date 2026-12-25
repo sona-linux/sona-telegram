@@ -119,10 +119,10 @@ class SharedScreens:
         self.media_list.set_placeholder(self.media_placeholder)
         box.pack_start(scrolled(self.media_list), True, True, 0)
 
-        self.media_play_button = button("_Play", self.media_play_clicked, "Enter, on a voice message or music",
-                                        "Plays the selected voice message or music. Press it again to stop.")
+        self.media_play_button = button("_Play", self.media_play_clicked, "Enter, on a voice message, music or a video",
+                                        "Plays the sound of the selected one. Press it again to stop.")
         self.item_buttons = [
-            button("_Open", self.key_media_open, "Control+O", "Opens it with the usual program."),
+            button("_Open", self.key_media_open, "Control+O", "Opens it with the usual program, a video with its picture."),
             self.media_play_button,
             button("_Save", self.key_media_save, "Control+S", "Saves it in your Downloads folder."),
             button("Copy _link", self.key_media_copy_link, "Control+L"),
@@ -666,8 +666,8 @@ class SharedScreens:
             self.announce("The search box is empty.")
 
     def media_play_clicked(self):
-        """The Play button: plays the selected voice message or music, or
-        stops it."""
+        """The Play button: plays the selected voice message, music or
+        video, or stops it."""
         if self.stop_playing():
             self.announce("Stopped.")
             return
@@ -675,9 +675,10 @@ class SharedScreens:
         if m is None:
             return
         if shared.can_play(m):
-            self.play_voice(m)
+            self.play_here(m)
         else:
-            self.announce("Only voice messages and music play here. Open opens it with the usual program.")
+            self.announce("Only voice messages, music and the sound of videos play here. Open opens it with the "
+                          "usual program.")
 
     def media_more_clicked(self):
         """The More button: the next page, and the keyboard to its first."""
@@ -733,7 +734,7 @@ class SharedScreens:
         if m is None:
             return
         if shared.can_play(m):
-            self.play_voice(m)
+            self.play_here(m)
         elif self.media.kind == "link" and shared.link_url(m):
             self.open_link(m)
         elif attachment(m)[0]:

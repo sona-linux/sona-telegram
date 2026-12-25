@@ -864,7 +864,13 @@ def attachment(message):
 
 
 def is_voice(message):
-    return ((message or {}).get("content") or {}).get("@type") == "messageVoiceNote"
+    """Something that somebody said: a voice message, or a video message."""
+    return ((message or {}).get("content") or {}).get("@type") in ("messageVoiceNote", "messageVideoNote")
+
+
+def was_played(message):
+    content = (message or {}).get("content") or {}
+    return bool(content.get("is_listened") or content.get("is_viewed"))
 
 
 def editable(message, can=None):

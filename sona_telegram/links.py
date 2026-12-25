@@ -110,6 +110,9 @@ class Links:
         elif kind == "StickerSet":
             self.ask({"@type": "searchStickerSet", "name": link.get("sticker_set_name", ""), "ignore_cache": False},
                      lambda s: self.sticker_set_of({"content": {"sticker": {"set_id": s["id"]}}}))
+        elif kind == "Story":
+            self.ask({"@type": "searchPublicChat", "username": link.get("story_poster_username", "")},
+                     lambda chat: self.open_story(chat["id"], link.get("story_id")))
         elif kind == "SavedMessages":
             self.key_saved_messages()
         elif kind == "ContactsPage":

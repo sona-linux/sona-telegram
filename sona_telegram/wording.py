@@ -684,6 +684,14 @@ def story_chat_words(chat_id, active, names, new, now=None):
                                  "live now" if live else "", count, time_words(last, now)) if x)
 
 
+def stories_words(count, new, mine=False, hidden=False):
+    """The row above the chats: how many of them have stories."""
+    if not count:
+        return ""
+    words = "%s, %s" % ("Hidden stories" if hidden else "Stories", "only yours" if mine else plural(count, "chat"))
+    return words + (", %d with new ones" % new if new else "")
+
+
 CANT_POST = {
     "PremiumNeeded": "Telegram lets only Premium members post stories now.",
     "BoostNeeded": "This chat needs more boosts from its members before it can have stories.",

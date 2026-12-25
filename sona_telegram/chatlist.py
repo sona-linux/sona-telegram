@@ -1,6 +1,7 @@
 # Sona Telegram: the left side of the window, as in Unigram: the button
 # of the main menu, the Search box, New message, the chat folders, your
-# chats with Archived chats on top, and Chats and Settings at the bottom.
+# chats with Stories and Archived chats on top, and Chats and Settings at
+# the bottom.
 #
 # Copyright (C) 2026 Chase and the Sona team. GPL-3.0-or-later.
 
@@ -14,7 +15,8 @@ from .model import ARCHIVE, MAIN, list_of  # noqa: E402
 from .widgets import (Buttons, Tabs, TextRow, button, button_row, focus_list, icon_button, label,  # noqa: E402
                       scrolled, strip)
 
-ARCHIVE_ROW, BACK_ROW, EMPTY_ROW = "archive", "back", "empty"
+STORIES_ROW, ARCHIVE_ROW, BACK_ROW = "stories", "archive", "back"
+ON_TOP = (BACK_ROW, STORIES_ROW, ARCHIVE_ROW)       # the rows above the chats, in their order
 HOUR = 3600
 FOREVER = 366 * 24 * HOUR
 
@@ -113,8 +115,8 @@ class ChatList:
     def chat_sort(self, a, b):
         def order(row):
             if isinstance(row.key, str):
-                return float("inf")
-            return self.model.order(row.key, self.list_key)
+                return 1, -ON_TOP.index(row.key)
+            return 0, self.model.order(row.key, self.list_key)
         oa, ob = order(a), order(b)
         return (ob > oa) - (ob < oa)
 
@@ -131,7 +133,8 @@ class ChatList:
         return words
 
     def special_row(self, key, words):
-        """Archived chats, or the way back from them, on top of the list."""
+        """Stories, Archived chats, or the way back from them, on top of the
+        list."""
         row = self.chat_rows.get(key)
         if not words:
             if row is not None:
@@ -169,6 +172,15 @@ class ChatList:
                 words += ", %d with new messages" % unread
         self.special_row(ARCHIVE_ROW, words)
         self.special_row(BACK_ROW, "Back to all chats" if self.list_key == ARCHIVE else "")
+        self.update_stories_row()
+
+    def update_stories_row(self):
+        """Who has stories; in the archive, those that you hid."""
+        m, there = self.model, []
+        if self.list_key in (MAIN, ARCHIVE):
+            there = m.with_stories(hidden=self.list_key == ARCHIVE)
+        self.special_row(STORIES_ROW, wording.stories_words(
+            len(there), sum(1 for i in there if m.new_stories(i)), there == [m.me], self.list_key == ARCHIVE))
 
     def update_chat(self, chat_id, resort=False):
         if chat_id == self.current_chat:
@@ -373,7 +385,9 @@ class ChatList:
         return row.key if row is not None and not isinstance(row.key, str) else 0
 
     def chat_activated(self, row):
-        if row.key == ARCHIVE_ROW:
+        if row.key == STORIES_ROW:
+            self.open_stories(hidden=self.list_key == ARCHIVE)
+        elif row.key == ARCHIVE_ROW:
             self.to_folder(ARCHIVE)
         elif row.key == BACK_ROW:
             self.show_list(MAIN, focus=True)
@@ -436,6 +450,8 @@ class ChatList:
         if row is None:
             self.announce("Choose a chat first.")
             return []
+        if row.key == STORIES_ROW:
+            return [("Open", lambda: self.chat_activated(row)), ("New story...", self.new_story)]
         if row.key == ARCHIVE_ROW:
             return [("Open", lambda: self.to_folder(ARCHIVE)),
                     ("Mark all as read", lambda: self.read_list(ARCHIVE))]
@@ -466,7 +482,8 @@ class ChatList:
             m.unread_count(chat_id) and ("Mark as read", lambda: self.mark_chat_read(chat_id, say=True))
             or ("Mark as unread", lambda: self.mark_unread(chat_id)), None,
             ("Shared media", lambda: self.open_media(chat_id), keys.shortcut("shared_media")),
-            ("Chat info", lambda: self.open_info(chat_id), keys.shortcut("chat_info")), None,
+            ("Chat info", lambda: self.open_info(chat_id), keys.shortcut("chat_info")),
+            self.stories_entry(chat_id), None,
             m.is_private(chat_id) and not me and (
                 "Unblock" if c.get("block_list") else "Block...", lambda: self.block(chat_id)),
             (m.kind(chat_id) != "channel" and not m.type_of(chat_id).get("is_channel")) and (

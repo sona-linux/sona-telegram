@@ -127,7 +127,8 @@ class ChatView:
         self.copy_button = put(button("Copy", self.key_copy, keys.shortcut("copy")))
         self.edit_button = put(button("Edit", self.key_edit, keys.shortcut("edit"), "Edits your own message."))
         self.delete_button = put(button("Delete", self.key_delete, keys.shortcut("delete")))
-        self.play_button = put(button("Play", self.play_clicked, "Space, on a voice message or music"))
+        self.play_button = put(button("Play", self.play_clicked, "Space, on a voice message, music or a video",
+                                      "Plays the sound of it."))
         self.open_button = put(button("Open", self.key_open_attachment, "Space, on a photo or a file"))
         self.save_button = put(button("Save", self.key_save, keys.shortcut("save"),
                                       "Saves its photo or file in your Downloads folder."))

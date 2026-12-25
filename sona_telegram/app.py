@@ -185,6 +185,8 @@ class App(Gtk.Application):
                 self.auth_changed(event[1])
             elif event[0] == "new":
                 self.new_message(event[1])
+            elif event[0] == "story_new":
+                self.new_story(event[1])
             elif event[0] == "connection" and event[1] == "connectionStateReady":
                 self.say_held_back()
         if self.window is not None:
@@ -203,6 +205,7 @@ class App(Gtk.Application):
             self.loaded = set()
             self.load_list(MAIN)
             self.load_list(ARCHIVE)
+            self.load_stories()
             self.check_online()
         elif kind in ("authorizationStateWaitPhoneNumber", "authorizationStateWaitCode",
                       "authorizationStateWaitPassword"):
@@ -236,6 +239,18 @@ class App(Gtk.Application):
             if result.get("@type") == "ok" and key in self.loaded:
                 GLib.timeout_add(300, lambda: self.client.request(query, answer) and False)
         self.client.request(query, answer)
+
+    def load_stories(self, *lists):
+        """Who has stories now, a few at a time, until all are there; then
+        the hidden ones."""
+        which, *more = lists or ("storyListMain", "storyListArchive")
+
+        def answer(result):
+            if result.get("@type") == "ok":
+                GLib.timeout_add(300, lambda: self.load_stories(which, *more) and False)
+            elif more:
+                self.load_stories(*more)
+        self.client.request({"@type": "loadActiveStories", "story_list": {"@type": which}}, answer)
 
     # ----- online, or not -----
     def check_online(self):
@@ -279,9 +294,21 @@ class App(Gtk.Application):
         if self.settings["sound"]:
             notices.play_sound()
         if speak:
-            # Locked: that there is one, not what it says.
-            self.tell("A new message on Telegram." if self.window is not None and self.window.locked
-                      or self.window is None and self.settings["passcode"] else self.model.notice_words(m))
+            self.tell("A new message on Telegram." if self.hides_names() else self.model.notice_words(m))
+
+    def new_story(self, chat_id):
+        """Somebody posted a story, and you want to hear of theirs."""
+        if not self.model.tells_stories(chat_id):
+            return
+        if self.settings["sound"]:
+            notices.play_sound()
+        if self.settings["speak"] != "off":
+            self.tell("There is a new story on Telegram." if self.hides_names()
+                      else "%s has a new story." % self.model.chat(chat_id))
+
+    def hides_names(self):
+        """Locked: that there is something new, not from whom."""
+        return self.window.locked if self.window is not None else bool(self.settings["passcode"])
 
     def tell(self, text):
         if self.window is not None and self.window.is_active():

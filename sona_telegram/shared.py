@@ -241,9 +241,24 @@ def item_words(kind, message, names, all_chats=False, now=None):
     return out
 
 
+# What plays in the window itself, and what it is called then.
+PLAYS = {"messageVoiceNote": "voice message", "messageAudio": "music", "messageVideoNote": "video message",
+         "messageVideo": "video", "messageDocument": "sound file"}
+
+
+def has_picture(message):
+    """Its sound can play here; its picture needs another program."""
+    return ((message or {}).get("content") or {}).get("@type") in ("messageVideo", "messageVideoNote")
+
+
 def can_play(message):
-    """Voice messages and music play in the window itself."""
-    return ((message or {}).get("content") or {}).get("@type") in ("messageVoiceNote", "messageAudio")
+    """Whether its sound plays in the window itself: voice messages, music,
+    videos. A video that can be seen only once is opened instead, with its
+    picture."""
+    content = (message or {}).get("content") or {}
+    if content.get("@type") == "messageDocument":
+        return ((content.get("document") or {}).get("mime_type") or "").startswith("audio/")
+    return content.get("@type") in PLAYS and not (has_picture(message) and message.get("self_destruct_type"))
 
 
 def end_words(media):
