@@ -66,13 +66,14 @@ class Chats:
         last = self.last(chat_id) or self.cleared.get(chat_id)
         if place is None or last is None:
             return []
-        order = (last["date"] << 20) + abs(chat_id) % 1000
+        # As in the real TDLib: by the time, then by the number of the message.
+        order = (last["date"] << 32) + ((last.get("id") or 0) >> 20)
         out = []
         for key in [place] + [n for n in self.folders if self.in_folder(n, chat_id)]:
             pinned = chat_id in self.pins.get(key, []) if not isinstance(key, int) else \
                 chat_id in self.folders[key].get("pinned_chat_ids", [])
             out.append({"@type": "chatPosition", "list": list_of(key), "is_pinned": pinned,
-                        "order": str(order + (1 << 60 if pinned else 0))})
+                        "order": str(order + (1 << 62 if pinned else 0))})
         return out
 
     def move(self, chat_id):

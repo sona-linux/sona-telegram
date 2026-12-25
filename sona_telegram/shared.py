@@ -320,7 +320,7 @@ def member_words(member, names):
     user = names.users.get(uid) if hasattr(names, "users") else None
     if (user or {}).get("type", {}).get("@type") == "userTypeBot":
         parts.append("bot")
-    if ((user or {}).get("status") or {}).get("@type") == "userStatusOnline":
+    if ((user or {}).get("status") or {}).get("@type") == "userStatusOnline" and uid != getattr(names, "me", 0):
         parts.append("online")
     return ", ".join(parts)
 
