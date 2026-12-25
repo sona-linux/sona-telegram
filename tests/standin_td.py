@@ -8,9 +8,9 @@ and no Telegram account.
 It reads TDLib's JSON requests on standard input, one per line, and
 writes made-up answers and updates on standard output, the way TDLib's
 td_json_client would. Its world is in standin_world.py; what it answers
-is in standin_chats.py, standin_messages.py, standin_people.py and
-standin_account.py: a method do_REQUEST for each request that needs more
-than "ok".
+is in standin_chats.py, standin_messages.py, standin_people.py,
+standin_stories.py and standin_account.py: a method do_REQUEST for each
+request that needs more than "ok".
 
 Every request is checked against Telegram's own list of them (tl.py):
 one that does not exist, a wrong or missing field, or one that nobody
@@ -47,6 +47,7 @@ from standin_account import Account  # noqa: E402
 from standin_chats import Chats  # noqa: E402
 from standin_messages import Messages  # noqa: E402
 from standin_people import People  # noqa: E402
+from standin_stories import Stories  # noqa: E402
 from standin_world import API_ID, CODE, ME, PASSWORD, PHONE, RECOVERY  # noqa: E402
 
 READY = "authorizationStateReady"
@@ -61,7 +62,7 @@ class TdError(Exception):
         self.code = code
 
 
-class Standin(Chats, Messages, People, Account):
+class Standin(Chats, Messages, People, Stories, Account):
     def __init__(self, out):
         self.out = out
         self.lock = threading.Lock()
@@ -78,6 +79,7 @@ class Standin(Chats, Messages, People, Account):
         self.start_chats()
         self.start_messages()
         self.start_people()
+        self.start_stories()
         self.start_account()
 
     # ----- saying things -----

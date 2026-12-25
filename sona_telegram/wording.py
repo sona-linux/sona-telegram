@@ -266,8 +266,13 @@ def call_words(content):
     return what + (", " + duration_words(content.get("duration")) if content.get("duration") else "")
 
 
-def story_words(content):
-    return "Mentioned you in a story" if content.get("via_mention") else "Story"
+def story_message_words(content, names):
+    """A story that somebody sent you, or was mentioned in."""
+    chat_id = content.get("story_poster_chat_id", 0)
+    mine = bool(chat_id) and chat_id == getattr(names, "me", 0)
+    if content.get("via_mention"):
+        return "Mentioned in your story" if mine else "Mentioned you in a story"
+    return "Your story" if mine else "Story from " + names.chat(chat_id)
 
 
 EXPIRED = {
@@ -336,7 +341,7 @@ def media_words(content, names, revealed=False):
     if kind == "messageChecklist":
         return checklist_words(content.get("list") or {}, names)
     if kind == "messageStory":
-        return story_words(content)
+        return story_message_words(content, names)
     if kind == "messageGame":
         return "Game: " + ((content.get("game") or {}).get("title") or "")
     if kind == "messageInvoice":
@@ -500,7 +505,8 @@ def reply_words(message, names, find):
     """Whom a message replies to, and the words it quotes."""
     reply = message.get("reply_to") or {}
     if reply.get("@type") == "messageReplyToStory":
-        return "Replying to a story"
+        mine = reply.get("story_poster_chat_id") == getattr(names, "me", None)
+        return "Replying to your story" if mine else "Replying to a story"
     if reply.get("@type") != "messageReplyToMessage":
         return ""
     quote = reply.get("quote") or {}
@@ -587,6 +593,115 @@ def message_words(message, names, find=lambda _id: None, now=None, seen=None, se
     if not sender and not message.get("is_outgoing"):
         return body
     return "%s: %s" % (head, body)
+
+
+# ---------- stories ----------
+
+def story_content_words(story):
+    """What a story shows: Photo, or Video, 15 seconds."""
+    content = story.get("content") or {}
+    kind = content.get("@type", "")
+    if kind == "storyContentPhoto":
+        return "Photo"
+    if kind == "storyContentVideo":
+        video = content.get("video") or {}
+        words = "Video, " + duration_words(round(video.get("duration") or 0))
+        return words + ", without sound" if video.get("is_animation") else words
+    if kind == "storyContentLive":
+        return "Live stream"
+    return "A story this version of Telegram can't show"
+
+
+def area_words(area, names):
+    """Something on a story that can be pressed: a link, a place..."""
+    t = area.get("type") or {}
+    kind = t.get("@type", "")[len("storyAreaType"):]
+    if kind == "Link":
+        return "Link: " + t.get("url", "")
+    if kind == "Venue":
+        venue = t.get("venue") or {}
+        return "Place: " + ", ".join(x for x in (venue.get("title"), venue.get("address")) if x)
+    if kind == "Location":
+        address = t.get("address") or {}
+        return "Place: " + (", ".join(x for x in (address.get("street"), address.get("city"), address.get("state"))
+                                      if x) or "on a map")
+    if kind == "Message":
+        return "Shows a message of " + names.chat(t.get("chat_id"))
+    if kind == "Weather":
+        return "Weather: %s, %d degrees Celsius" % (emoji_name(t.get("emoji")) or "now", round(t.get("temperature", 0)))
+    if kind == "SuggestedReaction":
+        count = t.get("total_count", 0)
+        return "Asks for %s%s" % (reaction_kind(t.get("reaction_type")), ", %s got" % number(count) if count else "")
+    if kind == "UpgradedGift":
+        return "A gift, " + t.get("gift_name", "")
+    return ""
+
+
+def who_sees_words(privacy, mine):
+    """Who can see a story; of somebody else's, only that it is for few."""
+    kind = (privacy or {}).get("@type", "")[len("storyPrivacySettings"):]
+    if not mine:
+        return {"CloseFriends": "For close friends", "SelectedUsers": "For a few chosen people"}.get(kind, "")
+    without = len(privacy.get("except_user_ids") or []) if privacy else 0
+    who = {"Everyone": "Everybody can see it", "Contacts": "Your contacts can see it",
+           "CloseFriends": "Your close friends can see it",
+           "SelectedUsers": "%s can see it" % plural(len((privacy or {}).get("user_ids") or []), "person", "people"),
+           }.get(kind, "")
+    return who + (", but not %s" % plural(without, "person", "people") if who and without else "")
+
+
+def story_words(story, names, now=None):
+    """A story as a row says it."""
+    mine = bool(story.get("can_be_edited") or story.get("can_get_interactions"))
+    info = story.get("interaction_info") or {}
+    origin = (story.get("repost_info") or {}).get("origin") or {}
+    first = names.chat(origin["chat_id"]) if origin.get("chat_id") else origin.get("poster_name", "")
+    seen = [plural(info.get(field, 0), word) for field, word in (
+        ("view_count", "view"), ("reaction_count", "reaction"), ("forward_count", "forward")) if info.get(field)]
+    music = story.get("music")
+    yours = story.get("chosen_reaction_type")
+    return sentences([
+        with_caption(story_content_words(story), story),
+        "Music: " + audio_name(music) if music else "",
+        "First posted by " + first if first else ""] + [
+        area_words(a, names) for a in story.get("areas") or []] + [
+        who_sees_words(story.get("privacy_settings"), mine),
+        "Kept on the profile" if mine and story.get("is_posted_to_chat_page") else "",
+        "Being posted" if story.get("is_being_posted") else time_words(story.get("date"), now),
+        "Edited" if story.get("is_edited") else "",
+        ", ".join(seen), "Your reaction: " + reaction_kind(yours) if yours else ""])
+
+
+def story_chat_words(chat_id, active, names, new, now=None):
+    """A chat in the list of those with stories."""
+    there = active.get("stories") or []
+    count = plural(len(there), "story", "stories")
+    if new:
+        count = plural(new, "new story", "new stories") if new == len(there) else "%s, %d new" % (count, new)
+    last = max((s.get("date", 0) for s in there), default=0)
+    live = any(s.get("is_live") for s in there)
+    return ", ".join(x for x in ("Mine" if chat_id == getattr(names, "me", 0) else names.chat(chat_id),
+                                 "live now" if live else "", count, time_words(last, now)) if x)
+
+
+CANT_POST = {
+    "PremiumNeeded": "Telegram lets only Premium members post stories now.",
+    "BoostNeeded": "This chat needs more boosts from its members before it can have stories.",
+    "ActiveStoryLimitExceeded": "You have as many stories as Telegram allows. Delete one, or wait until one is gone.",
+    "LiveStoryIsActive": "There is a live stream now. A story can be posted when it is over.",
+}
+
+
+def cant_post_words(result):
+    """Why no story can be posted now, or "" when it can."""
+    kind = result.get("@type", "")[len("canPostStoryResult"):]
+    if kind == "Ok":
+        return ""
+    for limit, span in (("WeeklyLimitExceeded", "this week"), ("MonthlyLimitExceeded", "this month")):
+        if kind == limit:
+            return "You have posted as many stories as Telegram allows %s. You can post the next one in %s." % (
+                span, duration_words(result.get("retry_after")))
+    return CANT_POST.get(kind, "Telegram lets you post no story now.")
 
 
 def preview_words(message, names, private):
