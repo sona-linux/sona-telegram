@@ -18,6 +18,8 @@
 #
 # Copyright (C) 2026 Chase and the Sona team. GPL-3.0-or-later.
 
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -281,7 +283,50 @@ def missing_api_words(problem="", fetched=False):
 # ---------- settings ----------
 
 SPEAK_CHOICES = [("all", "All chats"), ("private", "Only private chats"), ("off", "Off")]
-DEFAULTS = {"speak": "all", "sound": True}
+SENDER_CHOICES = [("groups", "Only in groups and channels"), ("always", "Always")]
+DEFAULTS = {
+    "speak": "all",             # new messages: which are said (SPEAK_CHOICES)
+    "sound": True,              # ... and whether there is a sound
+    "read_open": True,          # new messages of the open chat are read out
+    "senders": "groups",        # where each message says who sent it
+    "speed": 1.0,               # of voice messages
+    "translate_to": "",         # a language code; empty: this computer's
+    "recent_emoji": "",         # the emoji you used last, spaces between
+    "passcode": "",             # its hash (passcode_hash), when there is one
+    "lock_after": 0,            # minutes away until it locks by itself; 0: never
+}
+
+
+def language():
+    """This computer's language, as Telegram names it: "en", "de"."""
+    for name in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        code = (os.environ.get(name) or "").split(".")[0].split("_")[0].lower()
+        if code and code not in ("c", "posix"):
+            return code
+    return "en"
+
+
+def passcode_hash(passcode, salt=None):
+    """A passcode as it is kept: "salt:hash", never the passcode itself."""
+    salt = salt or os.urandom(16).hex()
+    return "%s:%s" % (salt, hashlib.pbkdf2_hmac("sha256", passcode.encode(), bytes.fromhex(salt), 200000).hex())
+
+
+def passcode_right(passcode, kept):
+    salt = (kept or "").partition(":")[0]
+    try:
+        return bool(kept) and hmac.compare_digest(passcode_hash(passcode, salt), kept)
+    except ValueError:
+        return False
+
+
+def write_json(path, data):
+    """Writes a file of ours: whole, or not at all; only you can read it."""
+    private_dir(os.path.dirname(path))
+    tmp = path + ".new"
+    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=1)
+    os.replace(tmp, path)
 
 
 class Settings:
@@ -291,14 +336,17 @@ class Settings:
         try:
             with open(self.path, encoding="utf-8") as f:
                 data = json.load(f)
-            if isinstance(data, dict):
-                for key in DEFAULTS:
-                    if key in data and isinstance(data[key], type(DEFAULTS[key])):
-                        self.values[key] = data[key]
         except (OSError, ValueError):
-            pass
-        if self.values["speak"] not in dict(SPEAK_CHOICES):
-            self.values["speak"] = DEFAULTS["speak"]
+            data = {}
+        for key, default in DEFAULTS.items() if isinstance(data, dict) else ():
+            value = data.get(key)
+            if isinstance(default, float) and isinstance(value, int) and not isinstance(value, bool):
+                value = float(value)
+            if type(value) is type(default):
+                self.values[key] = value
+        for key, choices in (("speak", SPEAK_CHOICES), ("senders", SENDER_CHOICES)):
+            if self.values[key] not in dict(choices):
+                self.values[key] = DEFAULTS[key]
 
     def __getitem__(self, key):
         return self.values[key]
@@ -308,11 +356,44 @@ class Settings:
         self.save()
 
     def save(self):
-        private_dir(os.path.dirname(self.path))
-        tmp = self.path + ".new"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(self.values, f, indent=1)
-        os.replace(tmp, self.path)
+        write_json(self.path, self.values)
+
+
+class Downloads:
+    """What you saved from Telegram: only where the files are."""
+
+    KEEP = 200
+
+    def __init__(self, path=None):
+        self.path = path or os.path.join(state_dir(), "downloads.json")
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                self.paths = [str(p) for p in json.load(f)]
+        except (OSError, ValueError, TypeError):
+            self.paths = []
+
+    def there(self):
+        """The ones that are still where they were saved, the newest
+        first."""
+        return [p for p in reversed(self.paths) if os.path.isfile(p)]
+
+    def add(self, path):
+        self.paths = ([p for p in self.paths if p != path] + [path])[-self.KEEP:]
+        self.save()
+
+    def forget(self, path):
+        self.paths = [p for p in self.paths if p != path]
+        self.save()
+
+    def clear(self):
+        self.paths = []
+        self.save()
+
+    def save(self):
+        try:
+            write_json(self.path, self.paths)
+        except OSError:
+            pass
 
 
 class Positions:
@@ -334,11 +415,7 @@ class Positions:
             return
         self.values[str(chat_id)] = int(message_id)
         try:
-            private_dir(os.path.dirname(self.path))
-            tmp = self.path + ".new"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(self.values, f)
-            os.replace(tmp, self.path)
+            write_json(self.path, self.values)
         except OSError:
             pass
 

@@ -1,6 +1,7 @@
 # Sona Telegram: the program that runs while you are logged in.
 #
 #   sona-telegram               open the window (or bring it to the front)
+#   sona-telegram ADDRESS       ... and follow a tg: or t.me address
 #   sona-telegram --background  start without a window, for new message
 #                               notices (the login entry does this). It
 #                               stops at once if you never logged in.
@@ -22,9 +23,9 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gio, GLib, Gtk  # noqa: E402
 
-from . import __version__, config, notices, td  # noqa: E402
+from . import __version__, config, links, notices, td  # noqa: E402
 from .audio import Player, Recorder  # noqa: E402
-from .model import Model  # noqa: E402
+from .model import ARCHIVE, MAIN, Model, list_of  # noqa: E402
 
 READY = "authorizationStateReady"
 OLD = 120               # a "new" message older than this many seconds is not news
@@ -46,12 +47,16 @@ class App(Gtk.Application):
         self.recent = []
         self.held_back = 0
         self.away = {}
+        self.loaded = set()         # the lists of chats that are asked for
+        self.online = False
+        self.online_timer = 0
 
     def do_startup(self):
         Gtk.Application.do_startup(self)
         self.model = Model()
         self.settings = config.Settings()
         self.positions = config.Positions()
+        self.downloads = config.Downloads()
         self.player = Player()
         self.recorder = Recorder()
         self.clean_cache()
@@ -63,6 +68,9 @@ class App(Gtk.Application):
                 self.start_background()
         else:
             self.show_window()
+            for address in args:
+                if links.OURS.match(address):
+                    self.window.open_link_address(address)
         return 0
 
     # ----- starting -----
@@ -80,7 +88,7 @@ class App(Gtk.Application):
         self.start_telegram()
 
     def show_window(self):
-        from .ui import Window, bring_forward
+        from .window import Window, bring_forward
         made = self.window is None
         if made:
             self.window = Window(self)
@@ -150,7 +158,7 @@ class App(Gtk.Application):
             "use_file_database": True,
             "use_chat_info_database": True,
             "use_message_database": True,
-            "use_secret_chats": False,
+            "use_secret_chats": True,
             "api_id": self.api["api_id"],
             "api_hash": self.api["api_hash"],
             "system_language_code": (os.environ.get("LANG") or "en").split("_")[0].split(".")[0] or "en",
@@ -192,7 +200,10 @@ class App(Gtk.Application):
             self.client.request(self.parameters(), answer)
         elif kind == READY:
             self.hold_on()
-            self.load_chats()
+            self.loaded = set()
+            self.load_list(MAIN)
+            self.load_list(ARCHIVE)
+            self.check_online()
         elif kind in ("authorizationStateWaitPhoneNumber", "authorizationStateWaitCode",
                       "authorizationStateWaitPassword"):
             if self.window is None:
@@ -208,19 +219,41 @@ class App(Gtk.Application):
                 self.let_go()
                 self.client.restart()
 
-    def load_chats(self):
+    def load_list(self, key):
+        """A list of chats, a hundred at a time, until all are there."""
+        if key in self.loaded:
+            return
+        self.loaded.add(key)
+        query = {"@type": "loadChats", "chat_list": list_of(key), "limit": 100}
+
         def answer(result):
-            if result.get("@type") == "ok":
-                GLib.timeout_add(300, lambda: self.load_chats() and False)
-        self.client.request({"@type": "loadChats", "chat_list": {"@type": "chatListMain"},
-                             "limit": 100}, answer)
+            if result.get("@type") == "ok" and key in self.loaded:
+                GLib.timeout_add(300, lambda: self.client.request(query, answer) and False)
+        self.client.request(query, answer)
+
+    # ----- online, or not -----
+    def check_online(self):
+        """Others see you online while a window of ours is in front, as
+        with every Telegram program. A moment later: a dialog that opens
+        takes the place of the window first."""
+        if not self.online_timer:
+            self.online_timer = GLib.timeout_add(1500, self.tell_online)
+
+    def tell_online(self):
+        self.online_timer = 0
+        on = any(w.is_active() for w in Gtk.Window.list_toplevels())
+        if on != self.online and (self.model.auth or {}).get("@type") == READY:
+            self.online = on
+            self.client.request({"@type": "setOption", "name": "online", "value": {
+                "@type": "optionValueBoolean", "value": on}})
+        return False
 
     # ----- notices -----
     def new_message(self, m):
         if m.get("is_outgoing") or m.get("date", 0) < time.time() - OLD:
             return
         chat_id = m.get("chat_id")
-        if self.window is not None and self.window.reading(chat_id):
+        if self.window is not None and self.window.reading(m):
             self.window.message_arrived(m)
             return
         sound, speak = self.model.notice(m, self.settings["speak"])
@@ -240,7 +273,9 @@ class App(Gtk.Application):
         if self.settings["sound"]:
             notices.play_sound()
         if speak:
-            self.tell(self.model.notice_words(m))
+            # Locked: that there is one, not what it says.
+            self.tell("A new message on Telegram." if self.window is not None and self.window.locked
+                      or self.window is None and self.settings["passcode"] else self.model.notice_words(m))
 
     def tell(self, text):
         if self.window is not None and self.window.is_active():

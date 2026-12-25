@@ -12,6 +12,7 @@
 #   ("action", chat_id)                  somebody is typing, or stopped
 #   ("topic", chat_id, topic_id)         a topic of a group changed
 #   ("bar", chat_id)                     what is above a chat's messages
+#   ("pinned", chat_id)                  a message was pinned or unpinned
 #   ("keyboard", chat_id, message)       the buttons a bot shows, or None
 #   ("new", message)                     a new message, in any chat
 #   ("changed", chat_id, message_id)     a message of the open chat changed
@@ -239,6 +240,33 @@ class Model:
         if kind == "chatMemberStatusAdministrator":
             return bool((status.get("rights") or {}).get(right))
         return False
+
+    def may_member(self, chat_id, permission, right):
+        """Something every member of a group may do, unless it is switched
+        off for them, and admins with the right."""
+        if self.may(chat_id, right):
+            return True
+        kind = self.my_status(chat_id).get("@type", "")
+        if self.kind(chat_id) != "group" or kind not in ("chatMemberStatusMember", "chatMemberStatusRestricted"):
+            return False
+        allowed = (self.chats.get(chat_id) or {}).get("permissions") or {}
+        if kind == "chatMemberStatusRestricted":
+            mine = self.my_status(chat_id).get("permissions") or {}
+            return bool(allowed.get(permission) and mine.get(permission))
+        return bool(allowed.get(permission))
+
+    def may_invite(self, chat_id):
+        """Whether you may add people to a group or channel."""
+        return self.may_member(chat_id, "can_invite_users", "can_invite_users")
+
+    def may_pin(self, chat_id):
+        """Whether you may pin and unpin messages; in a private chat, both
+        of you may."""
+        if self.is_private(chat_id):
+            return not self.is_secret(chat_id)
+        if self.kind(chat_id) == "channel":
+            return self.may(chat_id, "can_edit_messages")
+        return self.may_member(chat_id, "can_pin_messages", "can_pin_messages")
 
     def can_write(self, chat_id):
         """Whether you may send messages here; if not, what the button at
@@ -651,7 +679,7 @@ class Model:
         return self._message_field(u, ("interaction_info", "interaction_info"))
 
     def on_updateMessageIsPinned(self, u):
-        return self._message_field(u, ("is_pinned", "is_pinned")) + [("bar", u.get("chat_id"))]
+        return self._message_field(u, ("is_pinned", "is_pinned")) + [("pinned", u.get("chat_id"))]
 
     def on_updateMessageMentionRead(self, u):
         self._chat_field(u, "unread_mention_count")

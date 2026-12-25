@@ -62,6 +62,7 @@ class Topics:
                                entries=lambda tid: self.topic_entries(chat_id, tid), search=len(order) > 12,
                                buttons=(("Open", go, "Enter"),), empty="There are no topics yet.")
                 box.pack_start(lst, True, True, 0)
+                self.topic_list = (chat_id, lst)
                 if manage or ((self.model.chats.get(chat_id) or {}).get("permissions") or {}).get("can_create_topics"):
                     self.add_button(box, "New topic...", lambda: self.new_topic(chat_id))
                 self.add_button(box, "All messages of the group", lambda: self.open_chat(chat_id, topic={}))
@@ -71,6 +72,12 @@ class Topics:
             self.open_page("Topics of " + self.model.chat(chat_id), fill)
         self.ask({"@type": "getForumTopics", "chat_id": chat_id, "query": "", "offset_date": 0,
                   "offset_message_id": 0, "offset_forum_topic_id": 0, "limit": 100}, got)
+
+    def topic_changed(self, chat_id, tid):
+        """New words for the topic's row, when the list is there."""
+        shown, lst = getattr(self, "topic_list", (0, None))
+        if chat_id == shown and lst.get_parent() is not None and lst.row_of(tid) is not None:
+            lst.put(tid, self.topic_words(chat_id, tid))
 
     def topic_entries(self, chat_id, tid):
         t = (self.model.topics.get(chat_id) or {}).get(tid) or {}

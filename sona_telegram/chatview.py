@@ -16,15 +16,10 @@ from gi.repository import Atk, GLib, Gtk  # noqa: E402
 
 from . import keys, menus, wording  # noqa: E402
 from .model import same_topic  # noqa: E402
-from .widgets import Buttons, TextRow, button, icon_button, label  # noqa: E402
+from .widgets import Buttons, TextRow, button, icon_button, label, strip  # noqa: E402
 
 PAGE = 40           # how many messages are asked for at a time
 NEAR = 6            # this close to the end of what is loaded, more is loaded
-
-
-def topic_number(topic):
-    """The number inside a MessageTopic."""
-    return next((v for k, v in (topic or {}).items() if k != "@type"), 0)
 
 
 class ChatView:
@@ -45,6 +40,12 @@ class ChatView:
         self.matches, self.match_index = [], 0
         self.pinned = []
         self.pinned_at = 0
+        self.said_reply, self.said_reply_at = None, 0.0     # see key_say_replied
+        self.wanted_words = set()   # voice messages Telegram writes down
+        self.downloading = {}
+        self.trail, self.trail_at = [], -1      # the chats you went through
+        self.on_trail = False
+        self.target = self.resume = 0
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         box.set_border_width(6)
 
@@ -78,17 +79,19 @@ class ChatView:
         self.bars.pack_start(self.action_bar, False, False, 0)
         box.pack_start(self.bars, False, False, 0)
 
-        self.search_bar = Gtk.Box(spacing=6)
+        self.search_bar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.search_entry = Gtk.Entry()
         self.search_entry.set_placeholder_text("Search this chat")
         self.search_entry.get_accessible().set_name("Search this chat")
         self.search_entry.set_hexpand(True)
-        self.search_bar.pack_start(self.search_entry, True, True, 0)
+        self.search_bar.pack_start(self.search_entry, False, False, 0)
+        found = Buttons("Search")
         for b in (button("Find", self.key_find_in_chat, "Enter, in the search box"),
                   button("Next older match", self.key_next_match, "F3"),
                   button("Next newer match", self.key_previous_match, "Shift+F3"),
                   button("Close search", self.close_search, "Escape")):
-            self.search_bar.pack_start(b, False, False, 0)
+            found.put(b)
+        self.search_bar.pack_start(strip(found), False, False, 0)
         self.search_bar.show_all()
         self.search_bar.set_no_show_all(True)
         box.pack_start(self.search_bar, False, False, 0)
@@ -116,10 +119,11 @@ class ChatView:
 
         self.message_buttons = Buttons("The selected message")
         put = self.message_buttons.put
-        put(button("Reply", self.key_reply, keys.shortcut("reply")))
-        put(button("Forward", self.key_forward_message, keys.shortcut("forward_message")))
-        self.react_button = put(button("React", self.react_clicked, about="Adds an emoji to the message, or takes it away."))
-        put(button("Copy", self.key_copy, keys.shortcut("copy")))
+        self.reply_button = put(button("Reply", self.key_reply, keys.shortcut("reply")))
+        self.forward_button = put(button("Forward", self.key_forward_message, keys.shortcut("forward_message")))
+        self.react_button = put(button("React", self.react_clicked,
+                                       about="Adds an emoji to the message, or takes it away."))
+        self.copy_button = put(button("Copy", self.key_copy, keys.shortcut("copy")))
         self.edit_button = put(button("Edit", self.key_edit, keys.shortcut("edit"), "Edits your own message."))
         self.delete_button = put(button("Delete", self.key_delete, keys.shortcut("delete")))
         self.play_button = put(button("Play", self.play_clicked, "Space, on a voice message or music"))
@@ -128,14 +132,19 @@ class ChatView:
                                       "Saves its photo or file in your Downloads folder."))
         self.more_button = put(button("Message options", self.message_options, "The menu key or Shift+F10",
                                       "Everything you can do with the message."))
-        box.pack_start(self.message_buttons, False, False, 0)
+        # What a bot put under the selected message.
+        self.inline_buttons = Buttons("The message's own buttons")
+        self.inline_buttons.set_no_show_all(True)
+        self.inline_shown = None
+        box.pack_start(strip(self.inline_buttons), False, False, 0)
+        box.pack_start(strip(self.message_buttons), False, False, 0)
         self.jump_buttons = Buttons("Go to")
         self.mention_button = self.jump_buttons.put(button("Next mention", self.next_mention))
         self.reaction_button = self.jump_buttons.put(button("Next reaction", self.next_reaction))
         self.newest_button = self.jump_buttons.put(button("Newest message", self.key_newest, keys.shortcut("newest")))
         for b in (self.mention_button, self.reaction_button):
             b.set_no_show_all(True)
-        box.pack_start(self.jump_buttons, False, False, 0)
+        box.pack_start(strip(self.jump_buttons), False, False, 0)
 
         self.message_choosing = Gtk.Box(spacing=6)
         self.message_choosing_words = label("", wrap=False)
@@ -145,7 +154,7 @@ class ChatView:
                          ("Delete", self.key_delete)):
             self.message_choosing_buttons.put(button(text, do))
         self.message_choosing_buttons.put(button("Stop choosing", self.stop_choosing_messages, "Escape"))
-        self.message_choosing.pack_start(self.message_choosing_buttons, False, False, 0)
+        self.message_choosing.pack_start(strip(self.message_choosing_buttons), True, True, 0)
         self.message_choosing.show_all()
         self.message_choosing.set_no_show_all(True)
         self.message_choosing.hide()
@@ -250,7 +259,7 @@ class ChatView:
             if c.get("view_as_topics", True):
                 self.open_topics(chat_id)
                 return
-        same = chat_id == self.current_chat and same_topic(topic, self.model.open_topic)
+        same = chat_id == self.current_chat and same_topic(topic or None, self.model.open_topic)
         if same and self.message_rows:
             self.show_right("chat")
             if target:
@@ -265,8 +274,12 @@ class ChatView:
         if chat_id in self.recent_chats:
             self.recent_chats.remove(chat_id)
         self.recent_chats.append(chat_id)
+        if not self.on_trail:
+            self.trail = (self.trail[:self.trail_at + 1] + [(chat_id, topic)])[-50:]
+            self.trail_at = len(self.trail) - 1
         m = self.model
-        m.open_chat, m.open_topic, m.messages, m.shown = chat_id, topic, {}, set()
+        # An empty topic: all messages of a group that has topics.
+        m.open_chat, m.open_topic, m.messages, m.shown = chat_id, topic or None, {}, set()
         self.clear_messages()
         self.properties = {}
         self.older_done = self.newer_done = False
@@ -283,6 +296,8 @@ class ChatView:
         self.show_right("chat")
         # The list has the keyboard while its messages load.
         self.message_list.set_can_focus(True)
+        self.inline_shown = None
+        self.show_inline_buttons(None)
         if focus:
             self.message_list.grab_focus()
         self.app.client.request({"@type": "openChat", "chat_id": chat_id})
@@ -300,6 +315,9 @@ class ChatView:
         chat_id = self.current_chat
         if not chat_id:
             return
+        row = self.message_list.get_selected_row()
+        if row is not None and row.key and not self.model.open_topic:
+            self.app.positions.put(chat_id, row.key)
         self.writing_left()
         self.stop_playing()
         self.stop_choosing_messages(quiet=True)
@@ -369,7 +387,11 @@ class ChatView:
         one, or the newest."""
         c = self.model.chats.get(self.current_chat) or {}
         read = self.model.last_read(self.current_chat)
-        around = target or (read if c.get("unread_count") and read else 0)
+        # Nothing new: back to where you were, when that was further up.
+        self.resume = 0 if self.model.open_topic or c.get("unread_count") else self.app.positions.get(self.current_chat)
+        if self.resume >= (c.get("last_message") or {}).get("id", 0):
+            self.resume = 0
+        around = target or (read if c.get("unread_count") and read else self.resume)
         rounds = []
 
         def first(_added, got):
@@ -419,10 +441,11 @@ class ChatView:
         if target:
             self.go_to_message(target)
         elif here:
-            if first is None and not self.newer_done:
+            if first is None and not self.newer_done and self.resume not in self.message_rows:
                 self.load_newest()
                 return
-            self.focus_message(first["id"] if first is not None else max(self.model.messages))
+            self.focus_message(first["id"] if first is not None else self.resume if self.resume in self.message_rows
+                               else max(self.model.messages))
 
     def load_older(self, step=0):
         """step: -1 when the Up key waits for the message above."""
@@ -457,19 +480,20 @@ class ChatView:
                 then()
         self.load(newest, -PAGE, PAGE, loaded)
 
-    def load_newest(self):
+    def load_newest(self, focus=True):
         """From somewhere in the past to the end of the chat."""
         self.turn += 1
         self.model.messages = {}
         self.clear_messages()
         self.older_done, self.loading_older, self.loading_newer = False, False, False
-        self.message_list.set_can_focus(True)
-        self.message_list.grab_focus()
+        if focus:
+            self.message_list.set_can_focus(True)
+            self.message_list.grab_focus()
 
         def loaded(_added, _got):
             self.newer_done = True
             self.message_list.set_can_focus(False)
-            if self.model.messages:
+            if self.model.messages and focus:
                 self.focus_message(max(self.model.messages))
         self.load(0, 0, PAGE, loaded)
 
@@ -610,11 +634,9 @@ class ChatView:
         if row is None or not self.current_chat:
             return
         if row.key:
-            if not self.model.open_topic:
-                self.app.positions.put(self.current_chat, row.key)
             if self.is_active():
                 self.mark_read(row.key)
-            self.get_properties(row.key)
+            self.want_properties(row.key)
         self.update_message_buttons()
         index = row.get_index()
         if index < NEAR:

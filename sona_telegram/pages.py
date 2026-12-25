@@ -12,7 +12,7 @@ from gi.repository import Gdk, Gtk  # noqa: E402
 
 from . import menus, notices  # noqa: E402
 from .widgets import (Buttons, TextRow, button, choice_box, describe, focus_list, label,  # noqa: E402
-                      read_only_text, scrolled, visible_rows)
+                      read_only_text, scrolled, strip, visible_rows)
 
 
 class PageList(Gtk.Box):
@@ -58,7 +58,7 @@ class PageList(Gtk.Box):
         if entries:
             self.buttons.put(button("More", self.options, "The menu key or Shift+F10"))
         if self.buttons.get_children():
-            self.pack_start(self.buttons, False, False, 0)
+            self.pack_start(strip(self.buttons), False, False, 0)
         for key, words in items:
             self.put(key, words)
         self.set_vexpand(True)
@@ -146,7 +146,8 @@ class Pages:
 
     def pages_part(self):
         self.pages = []             # (title, fill, the name the keyboard was on)
-        self.page_box_now = None
+        self.before_pages = "none"
+        self.page_box_now = self.page_body = None
         self.page_holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         return self.page_holder
 
@@ -167,11 +168,7 @@ class Pages:
     def draw_page(self):
         """Makes the page on top again; the keyboard goes where it was."""
         title, fill, focus = self.pages[-1]
-        old = self.page_box_now
-        if old is not None:
-            if self.get_focus() is not None and self.get_focus().is_ancestor(old):
-                self.set_focus(None)
-            self.page_holder.remove(old)
+        self.page_clear()
         outer = self.page_box_now = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         outer.set_border_width(8)
         head = Gtk.Box(spacing=8)
@@ -179,7 +176,7 @@ class Pages:
         head.pack_start(button("Back", self.page_back, "Escape"), False, False, 0)
         head.pack_start(heading, True, True, 0)
         outer.pack_start(head, False, False, 0)
-        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        body = self.page_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         body.get_accessible().set_name(title)
         outer.pack_start(body, True, True, 0)
         fill(body)
@@ -191,6 +188,13 @@ class Pages:
         for part in ([focus] if focus else []) + [None]:
             if self.focus_in(body, part):
                 break
+
+    def page_clear(self):
+        """Takes the parts of the page away."""
+        old, self.page_box_now, self.page_body = self.page_box_now, None, None
+        if old is not None:
+            self.leave_focus(old)
+            self.page_holder.remove(old)
 
     def focus_in(self, box, name):
         """The keyboard to the first part of a page, or the named one."""
@@ -231,7 +235,7 @@ class Pages:
             self.draw_page()
             return
         self.set_focus(None)
-        where = getattr(self, "before_pages", "none")
+        where = self.before_pages
         if where == "chat" and self.current_chat:
             self.focus_messages()
         elif where == "chat" or where in ("none", "page"):

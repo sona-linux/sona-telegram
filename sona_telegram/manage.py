@@ -4,6 +4,8 @@
 #
 # Copyright (C) 2026 Chase and the Sona team. GPL-3.0-or-later.
 
+import time
+
 from . import config, files, wording
 from .pages import PageList
 
@@ -426,6 +428,29 @@ class Manage:
                       "member_id": {"@type": "messageSenderUser", "user_id": user_id},
                       "status": {"@type": "chatMemberStatusMember", "member_until_date": 0}},
                      lambda _r: self.admins_again(chat_id), done="%s is not an admin any more." % name)
+
+    def restrict_member(self, chat_id, user_id, member, then=None):
+        """What one member may do, less than the others."""
+        status = member.get("status") or {}
+        everybody = (self.model.chats.get(chat_id) or {}).get("permissions") or {}
+        now = status.get("permissions") if status.get("@type") == "chatMemberStatusRestricted" else everybody
+        rows = [("check", key, words, (now or {}).get(key)) for key, words in PERMISSIONS
+                if everybody.get(key) and (key != "can_create_topics" or self.model.is_forum(chat_id))]
+        rows.append(("choice", "until", "For how long", "0", [
+            ("0", "Always"), ("86400", "1 day"), ("604800", "1 week"), ("2592000", "1 month")]))
+        got = self.form("What %s may do" % self.model.user(user_id), rows, "_Save",
+                        about="Only what everybody may do here can be taken away from one of them.")
+        if got is None:
+            return
+        until = int(got.pop("until"))
+        full = all(got.values())
+        self.ask({"@type": "setChatMemberStatus", "chat_id": chat_id,
+                  "member_id": {"@type": "messageSenderUser", "user_id": user_id},
+                  "status": {"@type": "chatMemberStatusMember", "member_until_date": 0} if full else {
+                      "@type": "chatMemberStatusRestricted", "is_member": True,
+                      "restricted_until_date": int(time.time()) + until if until else 0,
+                      "permissions": dict(everybody, **dict(got, **{"@type": "chatPermissions"}))}},
+                 then, done="Saved.")
 
     def removed(self, chat_id):
         """People who were removed, and may not come back by themselves."""

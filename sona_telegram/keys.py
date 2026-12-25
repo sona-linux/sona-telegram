@@ -10,7 +10,7 @@
 # the place is where the keyboard is:
 #   "chats"       the list of chats          "search"      the Search box
 #   "folders"     the chat folders           "results"     what the search found
-#   "left"        anything else on the left
+#   "settings"    the list of the settings   "left"        anything else on the left
 #   "messages"    the messages               "composer"    the message box
 #   "chat_search" the Search this chat box   "buttons"     the buttons of the selected message
 #   "right"       anything else on the right
@@ -21,7 +21,7 @@
 #   "info"        Chat info: anything else
 #   "page"        any other page on the right (settings, contacts...)
 #   "page_list"   a list on such a page
-#   "login", "wait", "missing"   before you are logged in
+#   "login", "wait", "missing"   before you are logged in; "locked": the passcode
 #
 # No key here is used by Linda, Orca, GNOME or the Sona desktop inside a
 # window, and none has Control and Alt together: those are the desktop's.
@@ -35,15 +35,15 @@ ENTER = ("Return", "KP_Enter", "ISO_Enter")
 DOWN = ("Down", "KP_Down", "Page_Down", "KP_Page_Down", "End", "KP_End")
 MEDIA_PLACES = ("media_types", "kind_buttons", "media_items", "media_search", "media")
 INFO_PLACES = ("info", "members")
-LEFT_PLACES = ("chats", "search", "results", "folders", "left")
+LEFT_PLACES = ("chats", "search", "results", "folders", "settings", "left")
 CHAT_PLACES = ("messages", "composer", "chat_search", "buttons", "right")
-OUTSIDE = ("login", "wait", "missing")
-LISTS = ("chats", "results", "messages", "media_types", "kind_buttons", "media_items", "members", "page_list")
+OUTSIDE = ("login", "wait", "missing", "locked")
+LISTS = ("chats", "results", "settings", "messages", "media_types", "kind_buttons", "media_items", "members", "page_list")
 
 # (keys, action, what the help says). An empty help: said with another.
 WINDOW = [
     ("F1, alt+h", "help", "this help"),
-    ("F10, alt+m", "main_menu", "the main menu: accounts, contacts, calls, settings and more"),
+    ("F10, alt+m", "main_menu", "the main menu: your profile, contacts, new groups, settings and more"),
     ("ctrl+e, ctrl+shift+f", "search_chats", "search your chats, people and messages"),
     ("ctrl+n", "new_chat", "write to somebody, or make a group or a channel"),
     ("ctrl+Page_Down, alt+Down", "next_chat", "the next chat"),
@@ -92,8 +92,6 @@ CHAT = [
     ("alt+e, ctrl+shift+w", "stop_player", "stop what plays"),
     ("alt+l", "auto_read", "read new messages of the open chat by themselves, or not"),
     ("alt+shift+r", "mark_read", "mark the whole chat as read"),
-    ("alt+shift+c", "call", "call them"),
-    ("alt+shift+v", "video_call", ""),
 ]
 CHATS = [
     ("Return", "open_chat", "open the chat"),
@@ -147,7 +145,7 @@ COMPOSER = [
 # What works where: the place's own table first.
 TABLES = {
     "chats": [CHATS, WINDOW], "search": [SEARCH, WINDOW], "results": [CHATS[:1], WINDOW],
-    "folders": [WINDOW], "left": [WINDOW],
+    "folders": [WINDOW], "settings": [WINDOW], "left": [WINDOW],
     "messages": [MESSAGES, CHAT, WINDOW], "composer": [COMPOSER, CHAT, WINDOW],
     "chat_search": [CHAT, WINDOW], "buttons": [CHAT, WINDOW], "right": [CHAT, WINDOW],
     "page": [WINDOW], "page_list": [WINDOW],

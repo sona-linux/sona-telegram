@@ -14,7 +14,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
-from . import emoji, entities, keys, menus, notices, wording  # noqa: E402
+from . import config, emoji, entities, keys, languages, menus, notices, wording  # noqa: E402
 from .model import attachment, editable  # noqa: E402
 from .shared import can_play  # noqa: E402
 from .widgets import button, read_only_text  # noqa: E402
@@ -26,7 +26,7 @@ class Actions:
     """What can be done with a message (a part of window.Window)."""
 
     # ----- what is allowed -----
-    def get_properties(self, message_id, then=None):
+    def want_properties(self, message_id, then=None):
         """Asks what may be done with a message; then(properties)."""
         got = self.properties.get(message_id)
         if got is not None:
@@ -67,8 +67,8 @@ class Actions:
         return got or {}
 
     def update_message_buttons(self):
-        """The buttons of the selected message: those that do nothing with
-        it are switched off, and Tab and the arrows leave them out."""
+        """The buttons of the selected message: only those that do
+        something with it are there."""
         m = self.selected_message()
         can = self.properties.get(m["id"], {}) if m else {}
         service = m is None or wording.is_service(m)
@@ -85,7 +85,8 @@ class Actions:
                 (self.open_button, m is not None and not plays and bool(self.opens(m))),
                 (self.save_button, m is not None and bool(attachment(m)[0]) and can.get("can_be_saved", True)),
                 (self.more_button, m is not None)):
-            b.set_sensitive(bool(on))
+            if b.get_visible() != bool(on):
+                b.set_visible(bool(on))
         words = self.opens(m) if m is not None else ""
         self.open_button.set_label({"vote": "Vote", "link": "Open the link", "map": "Show on a map",
                                     "contact": "Write to them"}.get(words, "Open"))
@@ -496,7 +497,7 @@ class Actions:
         self.open_chat(got[0])
         self.reply_to = m["id"]
         self.reply_chat = m["chat_id"]
-        self.set_state("Replying to %s: %s" % (who, wording.shorten(self.full_text(m), 60)),
+        self.show_state("Replying to %s: %s" % (who, wording.shorten(self.full_text(m), 60)),
                        "Message, replying to " + who)
         GLib.idle_add(lambda: self.composer.grab_focus() and False)
 
@@ -652,7 +653,7 @@ class Actions:
         self.announce(self.words_of(m))
 
     def translate(self, m):
-        to = self.app.settings["translate_to"]
+        to = languages.code_of(self.app.settings["translate_to"] or config.language())
 
         def got(result):
             self.text_dialog("Translation", wording.text_of(result) or "Nothing to translate.")

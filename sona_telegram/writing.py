@@ -21,7 +21,7 @@ from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
 from . import config, emoji, entities, keys, menus, notices, wording  # noqa: E402
 from .model import editable  # noqa: E402
-from .widgets import Buttons, button, icon_button, label  # noqa: E402
+from .widgets import Buttons, button, icon_button, label, strip  # noqa: E402
 
 TYPING_EVERY = 5            # seconds between telling them that you type
 SUGGEST_AFTER = 350         # milliseconds without a key, then suggestions
@@ -35,6 +35,7 @@ class Writing:
 
     def writing_part(self):
         self.reply_to = 0
+        self.reply_chat = 0             # the chat that message is in, when it is another one
         self.reply_quote = None
         self.editing = 0
         self.record_pending = False
@@ -97,7 +98,7 @@ class Writing:
         box.pack_start(self.write_row, False, False, 0)
         self.keyboard_buttons = Buttons("The bot's buttons")
         self.keyboard_buttons.set_no_show_all(True)
-        box.pack_start(self.keyboard_buttons, False, False, 0)
+        box.pack_start(strip(self.keyboard_buttons), False, False, 0)
         self.bottom_label = label("")
         self.bottom_label.set_no_show_all(True)
         self.bottom_button = button("Join", self.bottom_clicked)
@@ -118,7 +119,7 @@ class Writing:
         reply = (draft or {}).get("reply_to") or {}
         if reply.get("@type") == "inputMessageReplyToMessage" and reply.get("message_id"):
             self.reply_to = reply["message_id"]
-            self.set_state("Replying to a message.", "Message, replying")
+            self.show_state("Replying to a message.", "Message, replying")
         self.update_writing()
         chat = self.model.chats.get(self.current_chat) or {}
         if chat.get("reply_markup_message_id"):
@@ -572,7 +573,7 @@ class Writing:
         said = wording.shorten(wording.text_of(quote["text"]) if quote else
                                wording.content_words(m.get("content"), self.model, who), 60)
         who = "yourself" if m.get("is_outgoing") else who
-        self.set_state("Replying to %s: %s" % (who, said), "Message, replying to " + who)
+        self.show_state("Replying to %s: %s" % (who, said), "Message, replying to " + who)
         self.composer.grab_focus()
 
     def key_reply_previous(self):
@@ -616,7 +617,7 @@ class Writing:
         self.stop_reply_edit(quiet=True)
         self.editing = m["id"]
         self.fill_box(formatted)
-        self.set_state("Editing your message. Enter saves it, Escape stops editing.", "Message, editing your message")
+        self.show_state("Editing your message. Enter saves it, Escape stops editing.", "Message, editing your message")
         self.update_send_button()
         self.composer.grab_focus()
 
@@ -633,7 +634,7 @@ class Writing:
         self.edit_message(mine[-1])
         return True
 
-    def set_state(self, shown, name):
+    def show_state(self, shown, name):
         self.state_label.set_text(shown)
         self.state_label.show()
         self.composer.get_accessible().set_name(name)
@@ -665,7 +666,7 @@ class Writing:
         was = "Reply stopped." if self.reply_to else "Edit stopped." if self.editing else ""
         if self.editing:
             self.fill_box(None)
-        self.reply_to, self.reply_quote, self.editing = 0, None, 0
+        self.reply_to, self.reply_chat, self.reply_quote, self.editing = 0, 0, None, 0
         if not self.app.recorder.recording:
             self.state_label.hide()
         self.composer.get_accessible().set_name("Message")
@@ -684,6 +685,9 @@ class Writing:
     def reply_object(self):
         if not self.reply_to:
             return None
+        if self.reply_chat:
+            return {"@type": "inputMessageReplyToExternalMessage", "chat_id": self.reply_chat,
+                    "message_id": self.reply_to, "quote": self.reply_quote}
         return {"@type": "inputMessageReplyToMessage", "message_id": self.reply_to, "quote": self.reply_quote}
 
     def send_content(self, content, plan=None, silent=False, done="Sent.", failed=None, topic=None, chat_id=0):
@@ -843,7 +847,7 @@ class Writing:
         path = os.path.join(folder, "voice-%d.ogg" % int(time.time() * 1000))
         self.stop_playing()
         self.announce("Recording. Control+R sends it, Escape throws it away.")
-        self.set_state("Recording a voice message.", self.composer.get_accessible().get_name())
+        self.show_state("Recording a voice message.", self.composer.get_accessible().get_name())
 
         # The microphone opens a moment later, so the words just said are
         # not in the recording.

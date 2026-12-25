@@ -11,7 +11,8 @@ from gi.repository import GLib, Gtk  # noqa: E402
 
 from . import keys, menus, wording  # noqa: E402
 from .model import ARCHIVE, MAIN, list_of  # noqa: E402
-from .widgets import Tabs, TextRow, button, button_row, focus_list, icon_button, label, scrolled  # noqa: E402
+from .widgets import (Buttons, Tabs, TextRow, button, button_row, focus_list, icon_button, label,  # noqa: E402
+                      scrolled, strip)
 
 ARCHIVE_ROW, BACK_ROW, EMPTY_ROW = "archive", "back", "empty"
 HOUR = 3600
@@ -84,12 +85,14 @@ class ChatList:
         self.choosing_bar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.choosing_words = label("")
         self.choosing_bar.pack_start(self.choosing_words, False, False, 0)
-        self.choosing_bar.pack_start(button_row(
-            button("Stop choosing", self.stop_choosing_chats, "Escape"),
-            button("Mark as read", lambda: self.with_chosen_chats(self.mark_chat_read, "marked as read")),
-            button("Mute", lambda: self.with_chosen_chats(lambda c: self.mute(c, FOREVER, quiet=True), "muted")),
-            button("Archive", lambda: self.with_chosen_chats(self.archive, "archived")),
-            button("Delete", self.delete_chosen_chats)), False, False, 0)
+        self.choosing_buttons = Buttons("The chosen chats")
+        for b in (button("Mark as read", lambda: self.with_chosen_chats(self.mark_chat_read, "marked as read")),
+                  button("Mute", lambda: self.with_chosen_chats(lambda c: self.mute(c, FOREVER, quiet=True), "muted")),
+                  button("Archive", lambda: self.with_chosen_chats(self.archive, "archived")),
+                  button("Delete...", self.delete_chosen_chats, keys.shortcut("delete_chat")),
+                  button("Stop choosing", self.stop_choosing_chats, "Escape")):
+            self.choosing_buttons.put(b)
+        self.choosing_bar.pack_start(strip(self.choosing_buttons), False, False, 0)
         self.choosing_bar.set_no_show_all(True)
         box.pack_start(self.choosing_bar, False, False, 0)
 
@@ -628,7 +631,7 @@ class ChatList:
         self.update_chat(chat_id)
         self.chat_buttons.hide()
         self.choosing_words.set_text(wording.plural(count, "chat") + " chosen")
-        for w in (self.choosing_words, self.choosing_bar.get_children()[1]):
+        for w in self.choosing_bar.get_children():
             w.show_all()
         self.choosing_bar.show()
         self.announce(("Chosen. " if on else "Not chosen. ") + "%s in all." % wording.plural(count, "chat"))

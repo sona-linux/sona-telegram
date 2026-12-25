@@ -10,6 +10,8 @@
 # Copyright (C) 2026 Chase and the Sona team. GPL-3.0-or-later.
 
 import datetime
+import locale
+import re
 import unicodedata
 
 from . import entities
@@ -120,6 +122,60 @@ def day_words(stamp, now=None):
 
 def day_of(stamp):
     return datetime.datetime.fromtimestamp(int(stamp or 0)).date()
+
+
+MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october",
+          "november", "december")
+
+
+def day_first():
+    """Whether this computer writes the day before the month (24/12)."""
+    try:
+        order = locale.nl_langinfo(locale.D_FMT)
+    except (AttributeError, ValueError):
+        return False
+    day, month = (min((order.find(x) for x in letters if x in order), default=-1)
+                  for letters in (("%d", "%e"), ("%m", "%b", "%B")))
+    return 0 <= day < month
+
+
+def parse_day(words, now=None):
+    """The day somebody typed: 12/24/2026, December 24, 24 Dec 2026,
+    2026-12-24, yesterday. Without a year, the last one there was. None
+    when it is no day."""
+    today = (now or datetime.datetime.now()).date()
+    words = (words or "").strip().lower().replace(",", " ")
+    if words in ("today", "yesterday"):
+        return today - datetime.timedelta(days=int(words == "yesterday"))
+    parts = [re.sub(r"^(\d+)(st|nd|rd|th)$", r"\1", p) for p in re.split(r"[\s/.\-]+", words) if p]
+    names = [i for i, p in enumerate(parts) if len(p) >= 3 and any(m.startswith(p) for m in MONTHS)]
+    numbers = [int(p) for p in parts if p.isdigit()]
+    if len(numbers) + len(names) != len(parts) or len(names) > 1:
+        return None
+    year = 0
+    if names:
+        month = next(n for n, m in enumerate(MONTHS, 1) if m.startswith(parts[names[0]]))
+        if len(numbers) not in (1, 2):
+            return None
+        day, year = numbers[0], numbers[1] if len(numbers) == 2 else 0
+        if day > 31:
+            day, year = year, day
+    elif len(numbers) == 3 and numbers[0] > 31:
+        year, month, day = numbers
+    elif len(numbers) in (2, 3):
+        month, day = numbers[:2]
+        if month > 12 or day <= 12 and ("." in words or day_first()):
+            month, day = day, month
+        year = numbers[2] if len(numbers) == 3 else 0
+    else:
+        return None
+    try:
+        if year:
+            return datetime.date(year + 2000 if year < 100 else year, month, day)
+        this = datetime.date(today.year, month, day)
+        return this if this <= today else datetime.date(today.year - 1, month, day)
+    except ValueError:
+        return None
 
 
 # ---------- small things ----------

@@ -16,7 +16,7 @@ from gi.repository import GLib, Gtk  # noqa: E402
 from . import config, keys, notices, wording  # noqa: E402
 from .model import attachment, is_voice  # noqa: E402
 from .shared import can_play  # noqa: E402
-from .widgets import Buttons, button, label  # noqa: E402
+from .widgets import Buttons, button, label, strip  # noqa: E402
 
 SPEEDS = [1.0, 1.5, 2.0]
 
@@ -38,7 +38,7 @@ class Playing:
         put(button("10 seconds on", self.key_seek_forward, keys.shortcut("seek_forward")))
         self.player_speed = put(button("Speed", self.key_play_speed, keys.shortcut("play_speed")))
         put(button("Stop playing", self.key_stop_player, keys.shortcut("stop_player")))
-        bar.pack_start(self.player_buttons, False, False, 0)
+        bar.pack_start(strip(self.player_buttons), False, False, 0)
         bar.set_border_width(6)
         bar.show_all()
         bar.set_no_show_all(True)

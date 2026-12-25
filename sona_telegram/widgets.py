@@ -58,10 +58,11 @@ def describe(widget, shortcut="", about=""):
     widget.get_accessible().set_description(tip)
 
 
-def button(text, callback, shortcut="", about=""):
-    """A button with a mnemonic (text has its underscore), for one thing
-    the keys do too; shortcut names those keys."""
-    b = Gtk.Button.new_with_mnemonic(text)
+def button(text, callback, shortcut="", about="", mnemonic=False):
+    """A button for one thing the keys do too; shortcut names those keys.
+    With mnemonic, an underscore in text marks its Alt letter; without,
+    it is part of the words (a name like some_name)."""
+    b = Gtk.Button.new_with_mnemonic(text) if mnemonic else Gtk.Button.new_with_label(text)
     b.connect("clicked", lambda *_: callback())
     describe(b, shortcut, about)
     return b
@@ -91,6 +92,17 @@ def scrolled(widget, expand=True, height=0):
     sc.set_can_focus(False)
     if height:
         sc.set_min_content_height(height)
+    sc.add(widget)
+    return sc
+
+
+def strip(widget):
+    """A row of buttons that is scrolled sideways, by the keyboard too,
+    when the window is too narrow for all of them."""
+    sc = Gtk.ScrolledWindow()
+    sc.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
+    sc.set_can_focus(False)
+    sc.set_propagate_natural_width(True)
     sc.add(widget)
     return sc
 
@@ -230,6 +242,15 @@ class Tabs(Gtk.Box):
     def choose(self, key):
         if key in self.tabs:
             self.tabs[key].set_active(True)
+
+    def step(self, by):
+        """The tab beside the shown one: shown, with the keyboard."""
+        names = list(self.tabs)
+        new = names.index(self.active()) + by if self.active() in names else 0
+        if not 0 <= new < len(names):
+            return False
+        self.choose(names[new])
+        return self.focus()
 
     def active(self):
         return next((k for k, b in self.tabs.items() if b.get_active()), None)
