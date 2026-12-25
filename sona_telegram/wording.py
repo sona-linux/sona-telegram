@@ -1,17 +1,20 @@
 # Sona Telegram: how chats and messages are put into words.
 #
 # Everything a screen reader reads in the lists comes from here, so it can
-# be tested without a window. A message row reads
-#     "sender, time: text"
-# and then, in plain words, what else there is: the message it replies
-# to, where it was forwarded from, that it was edited, its reactions, and
-# whether it is still being sent.
+# be tested without a window. The order is Unigram's, the Telegram program
+# for Windows that blind people know:
+#     who: what it replies to, where it is from, what it says, who signed
+#     it, that it was edited, when it was sent or received, whether it was
+#     seen, how often it was seen, its reactions
 #
 # Copyright (C) 2026 Chase and the Sona team. GPL-3.0-or-later.
 
 import datetime
+import unicodedata
 
-SHORT = 80          # how much of a message a preview or a reply quote keeps
+from . import entities
+
+SHORT = 80          # how much of a message a preview or a quote keeps
 
 
 def shorten(text, limit=SHORT):
@@ -22,8 +25,25 @@ def shorten(text, limit=SHORT):
     return cut + "..."
 
 
+def number(n):
+    return "{:,}".format(int(n or 0))
+
+
 def plural(n, word, words=None):
-    return "%d %s" % (n, word if n == 1 else (words or word + "s"))
+    return "%s %s" % (number(n), word if n == 1 else (words or word + "s"))
+
+
+def sentences(parts):
+    """Parts put one after the other, each ended with a full stop."""
+    out = ""
+    for part in parts:
+        part = (part or "").strip()
+        if not part:
+            continue
+        if out and out[-1] not in ".!?:":
+            out += "."
+        out += (" " if out else "") + part
+    return out
 
 
 def duration_words(seconds):
@@ -35,8 +55,18 @@ def duration_words(seconds):
         out = plural(minutes, "minute")
         return out + (" " + plural(seconds, "second") if seconds else "")
     hours, minutes = divmod(minutes, 60)
-    out = plural(hours, "hour")
-    return out + (" " + plural(minutes, "minute") if minutes else "")
+    if hours < 48:
+        out = plural(hours, "hour")
+        return out + (" " + plural(minutes, "minute") if minutes else "")
+    return plural(hours // 24, "day")
+
+
+def span_words(seconds):
+    """A round span of time, for timers: 1 hour, 1 day, 1 week, 1 month."""
+    for size, word in ((31536000, "year"), (2592000, "month"), (604800, "week"), (86400, "day")):
+        if seconds and seconds % size == 0:
+            return plural(seconds // size, word)
+    return duration_words(seconds)
 
 
 def size_words(size):
@@ -52,9 +82,16 @@ def size_words(size):
     return "%.1f gigabytes" % (size / 1e9)
 
 
+# ---------- times ----------
+
 def clock(t):
     hour = t.hour % 12 or 12
     return "%d:%02d %s" % (hour, t.minute, "AM" if t.hour < 12 else "PM")
+
+
+def date_words(day, today):
+    words = "%s %d" % (day.strftime("%B"), day.day)
+    return words + (" %d" % day.year if day.year != today.year else "")
 
 
 def time_words(stamp, now=None):
@@ -66,18 +103,33 @@ def time_words(stamp, now=None):
         return clock(t)
     if t.date() == now.date() - datetime.timedelta(days=1):
         return "yesterday " + clock(t)
-    day = "%s %d" % (t.strftime("%B"), t.day)
-    if t.year != now.year:
-        day += " %d" % t.year
-    return "%s, %s" % (day, clock(t))
+    return "%s, %s" % (date_words(t.date(), now.date()), clock(t))
 
+
+def day_words(stamp, now=None):
+    """The line between two days in a chat: Today, Yesterday, or
+    "Sunday, December 20"."""
+    day = datetime.datetime.fromtimestamp(int(stamp or 0)).date()
+    today = (now or datetime.datetime.now()).date()
+    if day == today:
+        return "Today"
+    if day == today - datetime.timedelta(days=1):
+        return "Yesterday"
+    return "%s, %s" % (day.strftime("%A"), date_words(day, today))
+
+
+def day_of(stamp):
+    return datetime.datetime.fromtimestamp(int(stamp or 0)).date()
+
+
+# ---------- small things ----------
 
 def text_of(formatted):
     return (formatted or {}).get("text", "") if isinstance(formatted, dict) else ""
 
 
-def with_caption(what, content):
-    caption = text_of(content.get("caption"))
+def with_caption(what, content, revealed=False):
+    caption = entities.spoken(content.get("caption"), revealed)
     return "%s: %s" % (what, caption) if caption else what
 
 
@@ -88,96 +140,240 @@ def user_list(ids, names):
     return ", ".join(people[:-1]) + " and " + people[-1]
 
 
-def content_words(content, names, sender=""):
-    """One message's content in words: its text, or what it is."""
-    content = content or {}
+def emoji_name(emoji):
+    """An emoji's name, for menus and buttons: "thumbs up"."""
+    out = []
+    for c in emoji or "":
+        if c in "\u200d\ufe0f\ufe0e" or "\U0001f3fb" <= c <= "\U0001f3ff":
+            continue
+        out.append(unicodedata.name(c, "").lower().replace(" sign", "").replace("heavy black heart", "red heart"))
+    return " ".join(x for x in out if x)
+
+
+def with_name(emoji):
+    name = emoji_name(emoji)
+    return "%s %s" % (emoji, name) if name else emoji
+
+
+# ---------- what a message says ----------
+
+def poll_words(poll, description=None):
+    quiz = (poll.get("type") or {}).get("@type") == "pollTypeQuiz"
+    voted = any(o.get("is_chosen") for o in poll.get("options", []))
+    results = voted or poll.get("is_closed")
+    choices = []
+    for o in poll.get("options", []):
+        words = text_of(o.get("text"))
+        if results:
+            words += ", %d percent" % o.get("vote_percentage", 0)
+        if o.get("is_chosen"):
+            words += ", your vote"
+        choices.append(words)
+    return sentences([
+        ("Quiz: " if quiz else "Poll: ") + text_of(poll.get("question")),
+        text_of(description), "Choices: " + "; ".join(choices) if choices else "",
+        plural(poll.get("total_voter_count", 0), "vote"),
+        "Closed" if poll.get("is_closed") else ""])
+
+
+def checklist_words(checklist, names):
+    tasks = checklist.get("tasks", [])
+    done = sum(1 for t in tasks if t.get("completed_by") or t.get("completion_date"))
+    words = ["%s%s" % (text_of(t.get("text")), ", done" if t.get("completed_by") or t.get("completion_date") else "")
+             for t in tasks]
+    return sentences(["Checklist: " + text_of(checklist.get("title")),
+                      "%d of %d done" % (done, len(tasks)), "; ".join(words)])
+
+
+def audio_name(audio):
+    return ", ".join(x for x in (audio.get("performer"), audio.get("title")) if x) \
+        or audio.get("file_name") or "no name"
+
+
+def call_words(content):
+    what = "Video call" if content.get("is_video") else "Call"
+    reason = (content.get("discard_reason") or {}).get("@type", "")
+    if reason == "callDiscardReasonMissed":
+        return "Missed " + what.lower()
+    if reason == "callDiscardReasonDeclined":
+        return what + ", declined"
+    return what + (", " + duration_words(content.get("duration")) if content.get("duration") else "")
+
+
+def story_words(content):
+    return "Mentioned you in a story" if content.get("via_mention") else "Story"
+
+
+EXPIRED = {
+    "messageExpiredPhoto": "Photo, no longer there", "messageExpiredVideo": "Video, no longer there",
+    "messageExpiredVideoNote": "Video message, no longer there",
+    "messageExpiredVoiceNote": "Voice message, no longer there",
+}
+
+
+def media_words(content, names, revealed=False):
+    """The content of a message a person sent, or None."""
     kind = content.get("@type", "")
     if kind == "messageText":
-        return text_of(content.get("text"))
+        text = entities.spoken(content.get("text"), revealed)
+        title = (content.get("link_preview") or {}).get("title", "")
+        return sentences([text, "Link: " + shorten(title) if title and title not in text else ""])
     if kind == "messagePhoto":
-        return with_caption("Photo", content)
+        return with_caption("Hidden photo" if content.get("has_spoiler") else "Photo", content, revealed)
     if kind == "messageVideo":
-        video = content.get("video") or {}
-        return with_caption("Video, " + duration_words(video.get("duration")), content)
+        length = duration_words((content.get("video") or {}).get("duration"))
+        return with_caption(("Hidden video, " if content.get("has_spoiler") else "Video, ") + length,
+                            content, revealed)
     if kind == "messageVoiceNote":
         voice = content.get("voice_note") or {}
-        what = "Voice message, " + duration_words(voice.get("duration"))
-        return with_caption(what, content)
+        result = voice.get("speech_recognition_result") or {}
+        return sentences([with_caption("Voice message, " + duration_words(voice.get("duration")), content, revealed),
+                          "In words: " + result.get("text", "") if result.get("text") else ""])
     if kind == "messageVideoNote":
         note = content.get("video_note") or {}
-        return "Video message, " + duration_words(note.get("duration"))
+        result = note.get("speech_recognition_result") or {}
+        return sentences(["Video message, " + duration_words(note.get("duration")),
+                          "In words: " + result.get("text", "") if result.get("text") else ""])
     if kind == "messageAudio":
         audio = content.get("audio") or {}
-        name = ", ".join(x for x in (audio.get("performer"), audio.get("title")) if x) \
-            or audio.get("file_name") or "no name"
-        return with_caption("Audio: %s, %s" % (name, duration_words(audio.get("duration"))), content)
+        return with_caption("Audio: %s, %s" % (audio_name(audio), duration_words(audio.get("duration"))),
+                            content, revealed)
     if kind == "messageDocument":
         doc = content.get("document") or {}
-        size = size_words(((doc.get("document") or {}).get("size")))
-        what = "File: " + (doc.get("file_name") or "no name") + (", " + size if size else "")
-        return with_caption(what, content)
+        size = size_words((doc.get("document") or {}).get("size"))
+        return with_caption("File: " + (doc.get("file_name") or "no name") + (", " + size if size else ""),
+                            content, revealed)
     if kind == "messageAnimation":
-        return with_caption("Animation", content)
+        return with_caption("GIF", content, revealed)
     if kind == "messageSticker":
-        emoji = (content.get("sticker") or {}).get("emoji", "")
-        return ("Sticker " + emoji).strip()
+        return ("Sticker " + (content.get("sticker") or {}).get("emoji", "")).strip()
     if kind == "messageAnimatedEmoji":
         return content.get("emoji", "") or "Animated emoji"
     if kind == "messageDice":
-        return "Dice %s, %s" % (content.get("emoji", ""), content.get("value", 0))
+        return "Dice %s, %s" % (content.get("emoji", ""), content.get("value", 0) or "rolling")
     if kind == "messageLocation":
         return "Location"
+    if kind == "messageLiveLocation":
+        return "Live location"
     if kind == "messageVenue":
         venue = content.get("venue") or {}
         return "Place: " + ", ".join(x for x in (venue.get("title"), venue.get("address")) if x)
     if kind == "messageContact":
         c = content.get("contact") or {}
         name = " ".join(x for x in (c.get("first_name"), c.get("last_name")) if x)
-        return "Contact: " + ", ".join(x for x in (name, c.get("phone_number")) if x)
+        return "Contact: " + ", ".join(x for x in (name, phone_words(c.get("phone_number"))) if x)
     if kind == "messagePoll":
-        poll = content.get("poll") or {}
-        options = [text_of(o.get("text")) for o in poll.get("options", [])]
-        return "Poll: %s. Choices: %s." % (text_of(poll.get("question")), "; ".join(options))
+        return poll_words(content.get("poll") or {}, content.get("description"))
+    if kind == "messageChecklist":
+        return checklist_words(content.get("list") or {}, names)
+    if kind == "messageStory":
+        return story_words(content)
+    if kind == "messageGame":
+        return "Game: " + ((content.get("game") or {}).get("title") or "")
+    if kind == "messageInvoice":
+        return "Invoice: " + ((content.get("product_info") or {}).get("title") or "")
+    if kind == "messagePaidMedia":
+        return with_caption("Paid media, %s" % plural(content.get("star_count", 0), "star"), content, revealed)
     if kind == "messageCall":
-        what = "Video call" if content.get("is_video") else "Call"
-        reason = (content.get("discard_reason") or {}).get("@type", "")
-        if reason == "callDiscardReasonMissed":
-            return "Missed " + what.lower()
-        if reason == "callDiscardReasonDeclined":
-            return what + ", declined"
-        return what + ", " + duration_words(content.get("duration"))
-    # What happened in the chat.
+        return call_words(content)
+    if kind in EXPIRED:
+        return EXPIRED[kind]
+    if kind == "messageUnsupported":
+        return "A message this version of Telegram can't show"
+    return None
+
+
+def service_words(content, names, sender=""):
+    """What happened in the chat, after the name of who did it, or None."""
+    kind = content.get("@type", "")
+    users = content.get("member_user_ids", [])
+    title = content.get("title", "")
+    simple = {
+        "messageChatJoinByLink": "joined by a link", "messageChatJoinByRequest": "joined",
+        "messageChatChangePhoto": "changed the group photo", "messageChatDeletePhoto": "removed the group photo",
+        "messagePinMessage": "pinned a message", "messageContactRegistered": "joined Telegram",
+        "messageScreenshotTaken": "took a screenshot", "messageVideoChatStarted": "started a video chat",
+        "messageForumTopicCreated": "made the topic " + content.get("name", ""),
+        "messageForumTopicEdited": ("renamed the topic to " + content.get("name", "")) if content.get("name")
+        else "changed the topic's icon",
+        "messageChatSetTheme": "changed the chat's theme", "messageChatSetBackground": "changed the wallpaper",
+        "messageCustomServiceAction": content.get("text", ""),
+        "messageSuggestProfilePhoto": "suggested a photo for your profile",
+        "messageGiftedPremium": "gave Telegram Premium", "messageGiftedStars": "gave stars",
+        "messageGift": "sent a gift", "messageUpgradedGift": "sent a gift",
+        "messageGiveaway": "started a giveaway", "messageGiveawayCreated": "started a giveaway",
+        "messageGiveawayCompleted": "finished a giveaway", "messageGiveawayWinners": "finished a giveaway",
+        "messageChatUpgradeTo": "made this a larger group", "messageChatUpgradeFrom": "made this a larger group",
+        "messagePaymentSuccessful": "paid", "messageBotWriteAccessAllowed": "allowed the bot to write",
+        "messageWebAppDataSent": "sent data to the bot", "messageProximityAlertTriggered": "is near",
+        "messageChecklistTasksDone": "changed the checklist",
+        "messageChecklistTasksAdded": "added to the checklist",
+    }
+    if kind in simple:
+        return simple[kind]
     if kind == "messageChatAddMembers":
-        return "added " + user_list(content.get("member_user_ids", []), names)
-    if kind == "messageChatJoinByLink":
-        return "joined by a link"
-    if kind == "messageChatJoinByRequest":
-        return "joined"
+        who = user_list(users, names)
+        return "joined" if who == sender else "added " + who
     if kind == "messageChatDeleteMember":
         who = names.user(content.get("user_id"))
         return "left the group" if who == sender else "removed " + who
     if kind == "messageChatChangeTitle":
-        return "changed the name to " + content.get("title", "")
-    if kind == "messageChatChangePhoto":
-        return "changed the group photo"
-    if kind == "messageChatDeletePhoto":
-        return "removed the group photo"
+        return "changed the name to " + title
     if kind in ("messageBasicGroupChatCreate", "messageSupergroupChatCreate"):
-        return "made the group " + content.get("title", "")
-    if kind == "messagePinMessage":
-        return "pinned a message"
-    if kind == "messageContactRegistered":
-        return "joined Telegram"
-    if kind == "messageScreenshotTaken":
-        return "took a screenshot"
-    if kind == "messageExpiredPhoto":
-        return "Photo, no longer there"
-    if kind == "messageExpiredVideo":
-        return "Video, no longer there"
-    if kind == "messageUnsupported":
-        return "A message this version of Telegram can't show"
-    name = kind[len("message"):] if kind.startswith("message") else kind
-    return "A message of a kind Sona Telegram can't show yet (%s)" % (name or "unknown")
+        return "made the group " + title
+    if kind == "messageVideoChatScheduled":
+        return "planned a video chat for " + time_words(content.get("start_date"))
+    if kind == "messageVideoChatEnded":
+        return "ended the video chat, " + duration_words(content.get("duration"))
+    if kind == "messageInviteVideoChatParticipants":
+        return "invited %s to the video chat" % user_list(content.get("user_ids", []), names)
+    if kind == "messageGroupCall":
+        return "missed a group call" if content.get("was_missed") else "group call"
+    if kind == "messageForumTopicIsClosedToggled":
+        return "closed the topic" if content.get("is_closed") else "opened the topic again"
+    if kind == "messageForumTopicIsHiddenToggled":
+        return "hid the topic" if content.get("is_hidden") else "showed the topic again"
+    if kind == "messageChatSetMessageAutoDeleteTime":
+        seconds = content.get("message_auto_delete_time", 0)
+        return "set messages to delete themselves after " + span_words(seconds) if seconds \
+            else "switched off messages that delete themselves"
+    if kind == "messageChatBoost":
+        return "boosted the group"
+    if kind == "messageGameScore":
+        return "scored %d" % content.get("score", 0)
+    return None
+
+
+def is_service(message):
+    content = (message or {}).get("content") or {}
+    return media_words(content, _Nobody) is None
+
+
+class _Nobody:
+    """Names for a moment when nobody's name matters."""
+    user = chat = staticmethod(lambda _id: "")
+
+
+def content_words(content, names, sender="", revealed=False):
+    """One message's content in words: its text, or what it is."""
+    content = content or {}
+    words = media_words(content, names, revealed)
+    if words is None:
+        words = service_words(content, names, sender)
+    if words is None:
+        kind = content.get("@type", "")
+        name = kind[len("message"):] if kind.startswith("message") else kind
+        words = "A message of a kind Sona Telegram can't show yet (%s)" % (name or "unknown")
+    return words
+
+
+# ---------- what goes with a message ----------
+
+def reaction_kind(kind):
+    kind = kind or {}
+    if kind.get("@type") == "reactionTypeEmoji":
+        return kind.get("emoji", "")
+    return "star" if kind.get("@type") == "reactionTypePaid" else "custom emoji"
 
 
 def reaction_words(message):
@@ -185,58 +381,50 @@ def reaction_words(message):
                  .get("reactions") or [])
     parts = []
     for r in reactions:
-        kind = r.get("type") or {}
-        if kind.get("@type") == "reactionTypeEmoji":
-            what = kind.get("emoji", "")
-        elif kind.get("@type") == "reactionTypePaid":
-            what = "star"
-        else:
-            what = "custom emoji"
-        part = "%s %d" % (what, r.get("total_count", 1))
+        part = "%s %d" % (reaction_kind(r.get("type")), r.get("total_count", 1))
         if r.get("is_chosen"):
             part += ", yours"
         parts.append(part)
     return "Reactions: " + "; ".join(parts) if parts else ""
 
 
+def origin_words(origin, names):
+    origin = origin or {}
+    kind = origin.get("@type", "")
+    if kind == "messageOriginUser":
+        return names.user(origin.get("sender_user_id"))
+    if kind == "messageOriginHiddenUser":
+        return origin.get("sender_name") or "someone"
+    if kind == "messageOriginChat":
+        return names.chat(origin.get("sender_chat_id"))
+    if kind == "messageOriginChannel":
+        return names.chat(origin.get("chat_id"))
+    return "somewhere"
+
+
 def forward_words(message, names):
     info = message.get("forward_info")
     if not info:
         return ""
-    origin = info.get("origin") or {}
-    kind = origin.get("@type", "")
-    if kind == "messageOriginUser":
-        who = names.user(origin.get("sender_user_id"))
-    elif kind == "messageOriginHiddenUser":
-        who = origin.get("sender_name") or "someone"
-    elif kind == "messageOriginChat":
-        who = names.chat(origin.get("sender_chat_id"))
-    elif kind == "messageOriginChannel":
-        who = names.chat(origin.get("chat_id"))
-    else:
-        who = "somewhere"
-    return "Forwarded from " + who
+    return "Forwarded from " + origin_words(info.get("origin"), names)
 
 
 def reply_words(message, names, find):
+    """Whom a message replies to, and the words it quotes."""
     reply = message.get("reply_to") or {}
+    if reply.get("@type") == "messageReplyToStory":
+        return "Replying to a story"
     if reply.get("@type") != "messageReplyToMessage":
-        if reply.get("@type") == "messageReplyToStory":
-            return "In reply to a story"
         return ""
-    quote = text_of((reply.get("quote") or {}).get("text"))
-    other = None
+    quote = reply.get("quote") or {}
+    said = ": " + shorten(text_of(quote.get("text"))) if quote.get("is_manual") else ""
     if reply.get("chat_id") in (0, None, message.get("chat_id")):
         other = find(reply.get("message_id"))
-    if other is not None:
-        who = sender_words(other, names)
-        said = quote or content_words(other.get("content"), names, who)
-        return "In reply to %s: %s" % (who, shorten(said))
-    if quote:
-        return "In reply to: " + shorten(quote)
-    if reply.get("content"):
-        return "In reply to: " + shorten(content_words(reply.get("content"), names))
-    return "In reply to an earlier message"
+        if other is not None:
+            return "Replying to %s%s" % (sender_words(other, names), said)
+    if reply.get("origin"):
+        return "Replying to %s%s" % (origin_words(reply.get("origin"), names), said)
+    return "Replying to an earlier message" + said
 
 
 def sender_words(message, names):
@@ -259,22 +447,58 @@ def state_words(message):
     return ""
 
 
-def message_words(message, names, find=lambda _id: None, now=None):
-    """A message row: "Alice, 3:05 PM: text. In reply to ...". find(id)
-    gives another message of the same chat, if it is loaded."""
+def when_words(message, now=None):
+    plan = message.get("scheduling_state") or {}
+    if plan.get("@type") == "messageSchedulingStateSendAtDate":
+        return "Will be sent " + time_words(plan.get("send_date"), now)
+    if plan:
+        return "Will be sent when they are online"
+    if state_words(message):
+        return state_words(message)
+    if message.get("is_channel_post"):
+        return time_words(message.get("date"), now)
+    return ("Sent " if message.get("is_outgoing") else "Received ") + time_words(message.get("date"), now)
+
+
+def buttons_of(message):
+    """The buttons under a bot's message, row after row."""
+    markup = (message or {}).get("reply_markup") or {}
+    if markup.get("@type") != "replyMarkupInlineKeyboard":
+        return []
+    return [b for row in markup.get("rows", []) for b in row]
+
+
+def message_words(message, names, find=lambda _id: None, now=None, seen=None, sender=True, revealed=False):
+    """A message row: "Alice: text. Received 3:05 PM". find(id) gives
+    another message of the same chat, if it is loaded. seen: whether your
+    own message was seen (None: not known, or not your own)."""
     who = sender_words(message, names)
-    said = content_words(message.get("content"), names, who)
-    out = "%s, %s: %s" % (who, time_words(message.get("date"), now), said or "(empty)")
-    extras = [reply_words(message, names, find), forward_words(message, names),
-              "Edited" if message.get("edit_date") else "",
-              reaction_words(message), state_words(message)]
-    for extra in extras:
-        if extra:
-            out = out.rstrip()
-            if out[-1] not in ".!?":
-                out += "."
-            out += " " + extra
-    return out
+    content = message.get("content") or {}
+    if media_words(content, names) is None:
+        return sentences(["%s %s" % (who, content_words(content, names, who)),
+                          time_words(message.get("date"), now), reaction_words(message)])
+    info = message.get("interaction_info") or {}
+    replies = ((info.get("reply_info") or {}).get("reply_count") or 0)
+    buttons = buttons_of(message)
+    own = message.get("is_outgoing") and not state_words(message) and not message.get("scheduling_state")
+    body = sentences([
+        reply_words(message, names, find), forward_words(message, names),
+        content_words(content, names, who, revealed) or "(empty)",
+        "By " + message["author_signature"] if message.get("author_signature") else "",
+        "Via " + names.user(message["via_bot_user_id"]) if message.get("via_bot_user_id") else "",
+        "Edited" if message.get("edit_date") else "",
+        when_words(message, now),
+        "Seen" if own and seen else "",
+        plural(info.get("view_count", 0), "view") if message.get("is_channel_post") and info.get("view_count") else "",
+        plural(replies, "comment" if message.get("is_channel_post") else "reply",
+               None if message.get("is_channel_post") else "replies") if replies else "",
+        "Pinned" if message.get("is_pinned") else "",
+        reaction_words(message),
+        plural(len(buttons), "button") if buttons else ""])
+    head = who + ", not seen" if own and seen is False else who
+    if not sender and not message.get("is_outgoing"):
+        return body
+    return "%s: %s" % (head, body)
 
 
 def preview_words(message, names, private):
@@ -282,7 +506,10 @@ def preview_words(message, names, private):
     if not message:
         return ""
     who = sender_words(message, names)
-    said = shorten(content_words(message.get("content"), names, who))
+    content = message.get("content") or {}
+    said = shorten(content_words(content, names, who))
+    if media_words(content, names) is None:
+        return "%s %s" % (who, said)
     sender = message.get("sender_id") or {}
     own_post = (sender.get("@type") == "messageSenderChat"
                 and sender.get("chat_id") == message.get("chat_id"))
@@ -291,30 +518,67 @@ def preview_words(message, names, private):
     return "%s: %s" % (who, said)
 
 
-def chat_words(title, unread=0, mentions=0, pinned=False, muted=False, preview=""):
-    """A chat row: "Alice, 2 unread, pinned, muted. Hi there"."""
-    parts = [title or "No name"]
-    if unread:
-        parts.append(str(unread) + " unread")
-    if mentions:
-        parts.append(plural(mentions, "mention"))
-    if pinned:
-        parts.append("pinned")
-    if muted:
-        parts.append("muted")
-    out = ", ".join(parts)
-    if preview:
-        out += ". " + preview
-    return out
+def chat_words(title, unread=0, mentions=0, pinned=False, muted=False, preview="", kind="", about=(),
+               reactions=0, now_doing="", draft="", when=""):
+    """A chat's row, its name first: "Book Club, group, pinned, 2 new
+    messages, muted. Bob: hi there. 3:05 PM"."""
+    parts = [title or "No name", kind] + list(about) + [
+        "pinned" if pinned else "", plural(unread, "new message") if unread else "",
+        plural(mentions, "mention") if mentions else "",
+        "new reaction" if reactions else "", "muted" if muted else ""]
+    said = now_doing or ("Draft: " + shorten(draft) if draft else preview)
+    return sentences([", ".join(p for p in parts if p), said, when if said else ""])
 
 
 def notice_words(chat_title, private, message, names, limit=300):
     """What is said for a new message in a chat that is not open."""
     who = sender_words(message, names)
-    said = shorten(content_words(message.get("content"), names, who), limit)
+    content = message.get("content") or {}
+    said = shorten(content_words(content, names, who), limit)
+    if media_words(content, names) is None:
+        return "%s: %s %s" % (chat_title, who, said)
     if private:
         return "Message from %s: %s" % (who, said)
     return "%s, from %s: %s" % (chat_title, who, said)
+
+
+# ---------- people ----------
+
+def status_words(status, now=None):
+    """When a person was last there."""
+    status = status or {}
+    kind = status.get("@type", "")
+    if kind == "userStatusOnline":
+        return "online"
+    if kind == "userStatusOffline":
+        return "last seen " + time_words(status.get("was_online"), now)
+    return {"userStatusRecently": "last seen recently", "userStatusLastWeek": "last seen within a week",
+            "userStatusLastMonth": "last seen within a month"}.get(kind, "last seen a long time ago")
+
+
+ACTIONS = {
+    "chatActionTyping": "typing", "chatActionRecordingVoiceNote": "recording a voice message",
+    "chatActionUploadingVoiceNote": "sending a voice message", "chatActionRecordingVideo": "recording a video",
+    "chatActionUploadingVideo": "sending a video", "chatActionUploadingPhoto": "sending a photo",
+    "chatActionUploadingDocument": "sending a file", "chatActionChoosingSticker": "choosing a sticker",
+    "chatActionChoosingLocation": "choosing a place", "chatActionChoosingContact": "choosing a contact",
+    "chatActionStartPlayingGame": "playing a game", "chatActionRecordingVideoNote": "recording a video message",
+    "chatActionUploadingVideoNote": "sending a video message",
+    "chatActionWatchingAnimations": "watching an animation",
+}
+
+
+def action_words(actions, names, private):
+    """{sender: action} in words: "typing", or "Bob is typing"."""
+    parts = []
+    for (kind, who), action in actions.items():
+        doing = ACTIONS.get(action)
+        if doing:
+            name = names.user(who) if kind == "messageSenderUser" else names.chat(who)
+            parts.append(doing if private else "%s is %s" % (name, doing))
+    if len(parts) > 2:
+        return "%d people are writing" % len(parts)
+    return ", ".join(parts)
 
 
 # ---------- errors ----------
