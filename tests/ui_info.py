@@ -15,7 +15,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import driver  # noqa: E402
-from standin_world import ALICE, BOB, CLUB, M, ME, NEWS, photo, text  # noqa: E402
+from standin_world import ALICE, BOB, CLUB, M, NEWS, photo, text  # noqa: E402
 
 
 def media(r, name):
@@ -121,12 +121,13 @@ def items(r):
     r.on("list item|" + name, "the keyboard is on the file")
     r.key("alt+r")
     r.expect("FOCUS list item|Saved Messages", "Alt+R, Forward: to which chats")
+    r.press_to("Down", "list item|Bob Example", 12)
     r.key("space")
     r.tab_to("button|Forward")
     r.key("Return")
-    r.requested("forwardMessages", lambda q: q["from_chat_id"] == CLUB and q["chat_id"] == ME and len(
+    r.requested("forwardMessages", lambda q: q["from_chat_id"] == CLUB and q["chat_id"] == BOB and len(
         q["message_ids"]) == 1, "it goes there")
-    r.expect("SAY Forwarded to Saved Messages.", "said")
+    r.expect("SAY Forwarded to Bob Example.", "said")
     r.on("list item|" + name, "back at the file")
     r.key("Delete")
     r.expect("FOCUS button|Cancel", "Delete asks first")

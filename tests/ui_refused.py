@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import driver  # noqa: E402
 import standin_world as world  # noqa: E402
-from standin_world import ALICE, BOB, BOT, CLUB, M, NEWS, TALK  # noqa: E402
+from standin_world import ALICE, BOB, CLUB, NEWS, TALK  # noqa: E402
 
 
 def group_is(r, number, status, **more):

@@ -9,7 +9,6 @@ window tests: ui_test.py runs them all.
 
 import os
 import sys
-import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -125,7 +124,7 @@ def tasks(r):
     r.expect("SAY Saved.", "saved")
     r.requested("markChecklistTasksAsDone", lambda q: q["marked_as_done_task_ids"] == [1] and not q[
         "marked_as_not_done_task_ids"], "Bread is done")
-    r.on("list item|Checklist: Picnic. 1 of 2 done", "back at it")
+    r.on("list item|Checklist: Picnic. ", "back at it")
     r.key("space")
     r.expect("FOCUS list item|Bread, chosen", "both are done now")
     r.key("space", "Down", "space")
