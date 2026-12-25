@@ -689,6 +689,8 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
             if (self.selected_message() or {}).get("id") == message_id:
                 self.want_properties(message_id)
                 self.update_message_buttons()
+                if self.reading(m) and self.model.has_news(m):
+                    self.mark_read(message_id)      # you are on it: a reaction to it is seen
 
     def came_seen(self, chat_id):
         if chat_id == self.current_chat:
@@ -727,6 +729,16 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
         self.came_sent(chat_id, old, m)
         where = "" if chat_id == self.current_chat else " in " + self.model.chat(chat_id)
         self.announce("Your message%s was not sent. %s" % (where, wording.error_words(error)))
+
+    def service_notice(self, words, not_safe):
+        """What Telegram wants to be shown at once. With not_safe it says
+        that somebody else may have this login: then you can end it."""
+        if not not_safe:
+            self.text_dialog("Telegram says", words)
+        elif self.question("Telegram says", words, (("_Log out", 1),)):
+            self.app.logging_out = True
+            self.app.client.request({"@type": "destroy"})
+        return False
 
     # ---------- in front, closing ----------
     def on_active(self, *_):

@@ -286,13 +286,18 @@ class People:
         def fill(box):
             box.pack_start(PageList(self, "Pinned messages", items, open_row=self.go_from_page, buttons=buttons),
                            True, True, 0)
-            if self.model.may_pin(chat_id) and len(items) > 1:
+            if self.model.may_pin(chat_id) and len(items) > 1 and unpin:
                 self.add_button(box, "Unpin all...", unpin_all)
+
+        # In a topic only what is pinned there; and never those of the
+        # whole group from the comments of one post.
+        topic = (self.model.open_topic or {}).get("forum_topic_id")
+        unpin = {"@type": "unpinAllForumTopicMessages", "chat_id": chat_id, "forum_topic_id": topic} if topic else \
+            None if self.model.open_topic else {"@type": "unpinAllChatMessages", "chat_id": chat_id}
 
         def unpin_all():
             if self.question("Unpin all messages?", buttons=(("_Unpin all", 1),)):
-                self.ask({"@type": "unpinAllChatMessages", "chat_id": chat_id}, lambda _r: self.page_back(),
-                         done="Unpinned.")
+                self.ask(unpin, lambda _r: self.page_back(), done="Unpinned.")
         self.open_page("Pinned messages", fill)
 
     def unpin(self, chat_id, message_id):

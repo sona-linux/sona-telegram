@@ -73,9 +73,13 @@ def rules_words(rules):
 
 def rules_of(who, always, never, old=None):
     """The rules for that. The ones Sona Telegram has no words for (whole
-    groups, bots, Premium) stay as they were."""
-    keep = [r for r in (old or {}).get("rules") or [] if r.get("@type", "")[len("userPrivacySettingRule"):] in (
-        "AllowBots", "AllowPremiumUsers", "AllowChatMembers", "RestrictBots", "RestrictChatMembers")]
+    groups, bots, Premium) stay as they were. So does "not my contacts",
+    as long as it is about everybody."""
+    kinds = ["AllowBots", "AllowPremiumUsers", "AllowChatMembers", "RestrictBots", "RestrictChatMembers"]
+    if who == EVERYBODY:
+        kinds.append("RestrictContacts")
+    keep = [r for r in (old or {}).get("rules") or []
+            if r.get("@type", "")[len("userPrivacySettingRule"):] in kinds]
     rules = []
     if always:
         rules.append({"@type": "userPrivacySettingRuleAllowUsers", "user_ids": always})

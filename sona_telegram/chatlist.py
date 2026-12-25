@@ -448,11 +448,11 @@ class ChatList:
         m = self.model
         c = m.chats.get(chat_id) or {}
         key = self.list_key
-        archived = bool(m.order(chat_id, ARCHIVE))
-        listed = archived or bool(m.order(chat_id, MAIN))
+        archived = m.in_list(chat_id, ARCHIVE)
+        listed = archived or m.in_list(chat_id, MAIN)
         me = m.user_of(chat_id) == m.me and m.is_private(chat_id)
         pinned = m.pinned(chat_id, key)
-        inside = [k for k, _n in m.lists() if k != MAIN and m.order(chat_id, k)]
+        inside = [k for k, _n in m.lists() if k != MAIN and m.in_list(chat_id, k)]
         others = [(n, lambda k=k: self.put_in_list(chat_id, k)) for k, n in m.lists() if k != MAIN and k not in inside]
         shown = [("Open", lambda: self.open_chat(chat_id)), None] if chat_id != self.current_chat else []
         return shown + [
@@ -521,6 +521,10 @@ class ChatList:
             self.ask({"@type": "readAllChatMentions", "chat_id": chat_id})
         if c.get("unread_reaction_count"):
             self.ask({"@type": "readAllChatReactions", "chat_id": chat_id})
+        if c.get("unread_poll_vote_count"):
+            self.ask({"@type": "readAllChatPollVotes", "chat_id": chat_id})
+        if self.model.is_forum(chat_id):
+            self.topics_seen(chat_id)
         if say:
             self.announce("Marked as read.")
 
@@ -549,8 +553,20 @@ class ChatList:
         self.ask({"@type": "setMessageSenderBlockList", "sender_id": sender,
                   "block_list": {"@type": "blockListMain"}}, done="%s is blocked." % name)
 
-    def clear_history(self, chat_id):
+    def fresh_rights(self, chat_id):
+        """A chat's record, with what you may delete for everyone. Of a
+        group or channel, Telegram knows it only together with its full
+        info."""
         c = self.model.chats.get(chat_id) or {}
+        number = self.model.type_of(chat_id).get("supergroup_id")
+        if number and self.model.my_status(chat_id).get("@type") == "chatMemberStatusCreator" and self.ask_now(
+                {"@type": "getSupergroupFullInfo", "supergroup_id": number}):
+            new = self.ask_now({"@type": "getChat", "chat_id": chat_id}) or {}
+            c.update({k: new[k] for k in ("can_be_deleted_for_all_users", "can_be_deleted_only_for_self") if k in new})
+        return c
+
+    def clear_history(self, chat_id):
+        c = self.fresh_rights(chat_id)
         name = self.model.chat(chat_id)
         buttons = []
         if c.get("can_be_deleted_for_all_users"):
@@ -580,7 +596,7 @@ class ChatList:
 
     def delete_chat(self, chat_id):
         m = self.model
-        c = m.chats.get(chat_id) or {}
+        c = self.fresh_rights(chat_id)
         name, kind = m.chat(chat_id), m.kind(chat_id)
         if kind == "private":
             buttons = [("Delete for _me only", 1)]
@@ -603,21 +619,25 @@ class ChatList:
         if chat_id == self.current_chat:
             self.close_chat()
         done = "" if quiet else "Deleted."
-        if how == 3:
+        history = {"@type": "deleteChatHistory", "chat_id": chat_id, "remove_from_chat_list": True,
+                   "revoke": how == 2}
+        secret = m.type_of(chat_id).get("secret_chat_id")
+        open_still = secret and ((m.secret.get(secret) or {}).get("state") or {}).get(
+            "@type") != "secretChatStateClosed"
+        if how == 3 or how == 2 and open_still:
             self.ask({"@type": "deleteChat", "chat_id": chat_id}, done=done)
+        elif open_still:
+            # Its messages can go from here alone only once it has ended.
+            self.ask({"@type": "closeSecretChat", "secret_chat_id": secret},
+                     lambda _r: self.ask(history, done=done))
         elif m.is_private(chat_id):
-            secret = m.type_of(chat_id).get("secret_chat_id")
-            if secret:
-                self.ask({"@type": "closeSecretChat", "secret_chat_id": secret}, fail=False)
-            self.ask({"@type": "deleteChatHistory", "chat_id": chat_id, "remove_from_chat_list": True,
-                      "revoke": how == 2}, done=done)
+            self.ask(history, done=done)
         else:
             left = m.my_status(chat_id).get("@type") in ("chatMemberStatusLeft", "chatMemberStatusBanned")
 
             def gone(_result):
                 if m.type_of(chat_id).get("@type") == "chatTypeBasicGroup" or left:
-                    self.ask({"@type": "deleteChatHistory", "chat_id": chat_id, "remove_from_chat_list": True,
-                              "revoke": False}, fail=False)
+                    self.ask(dict(history, revoke=False), fail=False)
             if left:
                 gone(None)
             else:

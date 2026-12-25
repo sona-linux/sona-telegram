@@ -197,9 +197,13 @@ class Chats:
                     self.change(chat_id, "updateChatIsMarkedAsUnread", is_marked_as_unread=False)
 
     def do_readAllChatMentions(self, q):
+        for m in self.messages[q["chat_id"]]:
+            m["contains_unread_mention"] = False
         self.change(q["chat_id"], "updateChatUnreadMentionCount", unread_mention_count=0)
 
     def do_readAllChatReactions(self, q):
+        for m in self.messages[q["chat_id"]]:
+            m["unread_reactions"] = []
         self.change(q["chat_id"], "updateChatUnreadReactionCount", unread_reaction_count=0)
 
     def read(self, chat_id, message_id):
@@ -275,6 +279,9 @@ class Chats:
             if topic is not None:
                 topic["draft_message"] = draft
                 self.say_topic(topic)
+            elif q["topic_id"].get("message_thread_id"):
+                # Kept, and told only by getMessageThread.
+                self.thread_drafts[q["chat_id"], q["topic_id"]["message_thread_id"]] = draft
             return
         self.chat(q["chat_id"])["draft_message"] = draft
         self.send("updateChatDraftMessage", chat_id=q["chat_id"], draft_message=draft,
@@ -439,10 +446,11 @@ class Chats:
         if f == "searchMessagesFilterMention":
             return "@sam" in json.dumps(content).lower()
         if f == "searchMessagesFilterUnreadMention":
-            c = self.chats.get(m["chat_id"]) or {}
-            return bool(c.get("unread_mention_count")) and "@sam" in json.dumps(content).lower()
+            return bool(m.get("contains_unread_mention"))
         if f == "searchMessagesFilterUnreadReaction":
             return bool(m.get("unread_reactions"))
+        if f == "searchMessagesFilterUnreadPollVote":
+            return bool(m.get("contains_unread_poll_votes"))
         if f == "searchMessagesFilterPinned":
             return bool(m.get("is_pinned"))
         return f == "searchMessagesFilterEmpty"

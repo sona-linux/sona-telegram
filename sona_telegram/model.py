@@ -16,6 +16,8 @@
 #   ("pinned", chat_id)                  a message was pinned or unpinned
 #   ("keyboard", chat_id, message)       the buttons a bot shows, or None
 #   ("new", message)                     a new message, in any chat
+#   ("scheduled", chat_id)               a chat has messages for later
+#   ("service", update)                  Telegram has something to tell you
 #   ("changed", chat_id, message_id)     a message of the open chat changed
 #   ("seen", chat_id)                    they read your messages up to here
 #   ("deleted", chat_id, [ids])          messages are gone
@@ -30,6 +32,18 @@
 from . import wording
 
 MAIN, ARCHIVE = "main", "archive"
+SAME_TIME = 90      # a scheduled message goes out within so many seconds of its time
+
+# What you see only by looking at the very message it is in: how the chat
+# counts it, and how the message says that it has it.
+TO_SEE = {"unread_mention_count": "contains_unread_mention", "unread_reaction_count": "unread_reactions",
+          "unread_poll_vote_count": "contains_unread_poll_votes"}
+
+# Messages that Telegram never tells anybody about.
+SILENT = ("messageChatUpgradeTo", "messageUnsupported", "messageExpiredPhoto", "messageExpiredVideo",
+          "messageExpiredVideoNote", "messageExpiredVoiceNote", "messagePassportDataSent",
+          "messagePassportDataReceived", "messageWebAppDataSent", "messageWebAppDataReceived",
+          "messageGiveawayCreated")
 
 # Updates that only change what a chat has by the same name.
 CHAT_FIELDS = {
@@ -56,7 +70,6 @@ CHAT_FIELDS = {
     "updateChatIsMarkedAsUnread": ["is_marked_as_unread"],
     "updateChatViewAsTopics": ["view_as_topics"],
     "updateChatBlockList": ["block_list"],
-    "updateChatHasScheduledMessages": ["has_scheduled_messages"],
 }
 
 
@@ -114,6 +127,8 @@ class Model:
         self.connection = "connectionStateConnecting"
         self.open_chat = 0
         self.open_topic = None   # a MessageTopic, when only one topic is open
+        self.thread = {}         # the open comments: their messageThreadInfo
+        self.scheduled = {}      # chat: {number: a message for later}
         self.messages = {}       # the open chat's loaded messages, by number
         self.shown = set()       # messages whose hidden text you had shown
         self.files = {}
@@ -187,6 +202,20 @@ class Model:
         """Whether what you saved from one chat is open, and not all."""
         return (self.open_topic or {}).get("@type") == "messageTopicSavedMessages"
 
+    def thread_open(self):
+        """Whether the comments of a post are open, or the replies to a
+        message."""
+        return (self.open_topic or {}).get("@type") == "messageTopicThread"
+
+    def counts(self, chat_id):
+        """Where it stands how much is unread in what is open: the chat, or
+        its open topic."""
+        if not self.open_topic:
+            return self.chats.get(chat_id) or {}
+        if self.thread_open():
+            return {"unread_count": self.thread.get("unread_message_count", 0)}
+        return self.topic(chat_id) or {}
+
     def topic_closed(self, chat_id):
         info = (self.topic(chat_id) or {}).get("info") or {}
         return bool(info.get("is_closed")) and not self.may(chat_id, "can_manage_topics")
@@ -194,6 +223,8 @@ class Model:
     def draft(self, chat_id):
         """What you wrote in the open chat, or its open topic, and did not
         send."""
+        if self.thread_open():
+            return self.thread.get("draft_message")
         if self.open_topic:
             return (self.topic(chat_id) or {}).get("draft_message")
         return (self.chats.get(chat_id) or {}).get("draft_message")
@@ -291,25 +322,77 @@ class Model:
                 return "closed" if state.get("@type") == "secretChatStateClosed" else "waiting"
             return ""
         kind = self.my_status(chat_id).get("@type", "")
-        if kind == "chatMemberStatusLeft":
+        channel = self.kind(chat_id) == "channel"
+        if kind == "chatMemberStatusLeft" and (channel or self.group_of(chat_id).get("join_to_send_messages", True)):
             return "join"
         if kind == "chatMemberStatusBanned":
             return "banned"
-        if self.kind(chat_id) == "channel":
+        if channel:
             return "" if self.may(chat_id, "can_post_messages") else "mute"
         if kind == "chatMemberStatusRestricted" and not (self.my_status(chat_id).get("permissions") or {}).get(
                 "can_send_basic_messages", True):
             return "banned"
-        if kind == "chatMemberStatusMember" and not (c.get("permissions") or {}).get("can_send_basic_messages", True):
+        # (Left: the group for a channel's comments, where anybody may write.)
+        if kind in ("chatMemberStatusMember", "chatMemberStatusLeft") and not (c.get("permissions") or {}).get(
+                "can_send_basic_messages", True):
             return "banned"
         return ""
 
-    def is_muted(self, chat_id):
+    def outside(self, chat_id):
+        """Whether you are not in a group or channel (any more)."""
+        if self.is_private(chat_id):
+            return False
+        status = self.my_status(chat_id)
+        kind = status.get("@type", "")
+        if kind in ("chatMemberStatusCreator", "chatMemberStatusRestricted"):
+            return not status.get("is_member", True)
+        return kind in ("chatMemberStatusLeft", "chatMemberStatusBanned") or not self.group_of(chat_id).get(
+            "is_active", True)
+
+    def is_muted(self, chat_id, topic=None):
+        """Whether a chat is muted; or a topic of it, whose own setting
+        comes before the group's."""
+        if (topic or {}).get("@type") == "messageTopicForum":
+            s = self.topic_record(chat_id, topic["forum_topic_id"]).get("notification_settings") or {}
+            if not s.get("use_default_mute_for", True):
+                return s.get("mute_for", 0) > 0
         c = self.chats.get(chat_id) or {}
         s = c.get("notification_settings") or {}
         if not s or s.get("use_default_mute_for", True):
-            return self.scope_mute.get(self.kind(chat_id), 0) > 0
+            kind = self.kind(chat_id) if c.get("type") else "private" if chat_id > 0 else "group"
+            return self.scope_mute.get(kind, 0) > 0
         return s.get("mute_for", 0) > 0
+
+    def notice_setting(self, chat_id, name):
+        """A chat's own setting for notices, or that of all of its kind."""
+        s = (self.chats.get(chat_id) or {}).get("notification_settings") or {}
+        if s.get("use_default_" + name, True):
+            s = self.scopes.get(self.kind(chat_id)) or {}
+        return s.get(name)
+
+    # ----- the topics of a group -----
+    def topic_record(self, chat_id, topic_id):
+        return (self.topics.get(chat_id) or {}).get(topic_id) or {}
+
+    def topic_known(self, message):
+        """Whether the settings of the topic that a message is in are
+        known: whether it is muted. TDLib tells them only when it is
+        asked."""
+        topic = message.get("topic_id") or {}
+        return (topic.get("@type") != "messageTopicForum" or "notification_settings" in self.topic_record(
+            message.get("chat_id"), topic.get("forum_topic_id")))
+
+    def keep_topic(self, chat_id, topic):
+        """A forumTopic that Telegram gave; its number."""
+        topic_id = (topic.get("info") or {}).get("forum_topic_id")
+        self.topics.setdefault(chat_id, {})[topic_id] = topic
+        return topic_id
+
+    def in_list(self, chat_id, key):
+        """Whether a chat is in a folder, or the archive. It has a place
+        there only once that list was loaded."""
+        lists = (self.chats.get(chat_id) or {}).get("chat_lists") or []
+        return key in [list_key(one) for one in lists] or self.order(chat_id, key) > 0
 
     def position(self, chat_id, key=MAIN):
         for p in (self.chats.get(chat_id) or {}).get("positions", []):
@@ -380,7 +463,9 @@ class Model:
         draft = ((c.get("draft_message") or {}).get("content") or {})
         when = wording.time_words(last.get("date"), now) if last else ""
         if last.get("is_outgoing") and not c.get("draft_message"):
-            when = ("Seen, " if last.get("id", 0) <= c.get("last_read_outbox_message_id", 0) else "Sent ") + when
+            # On its way, or it did not go out; else whether they saw it.
+            when = wording.state_words(last) or (
+                "Seen, " if last.get("id", 0) <= c.get("last_read_outbox_message_id", 0) else "Sent ") + when
         return wording.chat_words(
             self.chat(chat_id), self.unread_count(chat_id), c.get("unread_mention_count", 0),
             self.pinned(chat_id, key), self.is_muted(chat_id),
@@ -440,9 +525,42 @@ class Model:
         return added
 
     def last_read(self, chat_id):
+        if self.thread_open():
+            # The post itself, on top of its comments, is no comment.
+            return max((self.thread.get("reply_info") or {}).get("last_read_inbox_message_id", 0),
+                       self.open_topic.get("message_thread_id", 0))
         if self.open_topic and not self.saved_open():
             return (self.topic(chat_id) or {}).get("last_read_inbox_message_id", 0)
         return (self.chats.get(chat_id) or {}).get("last_read_inbox_message_id", 0)
+
+    def read_to(self, chat_id, message_id):
+        """What is open is read up to this message. TDLib says so a moment
+        later, but nothing of comments, and not how many messages of a
+        topic are left."""
+        now = len(self.unread_up_to(chat_id, message_id))
+        if self.thread_open():
+            info = self.thread.setdefault("reply_info", {})
+            self.thread["unread_message_count"] = max(0, self.thread.get("unread_message_count", 0) - now)
+        elif self.open_topic and not self.saved_open():
+            info = self.topic(chat_id)
+            self.topic_read(info, message_id, now)
+        else:
+            info = self.chats.get(chat_id) or {}
+        info["last_read_inbox_message_id"] = max(info.get("last_read_inbox_message_id", 0), message_id)
+
+    @staticmethod
+    def topic_read(topic, message_id, seen=0):
+        """How many messages of a topic are unread, when seen more of them
+        were read, up to this one."""
+        last = (topic.get("last_message") or {}).get("id")
+        topic["unread_count"] = 0 if last and message_id >= last else max(0, topic.get("unread_count", 0) - seen)
+
+    @staticmethod
+    def has_news(message):
+        """Whether there is something in a message that you see only by
+        looking at this very one: that somebody mentions you, a reaction
+        to it, a vote in its poll."""
+        return any(message.get(field) for field in TO_SEE.values())
 
     def first_unread(self, chat_id):
         last = self.last_read(chat_id)
@@ -458,12 +576,34 @@ class Model:
                 if last < i <= message_id and not self.messages[i].get("is_outgoing")]
 
     # ----- new messages -----
+    def rings(self, message):
+        """Whether you are told of a new message, by Telegram's own rules
+        (is_message_notification_disabled in TDLib). In a muted group you
+        still are when it mentions you or answers you, unless you muted
+        its sender, or switched that off."""
+        chat_id = message.get("chat_id")
+        kind = (message.get("content") or {}).get("@type", "")
+        if (message.get("is_outgoing") or message.get("import_info") or kind in SILENT or self.outside(chat_id)
+                or self.me and self.user_of(chat_id) == self.me
+                or message.get("date", 0) < self.group_of(chat_id).get("date", 0)):
+            return False
+        off = "disable_%s_notifications" % ("pinned_message" if kind == "messagePinMessage" else "mention")
+        if message.get("contains_unread_mention") and not self.notice_setting(chat_id, off):
+            sender = message.get("sender_id") or {}
+            return not self.is_muted(sender.get("user_id") or sender.get("chat_id") or chat_id)
+        return not self.is_read(message) and not self.is_muted(chat_id, message.get("topic_id"))
+
+    def is_read(self, message):
+        """Whether you read it already, on another device."""
+        chat = self.chats.get(message.get("chat_id")) or {}
+        return message.get("id", 0) <= chat.get("last_read_inbox_message_id", 0)
+
     def notice(self, message, speak_setting):
         """(sound, speak) for a new message in a chat that is not being
-        read: nothing for your own, or a muted chat; speech by the
-        "Speak new messages" setting (all, private, off)."""
+        read; speech by the "Speak new messages" setting (all, private,
+        off)."""
         chat_id = message.get("chat_id")
-        if message.get("is_outgoing") or self.is_muted(chat_id):
+        if not self.rings(message):
             return False, False
         if speak_setting == "off":
             return True, False
@@ -475,6 +615,45 @@ class Model:
         chat_id = message.get("chat_id")
         return wording.notice_words(self.chat(chat_id), self.is_private(chat_id), message, self)
 
+    # ----- messages for later -----
+    def keep_scheduled(self, chat_id, messages):
+        """The scheduled messages of a chat, as Telegram gives them."""
+        there = self.scheduled.setdefault(chat_id, {})
+        for m in messages:
+            if m:
+                there[m.get("id")] = m
+
+    def from_schedule(self, message):
+        """Whether a message of yours that comes in now was scheduled. You
+        are told of those: a reminder, or that it went out. Telegram does
+        not say it of a message, so it is looked for among those that were
+        planned."""
+        there = self.scheduled.get(message.get("chat_id")) or {}
+        if not message.get("is_outgoing") or message.get("sending_state") or message.get("scheduling_state"):
+            return False
+        said = message.get("content") or {}
+        for number, planned in there.items():
+            plan = planned.get("scheduling_state") or {}
+            due = plan.get("send_date")
+            if due and abs(message.get("date", 0) - due) > SAME_TIME:
+                continue
+            content = planned.get("content") or {}
+            if content.get("@type") == said.get("@type") and all(
+                    wording.text_of(content.get(part)) == wording.text_of(said.get(part)) for part in (
+                        "text", "caption")):
+                if not plan.get("repeat_period"):
+                    del there[number]
+                return True
+        return False
+
+    def sent_words(self, message):
+        """What is said when a scheduled message went out."""
+        chat_id = message.get("chat_id")
+        words = wording.shorten(wording.content_words(message.get("content"), self), 300)
+        if self.user_of(chat_id) == self.me:
+            return "Reminder: " + words
+        return "Your scheduled message to %s was sent: %s" % (self.chat(chat_id), words)
+
     # ----- updates -----
     def apply(self, u):
         kind = u.get("@type", "")
@@ -484,6 +663,10 @@ class Model:
         fields = CHAT_FIELDS.get(kind)
         if fields:
             cid = self._chat_field(u, *fields)
+            for f in fields:
+                if f in TO_SEE and not u.get(f) and cid == self.open_chat:
+                    for m in self.messages.values():        # all seen, on another device
+                        m.pop(TO_SEE[f], None)
             return [("chat", cid), ("bar", cid)]
         return []
 
@@ -591,7 +774,12 @@ class Model:
     def on_updateForumTopic(self, u):
         cid, tid = u.get("chat_id"), u.get("forum_topic_id")
         topic = self.topics.setdefault(cid, {}).setdefault(tid, {})
+        read = u.get("last_read_inbox_message_id", 0)
+        if read > topic.get("last_read_inbox_message_id", 0):           # on another device
+            here = cid == self.open_chat and topic is self.topic(cid)
+            self.topic_read(topic, read, len(self.unread_up_to(cid, read)) if here else 0)
         topic.update({k: v for k, v in u.items() if k not in ("@type", "chat_id", "forum_topic_id")})
+        topic["draft_message"] = u.get("draft_message")     # left out when there is none any more
         return [("topic", cid, tid)]
 
     def on_updateSavedMessagesTopic(self, u):
@@ -609,7 +797,7 @@ class Model:
         if old.get("positions") and not chat.get("positions"):
             chat["positions"] = old["positions"]
         self.chats[cid] = chat
-        return [("order", cid)]
+        return [("order", cid)] + ([("scheduled", cid)] if chat.get("has_scheduled_messages") else [])
 
     def _chat_field(self, u, *fields):
         """TDLib leaves out what is empty now (a draft that was sent), so
@@ -637,6 +825,22 @@ class Model:
             self.scope_mute[key] = self.scopes[key].get("mute_for", 0)
             return [("chat", cid) for cid in self.chats if self.kind(cid) == key]
         return None
+
+    def on_updateChatAddedToList(self, u):
+        c = self.chats.setdefault(u.get("chat_id"), {"id": u.get("chat_id")})
+        c["chat_lists"] = (c.get("chat_lists") or []) + [u.get("chat_list")]
+
+    def on_updateChatRemovedFromList(self, u):
+        c = self.chats.setdefault(u.get("chat_id"), {"id": u.get("chat_id")})
+        gone = list_key(u.get("chat_list"))
+        c["chat_lists"] = [one for one in c.get("chat_lists") or [] if list_key(one) != gone]
+
+    def on_updateChatHasScheduledMessages(self, u):
+        cid = self._chat_field(u, "has_scheduled_messages")
+        return [("chat", cid)] + ([("scheduled", cid)] if u.get("has_scheduled_messages") else [])
+
+    def on_updateServiceNotification(self, u):
+        return [("service", u)]
 
     def on_updateChatPosition(self, u):
         self.set_position(u.get("chat_id"), u.get("position") or {})
@@ -666,11 +870,25 @@ class Model:
         # Who sent a message is not typing any more.
         (self.doing.get(m.get("chat_id")) or {}).pop(
             (sender.get("@type", ""), sender.get("user_id") or sender.get("chat_id") or 0), None)
+        cid = m.get("chat_id")
         if m.get("scheduling_state"):
-            return []               # it stands among the scheduled ones, not in the chat
+            # It stands among the scheduled ones, not in the chat.
+            self.keep_scheduled(cid, [m])
+            return []
         if self.in_open(m):
             self.messages[m.get("id")] = m
-        return [("new", m)]
+            if self.thread_open() and not m.get("is_outgoing"):
+                self.thread["unread_message_count"] = self.thread.get("unread_message_count", 0) + 1
+        tid = (m.get("topic_id") or {}).get("forum_topic_id")
+        topic = self.topic_record(cid, tid)
+        if "notification_settings" not in topic:
+            return [("new", m)]
+        # TDLib does not say what is the last message of a topic now, nor
+        # how many of them are unread.
+        topic["last_message"] = m
+        if not m.get("is_outgoing") and m.get("id", 0) > topic.get("last_read_inbox_message_id", 0):
+            topic["unread_count"] = topic.get("unread_count", 0) + 1
+        return [("topic", cid, tid), ("new", m)]
 
     def _open_message(self, u):
         if u.get("chat_id") == self.open_chat:
@@ -678,11 +896,14 @@ class Model:
         return None
 
     def _message_field(self, u, *fields):
-        """Changes something of a message, open or the last of its chat."""
-        last = (self.chats.get(u.get("chat_id")) or {}).get("last_message") or {}
+        """Changes something of a message: an open one, the last of its
+        chat or its topic, one for later."""
+        cid, number = u.get("chat_id"), u.get("message_id")
+        last = (self.chats.get(cid) or {}).get("last_message") or {}
         m = self._open_message(u)
-        for one in (m, last if last.get("id") == u.get("message_id") else None):
-            if one is not None:
+        for one in [m, last, (self.scheduled.get(cid) or {}).get(number)] + [
+                t.get("last_message") for t in (self.topics.get(cid) or {}).values()]:
+            if one and one.get("id") == number:
                 for field, name in fields:
                     one[field] = u.get(name)
         out = [("changed", u["chat_id"], u["message_id"])] if m is not None else []
@@ -704,7 +925,15 @@ class Model:
 
     def on_updateMessageMentionRead(self, u):
         self._chat_field(u, "unread_mention_count")
+        m = self._open_message(u)
+        if m is not None:
+            m["contains_unread_mention"] = False
         return [("chat", u.get("chat_id"))]
+
+    def on_updateMessageContainsUnreadPollVotes(self, u):
+        self._chat_field(u, "unread_poll_vote_count")
+        return self._message_field(u, ("contains_unread_poll_votes", "contains_unread_poll_votes")) + [
+            ("chat", u.get("chat_id"))]
 
     def on_updateMessageUnreadReactions(self, u):
         self._chat_field(u, "unread_reaction_count")
@@ -745,11 +974,22 @@ class Model:
         m = u.get("message") or {}
         old = u.get("old_message_id")
         if m.get("scheduling_state"):
+            (self.scheduled.get(m.get("chat_id")) or {}).pop(old, None)
+            self.keep_scheduled(m.get("chat_id"), [m])
             return []
         if self.in_open(m):
             self.messages.pop(old, None)
             self.messages[m.get("id")] = m
-        return [("sent", m.get("chat_id"), old, m)]
+        return self._topic_last(old, m) + [("sent", m.get("chat_id"), old, m)]
+
+    def _topic_last(self, old, m):
+        """A message that was the last of a topic has another number."""
+        cid, tid = m.get("chat_id"), (m.get("topic_id") or {}).get("forum_topic_id")
+        topic = self.topic_record(cid, tid)
+        if (topic.get("last_message") or {}).get("id") != old:
+            return []
+        topic["last_message"] = m
+        return [("topic", cid, tid)]
 
     def on_updateMessageSendFailed(self, u):
         m = u.get("message") or {}
@@ -757,7 +997,7 @@ class Model:
         if self.in_open(m) and not m.get("scheduling_state"):
             self.messages.pop(old, None)
             self.messages[m.get("id")] = m
-        return [("failed", m.get("chat_id"), old, m, u.get("error") or {})]
+        return self._topic_last(old, m) + [("failed", m.get("chat_id"), old, m, u.get("error") or {})]
 
     def on_updateFile(self, u):
         f = u.get("file") or {}

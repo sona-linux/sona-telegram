@@ -279,7 +279,8 @@ def shared_media():
             "type": {"@type": "linkPreviewTypeArticle"}}), 4600),
         msg(M(37), CLUB, ALICE, {"@type": "messagePhoto", "photo": photo(513, 90000),
                                  "caption": text("The cover")}, 4500, is_pinned=True),
-        msg(M(38), CLUB, BOB, plain("@sam_tester can you bring chairs?", ("Mention", "@sam_tester")), 4400),
+        msg(M(38), CLUB, BOB, plain("@sam_tester can you bring chairs?", ("Mention", "@sam_tester")), 4400,
+            contains_unread_mention=True),
         msg(M(39), CLUB, ALICE, {"@type": "messageChatChangePhoto", "photo": {
             "@type": "chatPhoto", "id": "77", "added_date": NOW - 4300 * 60,
             "sizes": [{"@type": "photoSize", "type": "c", "width": 640, "height": 640,

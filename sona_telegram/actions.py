@@ -20,6 +20,7 @@ from .shared import can_play  # noqa: E402
 from .widgets import button, read_only_text  # noqa: E402
 
 TWICE = 1.0         # Left again within so many seconds goes to the message
+AT_ONCE = 100       # Telegram forwards so many messages at a time
 
 
 class Actions:
@@ -164,7 +165,11 @@ class Actions:
         kind = content.get("@type", "")
         state = m.get("sending_state") or {}
         if state.get("@type") == "messageSendingStateFailed":
-            return [("Send again", lambda: self.resend(m)), ("Copy", self.key_copy, keys.shortcut("copy")),
+            # Some can't go out again as they are (and Telegram Stars, that
+            # some people want for a message, can't be paid here).
+            again = state.get("can_retry") and not state.get("required_paid_message_star_count")
+            return [again and ("Send again", lambda: self.resend(m)),
+                    ("Copy", self.key_copy, keys.shortcut("copy")),
                     ("Delete...", self.key_delete, keys.shortcut("delete"))]
         poll = content.get("poll") or {}
         voted = any(o.get("is_chosen") for o in poll.get("options") or [])
@@ -519,7 +524,7 @@ class Actions:
         """The comments of a post, or the replies to a message."""
         def got(info):
             topic = {"@type": "messageTopicThread", "message_thread_id": info.get("message_thread_id", 0)}
-            self.open_chat(info["chat_id"], topic=topic)
+            self.open_chat(info["chat_id"], topic=topic, info=info)
         self.ask({"@type": "getMessageThread", "chat_id": m["chat_id"], "message_id": m["id"]}, got)
 
     # ----- pinning, forwarding, deleting, reporting -----
@@ -547,16 +552,37 @@ class Actions:
             self.announce("This chat does not let its messages be forwarded.")
             return
 
+        ids = sorted(m["id"] for m in found)
+        parts = [ids[n:n + AT_ONCE] for n in range(0, len(ids), AT_ONCE)]
+
         def go(chats, said, checks):
+            waiting = [len(chats) * len(parts)]
+            problems, went = [], [0]
+
+            def answer(result):
+                """Said when Telegram has taken, or refused, all of them."""
+                if result.get("@type") == "error":
+                    problems.append(wording.error_words(result))
+                went[0] += len([m for m in result.get("messages") or [] if m])
+                waiting[0] -= 1
+                if waiting[0]:
+                    return
+                missing = len(ids) * len(chats) - went[0]
+                if went[0]:
+                    self.announce("Forwarded to %s." % (self.model.chat(chats[0]) if len(chats) == 1
+                                                        else wording.plural(len(chats), "chat")))
+                if missing:
+                    self.announce(problems[0] if problems else "%s could not be forwarded." % wording.plural(
+                        missing, "message"))
             for chat_id in chats:
                 if said:
                     self.app.client.request({"@type": "sendMessage", "chat_id": chat_id, "input_message_content": {
                         "@type": "inputMessageText", "text": self.parsed(said)}})
-                self.ask({"@type": "forwardMessages", "chat_id": chat_id, "from_chat_id": found[0]["chat_id"],
-                          "message_ids": sorted(m["id"] for m in found), "options": {"@type": "messageSendOptions"},
-                          "send_copy": checks["copy"], "remove_caption": False})
-            self.announce("Forwarded to %s." % (self.model.chat(chats[0]) if len(chats) == 1
-                                                else wording.plural(len(chats), "chat")))
+                for part in parts:
+                    self.app.client.request({
+                        "@type": "forwardMessages", "chat_id": chat_id, "from_chat_id": found[0]["chat_id"],
+                        "message_ids": part, "options": {"@type": "messageSendOptions"},
+                        "send_copy": checks["copy"], "remove_caption": False}, answer)
         if self.where_to("Forward %s" % (wording.plural(len(found), "message") if len(found) > 1 else "to"), "_Forward",
                          go, many=True, comment="Your words with it", checks=[("copy", "Without saying whose it is")]):
             self.stop_choosing_messages(quiet=True)
@@ -673,8 +699,19 @@ class Actions:
     def to_words(self, m):
         """What a voice message says, written down by Telegram."""
         self.wanted_words.add(m["id"])
-        self.ask({"@type": "recognizeSpeech", "chat_id": m["chat_id"], "message_id": m["id"]},
-                 done="Telegram is listening to it.")
+        content = m.get("content") or {}
+        result = (content.get("voice_note") or content.get("video_note") or {}).get("speech_recognition_result") or {}
+        if result.get("@type") == "speechRecognitionResultText":
+            self.words_came(m)              # Telegram wrote it down before
+            return
+        self.announce("Telegram is listening to it.")
+
+        def answer(result):
+            """The words have come already, with the message."""
+            if result.get("@type") == "error" and m["id"] in self.wanted_words:
+                self.wanted_words.discard(m["id"])
+                self.announce("Telegram could not write it down. " + wording.error_words(result))
+        self.app.client.request({"@type": "recognizeSpeech", "chat_id": m["chat_id"], "message_id": m["id"]}, answer)
 
     def words_came(self, m):
         """Says the words of a voice message when they have come."""
