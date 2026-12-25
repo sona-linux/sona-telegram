@@ -9,3 +9,4 @@ Terminal=false
 Categories=Network;InstantMessaging;Chat;
 Keywords=telegram;chat;messages;voice messages;
 StartupNotify=true
+StartupWMClass=sona-telegram

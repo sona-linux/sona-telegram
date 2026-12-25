@@ -1,0 +1,8 @@
+# What rpmlint says that is meant to be so.
+# The words are plain ones; rpmlint's dictionary does not know them.
+addFilter("spelling-error")
+# Fedora has no manual page rule for graphical programs, and F1 has the help.
+addFilter("no-manual-page-for-binary")
+# The program's own folder in /usr/share holds its Python files.
+addFilter("python-bytecode")
+addFilter("non-conffile-in-etc /etc/pki/rpm-gpg/RPM-GPG-KEY-sona")

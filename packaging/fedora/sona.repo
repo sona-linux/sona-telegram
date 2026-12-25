@@ -1,0 +1,12 @@
+# Updates for the Sona team's programs on Fedora. To stop them, change
+# enabled=1 to enabled=0; updates of the package keep your change.
+[sona]
+name=Sona's programs for Fedora
+baseurl=https://sonalinux.com/fedora/
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-sona
+# When sonalinux.com can't be reached, Fedora's own updates still work.
+skip_if_unavailable=1
+metadata_expire=6h

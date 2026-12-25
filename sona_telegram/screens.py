@@ -822,7 +822,8 @@ class SharedScreens:
             if not bio:
                 bio = (((result.get("bot_info") or {}).get("short_description")) or "")
             self.show_info(gen, shared.info_words(title, kind, bio, link,
-                                                  extra=["Phone: +" + phone.lstrip("+") if phone else ""]),
+                                                  extra=["Phone: " + wording.phone_words(phone, self.app.client.td.execute)
+                                                         if phone else ""]),
                            link)
         self.app.client.request({"@type": "getUserFullInfo", "user_id": user_id}, answer)
 

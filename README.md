@@ -14,6 +14,34 @@ TDLib says, and asks it for what you do.
 Free software, under the GNU General Public License, version 3 or later.
 
 
+Getting it
+----------
+
+On Sona, it is in Sona Manager, with the other programs.
+
+On Fedora (44 or newer), with GNOME, KDE or any other desktop:
+
+1. Open this address in your web browser. It downloads the program:
+   https://github.com/sona-linux/sona-telegram/releases/latest/download/sona-telegram.rpm
+2. Open the downloaded file, from the browser or the Files program. Your
+   software program opens. Choose Install, and type your password.
+3. Sona Telegram is now with your other programs.
+
+Or in a terminal, in one line:
+
+    sudo dnf install https://github.com/sona-linux/sona-telegram/releases/latest/download/sona-telegram.rpm
+
+Everything else it needs (TDLib, GTK, GStreamer) comes from Fedora. The
+same address always has the newest version: for a new one, do the same
+again. Your login and your settings stay.
+
+On any other Linux with Python 3, GTK 3 and TDLib: see Building and
+testing, at the end.
+
+It works with Orca, Fedora's screen reader. In GNOME, Super+Alt+S
+switches Orca on and off.
+
+
 The Telegram API ID
 -------------------
 
@@ -223,9 +251,11 @@ New messages
 - Sona's "do not disturb" (sona-notify quiet on) silences them too.
 - Sona Telegram starts when you log in (sona-telegram --background), so
   notices come while its window is closed. Closing the window keeps it
-  running; Control+Q quits. Switch the login entry off in Sona Manager,
-  Startup Programs (it is /etc/xdg/autostart/sona-telegram.desktop). If
-  you never logged in, the login entry stops at once.
+  running; Control+Q quits. Settings, Start when you log in, switches
+  that off, for you only (on Sona, also Sona Manager, Startup Programs).
+  If you never logged in to Telegram, it stops at once at login.
+- On Sona, the notices are said by your screen reader. On another Linux
+  they are said by Speech Dispatcher (spd-say), in its own voice.
 
 Where you were in each chat is kept, and a chat opens at its first
 unread message.
@@ -249,6 +279,11 @@ Building and testing
 
     nix build                       the program, with its unit tests
     nix flake check                 also the window test, on a hidden display
+    python3 tools/test-fedora.py    builds the Fedora package and tries it on
+                                    a real Fedora, in a hidden machine
+    python3 tools/test-fedora-speech.py --rpm FILE
+                                    the same on Fedora's own desktop, with
+                                    Orca, and what is heard written down
 
 The tests never connect to Telegram, nor to sonalinux.com: Sona's API ID
 comes from a stand-in server on 127.0.0.1. They use a stand-in for TDLib
@@ -263,4 +298,9 @@ and the names a screen reader reads. It presses every button too, and
 checks that each does what its key does.
 
 Without Nix: Python 3, PyGObject, GTK 3, GStreamer (base and good
-plugins) and TDLib's libtdjson. Run `python3 -m sona_telegram`.
+plugins) and TDLib's libtdjson (1.8.70 or newer). Run
+`python3 -m sona_telegram`. SONA_TELEGRAM_TDJSON names a libtdjson in
+another place.
+
+The Fedora package is packaging/fedora/sona-telegram.spec: one package
+for every Fedora, made only of Python, with everything else from Fedora.

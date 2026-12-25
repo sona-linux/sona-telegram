@@ -18,11 +18,12 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("Atk", "1.0")
 from gi.repository import Atk, Gdk, GLib, GObject, Gtk  # noqa: E402
 
-from . import __version__, config, keys, notices, wording  # noqa: E402
+from . import __version__, autostart, config, keys, notices, wording  # noqa: E402
 from .model import attachment, editable_text, is_voice  # noqa: E402
 from .screens import SharedScreens  # noqa: E402
 from .shared import can_play  # noqa: E402
-from .widgets import TextRow, button, button_row, framed, label, read_only_text  # noqa: E402
+from .widgets import (TextRow, button, button_row, choice_box, describe, framed,  # noqa: E402
+                      label, read_only_text)
 
 TITLE = "Sona Telegram"
 CAN_ANNOUNCE = "announcement" in GObject.signal_list_names(Atk.Object)
@@ -137,6 +138,9 @@ class Window(SharedScreens, Gtk.ApplicationWindow):
 
     def show_page(self, name):
         if self.stack.get_visible_child_name() != name:
+            # Else GTK puts the keyboard on the new page's first part for a
+            # moment, and a screen reader says that before the right one.
+            self.set_focus(None)
             self.stack.set_visible_child_name(name)
             notices.test_log("PAGE", name)
 
@@ -324,7 +328,7 @@ class Window(SharedScreens, Gtk.ApplicationWindow):
         if kind == "authorizationStateWaitPhoneNumber":
             self.show_step("phone", "Type your phone number with its country code, and press Enter.")
         elif kind == "authorizationStateWaitCode":
-            self.show_step("code", wording.code_type_words(state.get("code_info"))
+            self.show_step("code", wording.code_type_words(state.get("code_info"), self.app.client.td.execute)
                            + " Type the code, and press Enter.")
         elif kind == "authorizationStateWaitPassword":
             hint = state.get("password_hint")
@@ -473,14 +477,16 @@ class Window(SharedScreens, Gtk.ApplicationWindow):
             # The chats are still coming: the first one gets the keyboard
             # when it is there (first_chat_came).
             self.waiting_for_chats = True
-            self.filter.grab_focus()
+            self.chat_list.set_can_focus(True)
+            self.chat_list.grab_focus()
 
     def first_chat_came(self):
         if not self.waiting_for_chats:
             return False
         self.waiting_for_chats = False
-        if (self.stack.get_visible_child_name() == "chats" and self.get_focus() is self.filter
-                and not self.filter.get_text()):
+        here = self.get_focus() is self.chat_list
+        self.chat_list.set_can_focus(False)
+        if here:
             self.chat_list.invalidate_sort()
             row = self.chat_list.get_row_at_index(0)
             if row is not None:
@@ -773,7 +779,9 @@ class Window(SharedScreens, Gtk.ApplicationWindow):
 
     def remove_messages(self, ids):
         selected = self.message_list.get_selected_row()
-        had_focus = selected is not None and selected.has_focus()
+        # is_focus, not has_focus: the question "Delete this message?" may
+        # still be in front when Telegram has deleted it.
+        had_focus = selected is not None and selected.is_focus()
         for i in ids:
             row = self.message_rows.pop(i, None)
             if row is None:
@@ -1398,28 +1406,40 @@ class Window(SharedScreens, Gtk.ApplicationWindow):
         grid = Gtk.Grid(column_spacing=8, row_spacing=8)
         grid.set_border_width(12)
         lab = label("Speak new _messages:", mnemonic=True, wrap=False)
-        combo = Gtk.ComboBoxText()
-        for key, words in config.SPEAK_CHOICES:
-            combo.append(key, words)
-        combo.set_active_id(self.app.settings["speak"])
-        combo.get_accessible().set_name("Speak new messages")
+        combo = choice_box("Speak new messages", config.SPEAK_CHOICES, self.app.settings["speak"])
         lab.set_mnemonic_widget(combo)
         sound = Gtk.CheckButton.new_with_mnemonic("Play a _sound for new messages")
         sound.set_active(self.app.settings["sound"])
-        note = label("Muted chats stay quiet. Sona Telegram starts when you log in, so you hear "
-                     "new messages with the window closed. You can switch that off in Sona Manager, "
-                     "Startup Programs.")
+        login = Gtk.CheckButton.new_with_mnemonic("Start when you _log in")
+        login.set_active(autostart.is_on())
+        about = ("Then you hear new messages with the window closed. It starts without a window, "
+                 "and only when you are logged in to Telegram.")
+        if autostart.fixed():
+            login.set_sensitive(False)
+            about = "Your own system settings decide this, so it can't be switched here."
+        describe(login, about=about)
+        note = label("Muted chats stay quiet. " + about)
         grid.attach(lab, 0, 0, 1, 1)
         grid.attach(combo, 1, 0, 1, 1)
         grid.attach(sound, 0, 1, 2, 1)
-        grid.attach(note, 0, 2, 2, 1)
+        grid.attach(login, 0, 2, 2, 1)
+        grid.attach(note, 0, 3, 2, 1)
         d.get_content_area().pack_start(grid, True, True, 0)
         d.show_all()
         combo.grab_focus()
         d.run()
         self.app.settings["speak"] = combo.get_active_id() or "all"
         self.app.settings["sound"] = sound.get_active()
+        want = login.get_active()
         d.destroy()
+        if want != autostart.is_on() and not autostart.fixed():
+            try:
+                autostart.switch(want)
+            except OSError as e:
+                self.announce("That could not be saved: %s." % (e.strerror or e))
+                return
+            self.announce("Sona Telegram starts when you log in." if want
+                          else "Sona Telegram does not start when you log in any more.")
 
     def log_out(self):
         if (self.model.auth or {}).get("@type") != "authorizationStateReady":

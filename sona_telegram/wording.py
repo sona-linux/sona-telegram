@@ -355,10 +355,37 @@ def error_words(error):
     return "Telegram said: " + (message or "an error, number %s" % code) + "."
 
 
-def code_type_words(code_info):
+def phone_words(number, execute=None):
+    """A phone number in groups, the way its country writes it, so that a
+    screen reader says "1 555 555 0100" and not fifteen billion. TDLib
+    knows how (execute); without its answer, groups of three."""
+    digits = "".join(c for c in str(number or "") if c.isdigit())
+    if not digits:
+        return ""
+    try:
+        info = execute({"@type": "getPhoneNumberInfoSync", "language_code": "en",
+                        "phone_number_prefix": digits}) if execute else None
+    except Exception:  # noqa: BLE001
+        info = None
+    code, rest = (info or {}).get("country_calling_code", ""), (info or {}).get("formatted_phone_number", "")
+    if code and rest and "-" not in rest:
+        return "+%s %s" % (code, rest)
+    if digits.startswith("1") and len(digits) == 11:
+        return "+1 %s %s %s" % (digits[1:4], digits[4:7], digits[7:])
+    if len(digits) < 8:
+        return "+" + digits
+    parts = []
+    rest = digits[2:]
+    while len(rest) > 4:
+        parts.append(rest[:3])
+        rest = rest[3:]
+    return "+%s %s" % (digits[:2], " ".join(parts + [rest]))
+
+
+def code_type_words(code_info, execute=None):
     """Where Telegram sent the login code."""
     kind = ((code_info or {}).get("type") or {}).get("@type", "")
-    phone = (code_info or {}).get("phone_number", "")
+    phone = phone_words((code_info or {}).get("phone_number", ""), execute)
     to = " to " + phone if phone else ""
     if kind == "authenticationCodeTypeTelegramMessage":
         return "Telegram sent a code to your Telegram app on your other phone or computer."

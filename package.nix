@@ -13,7 +13,7 @@
 # computer can read. That is how every Telegram program ships its ID.
 { lib, stdenvNoCC, makeWrapper, wrapGAppsHook3, gobject-introspection, gtk3
 , gsettings-desktop-schemas, python3, tdlib, gst_all_1, xdg-utils, speechd
-, src, version ? "1.2.0", apiFile ? null }:
+, src, version ? "1.3.0", apiFile ? null }:
 
 let
   python = python3.withPackages (p: [ p.pygobject3 p.pycairo ]);
