@@ -1,5 +1,6 @@
 # Sona Telegram: groups with topics (forums): the list of topics, and one
-# topic open like a chat.
+# topic open like a chat. Saved Messages have something like it: what you
+# saved from each chat.
 #
 # Copyright (C) 2026 Chase and the Sona team. GPL-3.0-or-later.
 
@@ -15,9 +16,9 @@ class Topics:
         if kind == "messageTopicForum":
             info = (self.model.topic(self.current_chat) or {}).get("info") or {}
             return info.get("name") or "a topic"
-        if kind == "messageTopicThread":
-            return "Comments"
-        return ""
+        if kind == "messageTopicSavedMessages":
+            return self.saved_name(topic["saved_messages_topic_id"])
+        return "Comments"
 
     def topic_words(self, chat_id, tid):
         """A topic's row: its name, what is new in it, its last message."""
@@ -35,6 +36,9 @@ class Topics:
 
     def key_to_topics(self):
         if not self.need_chat():
+            return
+        if self.current_chat == self.model.me:
+            self.open_saved()
             return
         if not self.model.is_forum(self.current_chat):
             self.announce("This chat has no topics.")
@@ -129,3 +133,72 @@ class Topics:
                          "This can't be undone.", (("_Delete", 1),)):
             self.ask({"@type": "deleteForumTopic", "chat_id": chat_id, "forum_topic_id": tid},
                      lambda _r: self.open_topics(chat_id), done="Deleted.")
+
+    # ----- Saved Messages, by where they are from -----
+    def saved_name(self, tid):
+        kind = (self.model.saved.get(tid) or {}).get("type") or {}
+        if kind.get("@type") == "savedMessagesTopicTypeSavedFromChat":
+            return "Saved from " + self.model.chat(kind.get("chat_id"))
+        if kind.get("@type") == "savedMessagesTopicTypeAuthorHidden":
+            return "Saved from people who hide their account"
+        return "My notes"
+
+    def saved_words(self, tid):
+        t = self.model.saved.get(tid) or {}
+        last = t.get("last_message") or {}
+        return wording.sentences([self.saved_name(tid) + (", pinned" if t.get("is_pinned") else ""),
+                                  wording.preview_words(last, self.model, False),
+                                  wording.time_words(last.get("date")) if last else ""])
+
+    def open_saved(self, leave=False):
+        """What you saved, by chat, as a page."""
+        chat_id = self.model.me
+
+        def more(then=None):
+            # They come as updates, also when all are here (an error).
+            self.app.client.request({"@type": "loadSavedMessagesTopics", "limit": 100}, then)
+
+        def show(_result):
+            here = (self.model.open_topic or {}).get("saved_messages_topic_id")
+            if leave and self.current_chat == chat_id:
+                self.leave_chat()
+                self.show_right("none")
+
+            def go(tid):
+                self.open_chat(chat_id, topic={"@type": "messageTopicSavedMessages", "saved_messages_topic_id": tid})
+
+            def fill(box):
+                order = sorted(self.model.saved, key=lambda t: int(self.model.saved[t]["order"]), reverse=True)
+                self.saved_list = PageList(self, "Saved from", [(t, self.saved_words(t)) for t in order], open_row=go,
+                                           entries=lambda t: self.saved_entries(t, go), search=len(order) > 12,
+                                           buttons=(("Open", go, "Enter"),), empty="You saved nothing yet.", more=more)
+                box.pack_start(self.saved_list, True, True, 0)
+                self.add_button(box, "All Saved Messages", lambda: self.open_chat(chat_id, topic={}))
+                row = self.saved_list.row_of(here)
+                if row is not None:
+                    self.saved_list.list.select_row(row)
+            self.open_page("Saved Messages by chat", fill)
+        more(show)
+
+    def saved_changed(self, tid):
+        """New words for its row, when the list is there."""
+        lst = getattr(self, "saved_list", None)
+        if lst is None or lst.get_parent() is None:
+            return
+        if tid in self.model.saved:
+            lst.put(tid, self.saved_words(tid))
+        else:
+            lst.take(tid)
+
+    def saved_entries(self, tid, go):
+        pinned = (self.model.saved.get(tid) or {}).get("is_pinned")
+        q = {"saved_messages_topic_id": tid}
+        return [
+            ("Open", lambda: go(tid), "Enter"),
+            ("Unpin" if pinned else "Pin", lambda: self.ask(
+                dict(q, **{"@type": "toggleSavedMessagesTopicIsPinned", "is_pinned": not pinned}),
+                done="Unpinned." if pinned else "Pinned.")),
+            None, ("Delete...", lambda: self.question("Delete all of this? " + self.saved_name(tid) + ".",
+                                                      "The messages go from Saved Messages. This can't be undone.",
+                                                      (("_Delete", 1),)) and self.ask(
+                dict(q, **{"@type": "deleteSavedMessagesTopicHistory"}), done="Deleted."))]

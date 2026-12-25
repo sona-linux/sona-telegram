@@ -11,6 +11,7 @@
 #   ("unread", list)                     how many chats of a list are unread
 #   ("action", chat_id)                  somebody is typing, or stopped
 #   ("topic", chat_id, topic_id)         a topic of a group changed
+#   ("saved", topic_id)                  what you saved from one chat changed
 #   ("bar", chat_id)                     what is above a chat's messages
 #   ("pinned", chat_id)                  a message was pinned or unpinned
 #   ("keyboard", chat_id, message)       the buttons a bot shows, or None
@@ -92,6 +93,7 @@ class Model:
 
     def reset(self):
         self.users = {}
+        self.contacts = []       # the users in your contacts
         self.chats = {}
         self.groups = {}         # basic groups, by their own number
         self.supergroups = {}    # and supergroups and channels
@@ -103,6 +105,7 @@ class Model:
         self.online = {}         # chat: how many members are online
         self.doing = {}          # chat: {(kind of sender, number): action}
         self.topics = {}         # chat: {topic: forumTopic}
+        self.saved = {}          # Saved Messages by where they are from: savedMessagesTopic
         self.options = {}
         self.scopes = {}         # private/group/channel: its notification settings
         self.scope_mute = {"private": 0, "group": 0, "channel": 0}
@@ -166,6 +169,10 @@ class Model:
             if t.get(field):
                 self.full[kind, t[field]] = info
 
+    def keep_contacts(self, result):
+        if result.get("@type") == "users":
+            self.contacts = result.get("user_ids") or []
+
     def my_name(self):
         u = self.users.get(self.me) or {}
         return " ".join(x for x in (u.get("first_name"), u.get("last_name")) if x) or "yourself"
@@ -175,6 +182,10 @@ class Model:
         if (self.open_topic or {}).get("@type") != "messageTopicForum":
             return None
         return (self.topics.get(chat_id) or {}).get(self.open_topic.get("forum_topic_id")) or {}
+
+    def saved_open(self):
+        """Whether what you saved from one chat is open, and not all."""
+        return (self.open_topic or {}).get("@type") == "messageTopicSavedMessages"
 
     def topic_closed(self, chat_id):
         info = (self.topic(chat_id) or {}).get("info") or {}
@@ -429,7 +440,7 @@ class Model:
         return added
 
     def last_read(self, chat_id):
-        if self.open_topic:
+        if self.open_topic and not self.saved_open():
             return (self.topic(chat_id) or {}).get("last_read_inbox_message_id", 0)
         return (self.chats.get(chat_id) or {}).get("last_read_inbox_message_id", 0)
 
@@ -582,6 +593,14 @@ class Model:
         topic = self.topics.setdefault(cid, {}).setdefault(tid, {})
         topic.update({k: v for k, v in u.items() if k not in ("@type", "chat_id", "forum_topic_id")})
         return [("topic", cid, tid)]
+
+    def on_updateSavedMessagesTopic(self, u):
+        topic = u.get("topic") or {}
+        if int(topic.get("order") or 0):
+            self.saved[topic.get("id")] = topic
+        else:
+            self.saved.pop(topic.get("id"), None)
+        return [("saved", topic.get("id"))]
 
     def on_updateNewChat(self, u):
         chat = dict(u.get("chat") or {})

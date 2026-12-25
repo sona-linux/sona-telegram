@@ -173,7 +173,8 @@ class SharedScreens:
         self.info_media = put(button("Shared _media", self.key_shared_media, keys.shortcut("shared_media")))
         self.info_copy = put(button("Copy the _link", self.key_info_copy_link, "Control+L",
                                     "Copies the chat's link, to give to someone."))
-        self.info_contact = put(button("_Add to contacts", lambda: self.edit_contact(self.model.user_of(self.info_chat))))
+        self.info_contact = put(button("_Add to contacts",
+                                       lambda: self.edit_contact(self.model.user_of(self.info_chat))))
         self.info_manage = put(button("Mana_ge", lambda: self.open_manage(self.info_chat),
                                       about="Its name, its link, what members may do, its admins."))
         self.info_common = put(button("_Groups you share", self.groups_in_common))

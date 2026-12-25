@@ -278,8 +278,8 @@ def main():
             say("building the RPM")
             m.run("sudo dnf -y -q install rpm-build rpmlint dnf5-plugins >/dev/null")
             m.run("sudo dnf -y -q builddep %s/packaging/fedora/sona-telegram.spec >/dev/null" % top)
-            m.run("rpmbuild --quiet -bb " + ("--with updates " if args.updates else "") + "--define '_sourcedir %%{getenv:HOME}' --define '_rpmdir %%{getenv:HOME}/rpms' "
-                  "%s/packaging/fedora/sona-telegram.spec" % top)
+            m.run("rpmbuild --quiet -bb %s--define '_sourcedir %%{getenv:HOME}' --define '_rpmdir %%{getenv:HOME}/rpms' "
+                  "%s/packaging/fedora/sona-telegram.spec" % ("--with updates " if args.updates else "", top))
             m.run("cp rpms/noarch/*.rpm . && rpmlint --ignore-unused-rpmlintrc "
                   "-r %s/packaging/fedora/rpmlintrc sona-telegram-*.noarch.rpm" % top)
             rpm = os.path.basename(m.read("ls sona-telegram-%s-*.noarch.rpm" % version))

@@ -162,13 +162,11 @@ class Dialogs:
         d.destroy()
         return out
 
-    def choose(self, title, items, ok="_OK", many=False, comment="", chosen=(), name="Choose", more=None,
-               checks=(), rank=None):
+    def choose(self, title, items, ok="_OK", many=False, comment="", chosen=(), name="Choose", checks=(), rank=None):
         """Some of a list of (key, words), or None. With many, Space
         chooses several; otherwise Enter takes the one it is on. comment:
-        the name of a box for words to go with it. more(words, add): asks
-        Telegram for others while you search. rank(words): the keys that
-        fit, the best first, instead of those with the words in them.
+        the name of a box for words to go with it. rank(words): the keys
+        that fit, the best first, instead of those with the words in them.
         checks: (key, words) of boxes to tick. Returns keys; with a comment
         or checks (keys, words, {check: on})."""
         d, box = self.new_dialog(title, ok)
@@ -267,8 +265,6 @@ class Dialogs:
             lst.invalidate_filter()
             if typed:
                 self.announce("%d found." % sum(1 for r in lst.get_children() if shown(r)))
-                if more:
-                    more(typed, add)
 
         def leave_find(*_):
             focus_first()
@@ -319,6 +315,32 @@ class Dialogs:
 
     def choose_chats(self, title, ok, many=True, comment="", only=None):
         return self.choose(title, self.chat_items(only), ok, many=many, comment=comment, name="Chats")
+
+    def where_to(self, title, ok, then, many=False, comment="", checks=()):
+        """Where something goes: a chat you may write in, or a contact you
+        have no chat with yet. then(chat ids, your words, checks); False,
+        when nothing was chosen."""
+        m = self.model
+        there = {m.user_of(i) for i in m.listed("main") + m.listed("archive") if not m.is_secret(i)}
+        others = [u for u in m.contacts if u not in there and (u not in m.chats or not m.can_write(u))]
+        got = self.choose(title, self.chat_items(lambda c: not m.can_write(c)) + [
+            (("user", u), words) for u, words in self.user_items(others)], ok, many=many, comment=comment,
+            checks=checks, name="Chats")
+        chosen, said, ticked = got if got and (comment or checks) else (got, "", {})
+        if not chosen:
+            return False
+        chats = [k for k in chosen if not isinstance(k, tuple)]
+        new = [k[1] for k in chosen if isinstance(k, tuple)]
+
+        def made(chat=None):
+            if chat:
+                chats.append(chat["id"])
+            if new:
+                self.ask({"@type": "createPrivateChat", "user_id": new.pop(), "force": False}, made)
+            else:
+                then(chats, said, ticked)
+        made()
+        return True
 
     def user_items(self, ids):
         m = self.model

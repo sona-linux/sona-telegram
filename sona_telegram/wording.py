@@ -601,7 +601,8 @@ def preview_words(message, names, private):
     sender = message.get("sender_id") or {}
     own_post = (sender.get("@type") == "messageSenderChat"
                 and sender.get("chat_id") == message.get("chat_id"))
-    if own_post or (private and not message.get("is_outgoing")):
+    notes = message.get("chat_id") == names.me              # Saved Messages: all are yours
+    if own_post or notes or (private and not message.get("is_outgoing")):
         return said
     return "%s: %s" % (who, said)
 

@@ -13,7 +13,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import driver  # noqa: E402
-from standin_world import ALICE, BOB, CLUB, M  # noqa: E402
+from standin_world import ALICE, BOB, CAROL, CLUB, M  # noqa: E402
 
 
 def links(r):
@@ -99,6 +99,24 @@ def words(r):
     r.choose("Send again")
     r.expect("SAY Sending again.", "a message that failed goes again")
     r.requested("resendMessages", lambda q: q["message_ids"] == [M(797)], "at Telegram")
+
+
+def to_a_contact(r):
+    """Forwarding to a contact that you have no chat with yet."""
+    r.at("Location", "Up")
+    r.key("alt+f")
+    r.expect("FOCUS list item|Saved Messages", "Alt+F: where to")
+    r.type("carol")
+    r.expect("SAY 1 found.", "typing searches: also your contacts without a chat")
+    r.key("Return")
+    r.expect("FOCUS list item|Carol", "there they are")
+    r.key("space")
+    r.expect("SAY Chosen. 1 in all.", "chosen")
+    r.tab_to("button|Forward")
+    r.key("Return")
+    r.expect("SAY Forwarded to Carol", "forwarded")
+    r.requested("createPrivateChat", lambda q: q["user_id"] == CAROL, "the chat is made first")
+    r.requested("forwardMessages", lambda q: q["chat_id"] == CAROL and q["message_ids"] == [M(783)], "then it goes there")
 
 
 def several(r):
@@ -191,7 +209,7 @@ def pinning(r):
 
 def run(r):
     r.open()
-    driver.through(r, links, look, polls, words, several, quoting, pinning)
+    driver.through(r, links, look, polls, words, to_a_contact, several, quoting, pinning)
 
 
 if __name__ == "__main__":

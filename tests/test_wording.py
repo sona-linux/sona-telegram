@@ -17,6 +17,8 @@ assert helpers.HERE  # it puts the program on the path
 
 
 class Names:
+    me = 1
+
     def user(self, i):
         return {2: "Alice Example", 3: "Bob Example"}.get(i, "Someone")
 
@@ -243,6 +245,9 @@ class Chats(unittest.TestCase):
         self.assertTrue(p.startswith("A long message") and p.endswith("...") and len(p) <= 84)
         self.assertEqual(wording.preview_words(message(text("Hi")), N, private=False), "Alice Example: Hi")
         self.assertEqual(wording.preview_words(message(text("Hi"), is_outgoing=True), N, True), "You: Hi")
+        # In Saved Messages, everything is yours: no need to say so.
+        self.assertEqual(wording.preview_words(message(text("Buy bread"), chat_id=1, is_outgoing=True), N, True),
+                         "Buy bread")
 
     def test_notice(self):
         self.assertEqual(wording.notice_words("Alice Example", True, message(text("Hi")), N),

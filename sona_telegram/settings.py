@@ -243,9 +243,8 @@ class SettingsPages:
                      done="The photo is gone.")
 
     def share_me(self):
-        got = self.choose_chats("Send my contact to", "_Send", many=False, only=lambda c: not self.model.can_write(c))
-        if got:
-            self.send_content(self.contact_of(self.model.me), done="Your number was sent.", chat_id=got[0])
+        self.where_to("Send my contact to", "_Send", lambda chats, *_: self.send_content(
+            self.contact_of(self.model.me), done="Your number was sent.", chat_id=chats[0]))
 
     def my_number(self):
         """Moves the account to another number, with a code to the new
@@ -283,7 +282,8 @@ class SettingsPages:
                            "While its window is in front. Shortcut: %s." % keys.shortcut("auto_read"))
             self.add_choice(box, "Say who sent each message", config.SENDER_CHOICES, s["senders"],
                             set_to("senders", True))
-            self.add_choice(box, "Speed of voice messages", [(str(x), self.speed_words(x).capitalize()) for x in SPEEDS],
+            self.add_choice(box, "Speed of voice messages",
+                            [(str(x), self.speed_words(x).capitalize()) for x in SPEEDS],
                             str(s["speed"]), lambda k: set_to("speed")(float(k)))
             now = languages.code_of(s["translate_to"] or config.language())
             self.add_button(box, "Translate to: %s..." % languages.name_of(now), self.choose_language,
@@ -508,8 +508,8 @@ class SettingsPages:
                                     "Telegram sends a code there when you forget the password.")
                     self.add_button(box, "Switch it off...", self.drop_password)
                 else:
-                    self.add_words(box, "Your account has no two-step password. With one, nobody can log in as you with "
-                                   "a code alone.")
+                    self.add_words(box, "Your account has no two-step password. With one, nobody can log in as you "
+                                   "with a code alone.")
                     self.add_button(box, "Set a password...", lambda: self.set_password(False))
                 waiting = state.get("recovery_email_address_code_info")
                 if waiting:
@@ -649,8 +649,8 @@ class SettingsPages:
         self.announce("Saved.")
 
     def clear_files(self):
-        if self.question("Delete Telegram's files on this computer?", "Photos, videos, music and files that you opened. "
-                         "They stay on Telegram. What you saved in your Downloads folder stays too.",
+        if self.question("Delete Telegram's files on this computer?", "Photos, videos, music and files that you "
+                         "opened. They stay on Telegram. What you saved in your Downloads folder stays too.",
                          (("_Delete them", 1),)):
             self.announce("Deleting.")
             self.ask({"@type": "optimizeStorage", "size": 0, "ttl": 0, "count": 0, "immunity_delay": 0,
@@ -799,8 +799,8 @@ class SettingsPages:
                     "One of Telegram's own programs" if s.get("is_official_application") else "") if x))
 
             def fill(box):
-                lists[:] = [PageList(self, "Devices", [(k, session_words(s)) for k, s in known.items()], open_row=details,
-                                     buttons=(("Details", details, "Enter"), ("Log it out...", end)))]
+                lists[:] = [PageList(self, "Devices", [(k, session_words(s)) for k, s in known.items()],
+                                     open_row=details, buttons=(("Details", details, "Enter"), ("Log it out...", end)))]
                 box.pack_start(lists[0], True, True, 0)
                 if len(known) > 1:
                     self.add_button(box, "Log out all other devices...", end_all)
@@ -823,8 +823,9 @@ class SettingsPages:
                          lambda _r: lists[0].take(number), done="Taken away.")
 
             def fill(box):
-                lists[:] = [PageList(self, "Your sticker sets", [(s["id"], "%s, %s" % (
-                    s.get("title", ""), wording.plural(s.get("size", 0), "sticker"))) for s in result.get("sets") or []],
+                lists[:] = [PageList(self, "Your sticker sets", [
+                    (s["id"], "%s, %s" % (s.get("title", ""), wording.plural(s.get("size", 0), "sticker")))
+                    for s in result.get("sets") or []],
                     open_row=self.look_at_set, buttons=(("Look at it", self.look_at_set, "Enter"), ("Take away", take)),
                     empty="You have no sticker sets.")]
                 box.pack_start(lists[0], True, True, 0)
@@ -837,7 +838,8 @@ class SettingsPages:
     def look_at_set(self, number):
         def got(result):
             self.text_dialog(result.get("title", "Stickers"), "\n".join(
-                "%d: %s" % (n, wording.with_name(s.get("emoji", ""))) for n, s in enumerate(result.get("stickers") or [], 1)))
+                "%d: %s" % (n, wording.with_name(s.get("emoji", "")))
+                for n, s in enumerate(result.get("stickers") or [], 1)))
         self.ask({"@type": "getStickerSet", "set_id": number}, got)
 
     def new_sets(self):
@@ -880,10 +882,11 @@ class SettingsPages:
         def fill(box):
             self.add_words(box, "Folders stand above your chats. %s goes to them, %s to one by its number."
                            % (keys.shortcut("to_folders"), keys.shortcut("folder_number")))
-            lists[:] = [PageList(self, "Chat folders", items(), open_row=lambda k: number(k, self.edit_folder), buttons=(
-                ("Change...", lambda k: number(k, self.edit_folder), "Enter"), ("Up", lambda k: move(k, -1)),
-                ("Down", lambda k: move(k, 1)), ("Share...", lambda k: number(k, self.share_folder)),
-                ("Delete...", lambda k: number(k, self.delete_folder))))]
+            lists[:] = [PageList(
+                self, "Chat folders", items(), open_row=lambda k: number(k, self.edit_folder), buttons=(
+                    ("Change...", lambda k: number(k, self.edit_folder), "Enter"), ("Up", lambda k: move(k, -1)),
+                    ("Down", lambda k: move(k, 1)), ("Share...", lambda k: number(k, self.share_folder)),
+                    ("Delete...", lambda k: number(k, self.delete_folder))))]
             box.pack_start(lists[0], True, True, 0)
             self.add_button(box, "New folder...", lambda: self.edit_folder(0))
             self.add_button(box, "Folders Telegram suggests...", self.suggested_folders)
@@ -965,7 +968,8 @@ class SettingsPages:
                                                 "include_channels", "include_bots"))
             if kinds or not by_hand:
                 folder["excluded_chat_ids"] = (folder.get("excluded_chat_ids") or []) + [chat_id]
-            self.save_folder(number, folder, "Taken out of %s." % wording.text_of((folder.get("name") or {}).get("text")))
+            self.save_folder(number, folder,
+                             "Taken out of %s." % wording.text_of((folder.get("name") or {}).get("text")))
         self.ask({"@type": "getChatFolder", "chat_folder_id": number}, got)
 
     def delete_folder(self, number):

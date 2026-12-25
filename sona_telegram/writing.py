@@ -146,7 +146,7 @@ class Writing:
     def save_draft(self):
         """What is in the box, kept as the chat's draft."""
         chat_id = self.current_chat
-        if not chat_id or self.editing or self.model.can_write(chat_id):
+        if not chat_id or self.editing or self.model.can_write(chat_id) or self.model.saved_open():
             return
         formatted = entities.from_buffer(self.composer.get_buffer())
         old = self.model.draft(chat_id)
@@ -159,7 +159,7 @@ class Writing:
                      "content": {"@type": "draftMessageContentText", "text": formatted,
                                  "link_preview_options": {"@type": "linkPreviewOptions"}},
                      "effect_id": 0}
-        self.ask({"@type": "setChatDraftMessage", "chat_id": chat_id, "topic_id": self.sending_topic(),
+        self.ask({"@type": "setChatDraftMessage", "chat_id": chat_id, "topic_id": self.model.open_topic,
                   "draft_message": draft}, fail=False)
 
     def fill_box(self, formatted):
@@ -210,6 +210,8 @@ class Writing:
             said = "They have to be online once to start the secret chat."
         elif m.topic_closed(chat_id):
             said = "This topic is closed."
+        elif m.saved_open():
+            why, words = "saved", "Write in Saved Messages"
         elif m.is_bot(chat_id) and not (m.chats.get(chat_id) or {}).get("last_message"):
             why, words = "start", "Start the bot"
         self.why_not = why
@@ -235,6 +237,9 @@ class Writing:
         elif self.why_not == "start":
             self.ask({"@type": "sendBotStartMessage", "bot_user_id": self.model.user_of(chat_id),
                       "chat_id": chat_id, "parameter": ""}, done="Started.")
+        elif self.why_not == "saved":
+            self.open_chat(chat_id, topic={}, focus=False)
+            self.composer.grab_focus()
         else:
             self.mute(chat_id, 0 if self.model.is_muted(chat_id) else 366 * 86400)
 
@@ -273,7 +278,7 @@ class Writing:
         """Tells the others in the chat what you are doing."""
         if self.current_chat:
             self.app.client.request({"@type": "sendChatAction", "chat_id": self.current_chat,
-                                     "topic_id": self.sending_topic(), "business_connection_id": "",
+                                     "topic_id": self.model.open_topic, "business_connection_id": "",
                                      "action": {"@type": kind}})
 
     def update_send_button(self):
@@ -565,7 +570,8 @@ class Writing:
     def commands(self):
         """(command, about) of the bots in the open chat."""
         full = self.model.full_of(self.current_chat)
-        out = [(c.get("command", ""), c.get("description", "")) for c in (full.get("bot_info") or {}).get("commands") or []]
+        own = (full.get("bot_info") or {}).get("commands") or []
+        out = [(c.get("command", ""), c.get("description", "")) for c in own]
         for bot in full.get("bot_commands") or []:
             names = ((self.model.users.get(bot.get("bot_user_id")) or {}).get("usernames") or {}).get(
                 "active_usernames") or []
@@ -703,11 +709,6 @@ class Writing:
         return bool(was)
 
     # ----- sending -----
-    def sending_topic(self):
-        """The topic a message goes into; Saved Messages has none for that."""
-        topic = self.model.open_topic
-        return None if (topic or {}).get("@type") == "messageTopicSavedMessages" else topic
-
     def reply_object(self):
         if not self.reply_to:
             return None
@@ -718,15 +719,16 @@ class Writing:
 
     def send_content(self, content, plan=None, silent=False, done="Sent.", failed=None, topic=None, chat_id=0):
         """Sends one content, or a list of them as an album, to the open
-        chat. plan: a MessageSchedulingState."""
+        chat and topic, or to another chat. plan: a MessageSchedulingState."""
         options = {"@type": "messageSendOptions", "disable_notification": silent, "scheduling_state": plan}
-        query = {"chat_id": chat_id or self.current_chat, "topic_id": topic or self.sending_topic(),
-                 "reply_to": self.reply_object(), "options": options}
+        here = chat_id in (0, self.current_chat)
+        query = {"chat_id": chat_id or self.current_chat, "reply_to": self.reply_object() if here else None,
+                 "topic_id": topic or (self.model.open_topic if here else None), "options": options}
         if isinstance(content, list):
             query.update({"@type": "sendMessageAlbum", "input_message_contents": content})
         else:
             query.update({"@type": "sendMessage", "input_message_content": content})
-        if not self.editing:
+        if here and not self.editing:
             self.stop_reply_edit(quiet=True)
 
         def answer(result):

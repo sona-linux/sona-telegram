@@ -103,10 +103,10 @@ class Links:
                           "chat_id": chat_id, "parameter": link.get("start_parameter", "")})
             self.open_username(link.get("bot_username", ""), start)
         elif kind == "MessageDraft":
-            got = self.choose_chats("Send to", "_Choose", many=False, only=lambda c: not self.model.can_write(c))
-            if got:
-                self.open_chat(got[0])
+            def fill(chats, *_):
+                self.open_chat(chats[0])
                 self.fill_draft(link.get("text"))
+            self.where_to("Send to", "_Choose", fill)
         elif kind == "StickerSet":
             self.ask({"@type": "searchStickerSet", "name": link.get("sticker_set_name", ""), "ignore_cache": False},
                      lambda s: self.sticker_set_of({"content": {"sticker": {"set_id": s["id"]}}}))

@@ -11,7 +11,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import driver  # noqa: E402
-from standin_world import BOT, HELP, M, TALK, USERS  # noqa: E402
+from standin_world import ALICE, BOT, HELP, M, TALK, USERS  # noqa: E402
 
 
 def topics(r):
@@ -148,9 +148,76 @@ def bot(r):
                 "a press sends the words")
 
 
+def saved(r):
+    """Saved Messages, by the chat each was saved from."""
+    r.key("ctrl+0")
+    r.expect("FOCUS text|Message", "Saved Messages, empty")
+    r.key("alt+6")
+    r.both("SAY Saved Messages by chat", "SAY You saved nothing yet.", "Alt+6 there: nothing by chat yet")
+    r.key("Escape")
+    r.expect("FOCUS text|Message", "Escape: back in the message box")
+    r.type("Buy bread")
+    r.key("Return")
+    r.expect("SAY Sent.", "a note of your own")
+    r.open_chat("Alice Example")
+    for words in ("Great, see you Friday", "Hi Sam!"):
+        r.at(words, "Up")
+        r.key("alt+f")
+        r.expect("FOCUS list item|Saved Messages", "Forward: Saved Messages first")
+        r.key("space")
+        r.expect("SAY Chosen. 1 in all.", "chosen")
+        r.tab_to("button|Forward")
+        r.key("Return")
+        r.expect("SAY Forwarded", "saved")
+        r.settle()
+    r.key("ctrl+0")
+    r.expect("FOCUS list|Messages in Saved Messages", "all Saved Messages")
+    r.tab_to("button|More options", back=True)
+    r.choose("Saved Messages by chat", key="space")
+    r.expect("FOCUS list item|Saved from Alice Example. Hi Sam!", "the menu has it too: the newest first")
+    r.key("Down")
+    r.expect("FOCUS list item|My notes. Buy bread.", "your own notes")
+    r.choose("Pin")
+    r.requested("toggleSavedMessagesTopicIsPinned", lambda q: q["saved_messages_topic_id"] == 1 and q["is_pinned"],
+                "its menu pins it")
+    r.expect("SAY Pinned.", "said")
+    r.key("Up")
+    r.expect("FOCUS list item|Saved from Alice Example", "the other")
+    r.key("Return")
+    r.expect("FOCUS list|Messages in Saved from Alice Example", "Enter: what you saved from there")
+    r.requested("getSavedMessagesTopicHistory", lambda q: q["saved_messages_topic_id"] == ALICE, "only that")
+    r.expect("FOCUS list item|", "at the newest")
+    r.press_to("Up", "Great, see you Friday")
+    r.key("Return")
+    r.expect("SAY You can't write here.", "no replies there")
+    r.key("alt+t")
+    r.expect("SAY Saved from Alice Example, in Saved Messages", "Alt+T says where you are")
+    r.key("Escape")
+    r.expect("FOCUS list item|Saved from Alice Example", "Escape: the list, where you were")
+    r.key("Return")
+    r.expect("FOCUS list item|", "in again")
+    r.key("alt+d")
+    r.expect("FOCUS button|Write in Saved Messages", "a button in place of the message box")
+    r.key("space")
+    r.expect("FOCUS text|Message", "it takes you to all of them, to write")
+    r.key("alt+6")
+    r.expect("FOCUS list item|My notes, pinned", "the pinned one is the first now")
+    r.key("Down")
+    r.expect("FOCUS list item|Saved from Alice Example", "then the others")
+    r.choose("Delete...")
+    r.sure("Delete")
+    r.expect("FOCUS list item|My notes, pinned", "deleted: the keyboard is on the one beside")
+    r.requested("deleteSavedMessagesTopicHistory", lambda q: q["saved_messages_topic_id"] == ALICE, "at Telegram")
+    r.tab_to("button|All Saved Messages")
+    r.key("space")
+    r.expect("FOCUS list item|You: Buy bread.", "all of them again")
+    r.key("Escape")
+    r.on("list item|Saved Messages", "Escape: the chats")
+
+
 def run(r):
     r.open()
-    driver.through(r, topics, comments, long_chat, bot)
+    driver.through(r, topics, comments, long_chat, bot, saved)
 
 
 if __name__ == "__main__":

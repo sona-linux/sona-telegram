@@ -40,7 +40,8 @@ INFO_PLACES = ("info", "members")
 LEFT_PLACES = ("chats", "search", "results", "tabs", "settings", "left_buttons", "left")
 CHAT_PLACES = ("messages", "composer", "chat_search", "buttons", "right")
 OUTSIDE = ("login", "wait", "missing", "locked")
-LISTS = ("chats", "results", "settings", "messages", "media_types", "kind_buttons", "media_items", "members", "page_list")
+LISTS = ("chats", "results", "settings", "messages", "media_types", "kind_buttons", "media_items", "members",
+         "page_list")
 
 # (keys, action, what the help says). An empty help: said with another.
 WINDOW = [
@@ -65,7 +66,8 @@ WINDOW = [
     ("alt+2", "to_last_message", "go to the last message of the open chat"),
     ("alt+3", "to_unread", "go to the first unread message"),
     ("alt+5", "to_title", "go to the chat's name; Enter there opens its info"),
-    ("alt+6", "to_topics", "go to the topics of a group that has them"),
+    ("alt+6", "to_topics",
+     "go to the topics of a group that has them; in Saved Messages, to what you saved from each chat"),
     ("alt+d", "to_composer", "go to the message box, and back to the messages"),
     ("alt+t", "say_chat", "say which chat is open, and whether they are there"),
     ("alt+Left", "back", "back to where you were"),
@@ -334,7 +336,8 @@ Typing: what you type goes into the message box.
 IN THE MESSAGE BOX
 %s
 Page Up at the start of the box, and Page Down at its end: go to the messages.
-Tab: takes a suggestion, while you type a name after @, an emoji after a colon, or a command after a slash.
+Tab: takes a suggestion, while you type a name after @, an emoji after a colon, or a command after a slash. The Down arrow goes to the next one.
+A bot can find things for you: type its name and some words, like @gif cat, @pic sunset, @wiki Texas or @youtube piano. What it finds comes as suggestions, and Tab sends the one you are on.
 
 IN A CHAT, ANYWHERE
 %s

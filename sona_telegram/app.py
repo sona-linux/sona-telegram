@@ -232,6 +232,7 @@ class App(Gtk.Application):
                 self.loaded.add("me")
                 self.client.request({"@type": "createPrivateChat", "user_id": self.model.me, "force": False},
                                     lambda _r: None)
+                self.client.request({"@type": "getContacts"}, self.model.keep_contacts)
             if result.get("@type") == "ok" and key in self.loaded:
                 GLib.timeout_add(300, lambda: self.client.request(query, answer) and False)
         self.client.request(query, answer)

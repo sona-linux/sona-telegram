@@ -21,8 +21,8 @@ class People:
     def with_contacts(self, then):
         """then(ids of your contacts)."""
         def got(result):
-            self.contacts = result.get("user_ids") or []
-            then(self.contacts)
+            self.model.keep_contacts(result)
+            then(self.model.contacts)
         self.ask({"@type": "getContacts"}, got)
 
     def contact_entries(self, user_id):
@@ -250,11 +250,13 @@ class People:
             m.is_forum(chat_id) and ("Topics", self.key_to_topics, keys.shortcut("to_topics")),
             m.is_forum(chat_id) and ("Show as topics" if not c.get("view_as_topics") else "Show as one chat",
                                      lambda: self.view_as_topics(chat_id, not c.get("view_as_topics"))),
+            me and ("Saved Messages by chat", self.open_saved, keys.shortcut("to_topics")),
             self.pinned and ("Pinned messages...", self.all_pinned),
             c.get("has_scheduled_messages") and ("Reminders" if me else "Scheduled messages", self.open_scheduled),
             not m.open_topic and ("Go to a day...", self.go_to_day), None,
             runs and ("Manage the %s..." % m.kind(chat_id), lambda: self.open_manage(chat_id)),
-            not m.is_private(chat_id) and m.may_invite(chat_id) and ("Add members...", lambda: self.add_members(chat_id)),
+            not m.is_private(chat_id) and m.may_invite(chat_id) and (
+                "Add members...", lambda: self.add_members(chat_id)),
             (c.get("pending_join_requests") or {}).get("total_count") and (
                 "Who wants to join", lambda: self.join_requests(chat_id)),
             person and ("Change the contact..." if user.get("is_contact") else "Add to contacts...",

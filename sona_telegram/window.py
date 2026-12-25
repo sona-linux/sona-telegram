@@ -421,6 +421,8 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
             self.stop_reply_edit()
         elif (self.model.open_topic or {}).get("@type") == "messageTopicForum":
             self.open_topics(self.current_chat, leave=True)
+        elif self.model.saved_open():
+            self.open_saved(leave=True)
         elif self.model.open_topic and self.trail_at > 0:
             self.key_back()
         else:
@@ -497,7 +499,8 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
         self.lock_entry.set_visibility(False)
         self.lock_entry.set_input_purpose(Gtk.InputPurpose.PASSWORD)
         self.lock_entry.get_accessible().set_name("Passcode")
-        self.lock_entry.get_accessible().set_description("Sona Telegram is locked. Type your passcode, and press Enter.")
+        self.lock_entry.get_accessible().set_description(
+            "Sona Telegram is locked. Type your passcode, and press Enter.")
         self.lock_entry.connect("activate", lambda *_: self.unlock())
         lab = label("Passcode:", wrap=False)
         lab.set_mnemonic_widget(self.lock_entry)
@@ -541,9 +544,9 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
         self.logged_in()
 
     def forgot_passcode(self):
-        if self.question("Log out of Telegram on this computer?", "Nobody can look up your passcode, you neither. When you "
-                         "log out and in again, with your phone number, Sona Telegram has none any more. Your chats "
-                         "stay on Telegram.", (("_Log out", 1),)):
+        if self.question("Log out of Telegram on this computer?", "Nobody can look up your passcode, you neither. When "
+                         "you log out and in again, with your phone number, Sona Telegram has none any more. Your "
+                         "chats stay on Telegram.", (("_Log out", 1),)):
             self.app.log_out()
 
     def lock_when_away(self):
@@ -647,6 +650,9 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
         self.topic_changed(chat_id, topic_id)
         if chat_id == self.current_chat and self.model.open_topic:
             self.update_header()
+
+    def came_saved(self, topic_id):
+        self.saved_changed(topic_id)
 
     def came_bar(self, chat_id):
         if chat_id == self.current_chat:

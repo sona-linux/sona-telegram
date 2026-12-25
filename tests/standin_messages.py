@@ -15,6 +15,7 @@ class Messages:
     def start_messages(self):
         self.topics = world.topics()
         self.scheduled = {}
+        self.saved_pinned, self.saved_told = set(), False
         self.first_history = set()      # the chats whose history was asked for
         self.sticker_sets = world.sticker_sets()
         self.favorite_stickers = [world.sticker(540, "\u2764")]
@@ -277,6 +278,8 @@ class Messages:
         self.said[chat_id] = self.positions(chat_id)
         (send or self.send)("updateChatLastMessage", chat_id=chat_id, last_message=self.last(chat_id),
                             positions=self.said[chat_id])
+        if chat_id == ME and self.saved_told:
+            self.tell_saved(self.saved_from(m), send or self.send)
 
     # ----- sending -----
     def file_of(self, given, fallback="file"):
@@ -366,6 +369,8 @@ class Messages:
             extra["topic_id"] = q["topic_id"]
         elif chat_id == USERS:
             extra["topic_id"] = {"@type": "messageTopicForum", "forum_topic_id": world.GENERAL}
+        elif chat_id == ME:
+            extra["topic_id"] = {"@type": "messageTopicSavedMessages", "saved_messages_topic_id": self.saved_from(extra)}
         plan = (q.get("options") or {}).get("scheduling_state")
         sender = NEWS if chat_id == NEWS else ME
         done = msg(new, chat_id, sender, content, 0, True, is_channel_post=chat_id == NEWS,
@@ -601,6 +606,42 @@ class Messages:
         gone = [m["id"] for m in self.messages[USERS]
                 if (m.get("topic_id") or {}).get("forum_topic_id") == q["forum_topic_id"]]
         self.do_deleteMessages({"chat_id": USERS, "message_ids": gone})
+
+    # ----- Saved Messages, by where they are from -----
+    def saved_from(self, m):
+        """The number of the topic that a saved message is in."""
+        return ((m.get("forward_info") or {}).get("origin") or {}).get("sender_user_id", ME)
+
+    def saved_in(self, number):
+        return [m for m in self.messages.get(ME, []) if m["topic_id"]["saved_messages_topic_id"] == number]
+
+    def tell_saved(self, number, send=None):
+        there = self.saved_in(number)
+        order = there[-1]["id"] + (number in self.saved_pinned) * (1 << 50) if there else 0
+        (send or self.after)("updateSavedMessagesTopic", topic={
+            "@type": "savedMessagesTopic", "id": number, "is_pinned": number in self.saved_pinned,
+            "type": {"@type": "savedMessagesTopicTypeMyNotes"} if number == ME else
+            {"@type": "savedMessagesTopicTypeSavedFromChat", "chat_id": number},
+            "order": str(order), "last_message": there[-1] if there else None})
+
+    def do_loadSavedMessagesTopics(self, q):
+        if self.saved_told:
+            raise self.error(404, "Not Found")
+        self.saved_told = True
+        for number in {m["topic_id"]["saved_messages_topic_id"] for m in self.messages.get(ME, [])}:
+            self.tell_saved(number, self.send)
+
+    def do_getSavedMessagesTopicHistory(self, q):
+        return self.history(q, self.saved_in(q["saved_messages_topic_id"]))
+
+    def do_toggleSavedMessagesTopicIsPinned(self, q):
+        (self.saved_pinned.add if q["is_pinned"] else self.saved_pinned.discard)(q["saved_messages_topic_id"])
+        self.tell_saved(q["saved_messages_topic_id"])
+
+    def do_deleteSavedMessagesTopicHistory(self, q):
+        number = q["saved_messages_topic_id"]
+        self.do_deleteMessages({"chat_id": ME, "message_ids": [m["id"] for m in self.saved_in(number)]})
+        self.tell_saved(number)
 
     # ----- links -----
     def do_getInternalLinkType(self, q):

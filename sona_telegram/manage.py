@@ -239,7 +239,8 @@ class Manage:
     def switch_topics(self, chat_id, on):
         def switch(number):
             self.ask({"@type": "toggleSupergroupIsForum", "supergroup_id": number, "is_forum": on,
-                      "has_forum_tabs": False, "has_forum_sidebar": False}, done="Topics are %s." % ("on" if on else "off"))
+                      "has_forum_tabs": False, "has_forum_sidebar": False},
+                     done="Topics are %s." % ("on" if on else "off"))
         sid = self.model.type_of(chat_id).get("supergroup_id")
         if sid:
             switch(sid)

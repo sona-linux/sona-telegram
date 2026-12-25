@@ -308,7 +308,7 @@ class Sending:
 
     def send_found(self, chat_id, query_id, result_id, done="Sent.", hide=False, failed=None):
         """Sends one of the things that a bot found."""
-        query = {"@type": "sendInlineQueryResultMessage", "chat_id": chat_id, "topic_id": self.sending_topic(),
+        query = {"@type": "sendInlineQueryResultMessage", "chat_id": chat_id, "topic_id": self.model.open_topic,
                  "reply_to": self.reply_object(), "options": {"@type": "messageSendOptions"}, "query_id": query_id,
                  "result_id": result_id, "hide_via_bot": hide}
         self.stop_reply_edit(quiet=True)

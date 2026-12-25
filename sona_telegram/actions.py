@@ -225,11 +225,11 @@ class Actions:
             return []
         name = self.model.user(user_id)
         runs = self.model.may(chat_id, "can_restrict_members")
+        clean = self.model.may(chat_id, "can_delete_messages") and self.model.type_of(chat_id).get("supergroup_id")
         return [("Write to " + name, lambda: self.write_to(user_id)),
                 (name + "'s info", lambda: self.open_user_info(user_id)), None,
                 runs and ("Remove %s from the group..." % name, lambda: self.remove_member(chat_id, user_id)),
-                self.model.may(chat_id, "can_delete_messages") and self.model.type_of(chat_id).get("supergroup_id") and (
-                    "Delete all messages from %s..." % name, lambda: self.delete_all_from(chat_id, user_id))]
+                clean and ("Delete all messages from %s..." % name, lambda: self.delete_all_from(chat_id, user_id))]
 
     def delete_all_from(self, chat_id, user_id):
         name = self.model.user(user_id)
@@ -505,17 +505,15 @@ class Actions:
                             "position": entities.units(text[:start])})
 
     def reply_elsewhere(self, m):
-        got = self.choose_chats("Reply in another chat", "_Choose", many=False,
-                                only=lambda c: not self.model.can_write(c))
-        if not got:
-            return
-        who = wording.sender_words(m, self.model)
-        self.open_chat(got[0])
-        self.reply_to = m["id"]
-        self.reply_chat = m["chat_id"]
-        self.show_state("Replying to %s: %s" % (who, wording.shorten(self.full_text(m), 60)),
-                       "Message, replying to " + who)
-        GLib.idle_add(lambda: self.composer.grab_focus() and False)
+        def go(chats, *_):
+            who = wording.sender_words(m, self.model)
+            self.open_chat(chats[0])
+            self.reply_to = m["id"]
+            self.reply_chat = m["chat_id"]
+            self.show_state("Replying to %s: %s" % (who, wording.shorten(self.full_text(m), 60)),
+                           "Message, replying to " + who)
+            GLib.idle_add(lambda: self.composer.grab_focus() and False)
+        self.where_to("Reply in another chat", "_Choose", go)
 
     def open_thread(self, m):
         """The comments of a post, or the replies to a message."""
@@ -548,24 +546,20 @@ class Actions:
         if any(not self.allowed(m).get("can_be_forwarded", True) for m in found[:20]):
             self.announce("This chat does not let its messages be forwarded.")
             return
-        got = self.choose("Forward %s" % (wording.plural(len(found), "message") if len(found) > 1 else "to"),
-                          self.chat_items(lambda c: not self.model.can_write(c)), "_Forward", many=True,
-                          comment="Your words with it", name="Chats",
-                          checks=[("copy", "Without saying whose it is")])
-        if not got or not got[0]:
-            self.focus_messages()
-            return
-        chats, said, checks = got
-        for chat_id in chats:
-            if said:
-                self.app.client.request({"@type": "sendMessage", "chat_id": chat_id, "input_message_content": {
-                    "@type": "inputMessageText", "text": self.parsed(said)}})
-            self.ask({"@type": "forwardMessages", "chat_id": chat_id, "from_chat_id": found[0]["chat_id"],
-                      "message_ids": sorted(m["id"] for m in found), "options": {"@type": "messageSendOptions"},
-                      "send_copy": checks["copy"], "remove_caption": False})
-        self.stop_choosing_messages(quiet=True)
-        self.announce("Forwarded to %s." % (self.model.chat(chats[0]) if len(chats) == 1
-                                            else wording.plural(len(chats), "chat")))
+
+        def go(chats, said, checks):
+            for chat_id in chats:
+                if said:
+                    self.app.client.request({"@type": "sendMessage", "chat_id": chat_id, "input_message_content": {
+                        "@type": "inputMessageText", "text": self.parsed(said)}})
+                self.ask({"@type": "forwardMessages", "chat_id": chat_id, "from_chat_id": found[0]["chat_id"],
+                          "message_ids": sorted(m["id"] for m in found), "options": {"@type": "messageSendOptions"},
+                          "send_copy": checks["copy"], "remove_caption": False})
+            self.announce("Forwarded to %s." % (self.model.chat(chats[0]) if len(chats) == 1
+                                                else wording.plural(len(chats), "chat")))
+        if self.where_to("Forward %s" % (wording.plural(len(found), "message") if len(found) > 1 else "to"), "_Forward",
+                         go, many=True, comment="Your words with it", checks=[("copy", "Without saying whose it is")]):
+            self.stop_choosing_messages(quiet=True)
         self.focus_messages()
 
     def key_delete(self):
@@ -757,13 +751,14 @@ class Actions:
         this chat, or of one that you choose."""
         bot = self.model.users.get(m.get("via_bot_user_id") or (m.get("sender_id") or {}).get("user_id")) or {}
         name = ((bot.get("usernames") or {}).get("active_usernames") or [""])[0]
-        if (what.get("target_chat") or {}).get("@type") == "targetChatChosen":
-            got = self.choose_chats("For which chat", "_Choose", many=False, only=lambda c: not self.model.can_write(c))
-            if not got:
-                self.focus_messages()
-                return
-            self.open_chat(got[0])
-        self.start_inline(name, what.get("query", ""))
+
+        def go(chats, *_):
+            self.open_chat(chats[0])
+            self.start_inline(name, what.get("query", ""))
+        if (what.get("target_chat") or {}).get("@type") != "targetChatChosen":
+            self.start_inline(name, what.get("query", ""))
+        elif not self.where_to("For which chat", "_Choose", go):
+            self.focus_messages()
 
     def button_answered(self, result):
         if result.get("text"):
