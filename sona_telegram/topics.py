@@ -41,8 +41,9 @@ class Topics:
             return
         self.open_topics(self.current_chat)
 
-    def open_topics(self, chat_id):
-        """The list of a group's topics, as a page."""
+    def open_topics(self, chat_id, leave=False):
+        """The list of a group's topics, as a page. With leave, the open
+        topic is closed: you come from it, and go on to the chats."""
         def got(result):
             known = self.model.topics.setdefault(chat_id, {})
             order = []
@@ -51,7 +52,10 @@ class Topics:
                 known[tid] = t
                 order.append(tid)
             manage = self.model.may(chat_id, "can_manage_topics")
-            here = (self.model.open_topic or {}).get("forum_topic_id")
+            here = (self.model.open_topic or {}).get("forum_topic_id") if self.current_chat == chat_id else None
+            if leave and self.current_chat == chat_id:
+                self.leave_chat()
+                self.show_right("none")
 
             def go(tid):
                 self.open_chat(chat_id, topic={"@type": "messageTopicForum", "forum_topic_id": tid})

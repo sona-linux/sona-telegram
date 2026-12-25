@@ -237,7 +237,7 @@ class Window(ChatList, ChatView, Writing, Sending, Playing, Actions, Links, Page
         elif page == "info":
             self.info_text.grab_focus()
         elif page == "page" and self.page_body is not None:
-            self.focus_in(self.page_body, None)
+            self.focus_in(self.page_body)
         else:
             self.back_to_left()
 
@@ -270,7 +270,7 @@ class Window(ChatList, ChatView, Writing, Sending, Playing, Actions, Links, Page
             return focus is w or focus.is_ancestor(w)
         for w, name in ((self.filter, "search"), (self.chat_list, "chats"), (self.results, "results"),
                         (self.settings_list, "settings"), (self.folder_tabs, "tabs"), (self.bottom_tabs, "tabs"),
-                        (self.left_place, "left"),
+                        (self.choosing_buttons, "left_buttons"), (self.left_place, "left"),
                         (self.message_list, "messages"), (self.composer, "composer"),
                         (self.search_entry, "chat_search")):
             if inside(w):
@@ -416,7 +416,7 @@ class Window(ChatList, ChatView, Writing, Sending, Playing, Actions, Links, Page
         elif self.reply_to or self.editing:
             self.stop_reply_edit()
         elif (self.model.open_topic or {}).get("@type") == "messageTopicForum":
-            self.open_topics(self.current_chat)
+            self.open_topics(self.current_chat, leave=True)
         elif self.model.open_topic and self.trail_at > 0:
             self.key_back()
         else:
@@ -720,6 +720,9 @@ class Window(ChatList, ChatView, Writing, Sending, Playing, Actions, Links, Page
     def on_active(self, *_):
         self.last_used = time.monotonic()
         self.app.check_online()
+        if self.is_active():
+            # A screen reader says where the keyboard is again.
+            self.on_focus(self, self.get_focus())
         if self.is_active() and self.current_chat and self.page() == "chat":
             row = self.message_list.get_selected_row()
             if row is not None and row.key:

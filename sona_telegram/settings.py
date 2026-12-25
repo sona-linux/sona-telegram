@@ -417,12 +417,12 @@ class SettingsPages:
             if name == "AllowFindingByPhoneNumber":
                 return
             if who != EVERYBODY:
-                self.add_button(box, "Always: %s..." % (wording.user_list(always, self.model) or "nobody besides"),
-                                lambda: people("Always", always, lambda ids: save(
+                self.add_button(box, "Always allow: %s..." % (wording.user_list(always, self.model) or "nobody chosen"),
+                                lambda: people("Always allow", always, lambda ids: save(
                                     who, ids, [i for i in never if i not in ids])))
             if who != NOBODY:
-                self.add_button(box, "Never: %s..." % (wording.user_list(never, self.model) or "nobody"),
-                                lambda: people("Never", never, lambda ids: save(
+                self.add_button(box, "Never allow: %s..." % (wording.user_list(never, self.model) or "nobody chosen"),
+                                lambda: people("Never allow", never, lambda ids: save(
                                     who, [i for i in always if i not in ids], ids)))
         self.open_page(question, fill)
 

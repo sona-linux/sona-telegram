@@ -459,6 +459,14 @@ class ChatView:
             self.loading_older = False
             if not got or not added:
                 self.older_done = True
+            row = self.message_list.get_selected_row()
+            if added and row is not None and not row.key and row.place[0] < oldest:
+                # You were on the line of a day, which went up to that day's
+                # first message: you stay where you were.
+                here = self.message_rows[oldest]
+                self.message_list.select_row(here)
+                if row.is_focus():
+                    here.grab_focus()
             step, self.then_step = self.then_step, 0
             if step and added:
                 self.row_step(step)
@@ -498,10 +506,10 @@ class ChatView:
         self.load(0, 0, PAGE, loaded)
 
     # ----- rows -----
-    def words_of(self, message):
+    def words_of(self, message, when=True):
         always = self.app.settings["senders"] != "groups"
         chat_id = message.get("chat_id")
-        words = self.model.message_words(message, sender=always or not self.model.is_private(chat_id))
+        words = self.model.message_words(message, sender=always or not self.model.is_private(chat_id), when=when)
         if self.chosen_messages is not None and message["id"] in self.chosen_messages:
             words = "Chosen: " + words
         return words
@@ -724,7 +732,7 @@ class ChatView:
         if m.get("is_outgoing"):
             return
         if self.app.settings["read_open"] and self.app.settings["speak"] != "off":
-            self.announce(self.words_of(m))
+            self.announce(self.words_of(m, when=False))
         if self.newer_done:
             self.mark_read(m["id"])
 
@@ -768,8 +776,11 @@ class ChatView:
             self.go_to_message(m["id"])
 
     # ----- going to a message -----
-    def go_to_message(self, message_id):
-        if self.focus_message(message_id):
+    def go_to_message(self, message_id, since=0):
+        """The keyboard to a message, which is loaded first if need be.
+        With since, to the first message from that moment on instead:
+        message_id is the last one before it."""
+        if not since and self.focus_message(message_id):
             return
         # Not loaded yet: what is loaded goes, and the messages around it come.
         self.turn += 1
@@ -782,6 +793,12 @@ class ChatView:
         def loaded(_added, _got):
             self.message_list.set_can_focus(False)
             self.newer_done = self.has_newest()
+            if since and self.message_rows:
+                after = [m["id"] for m in self.model.sorted_messages() if m.get("date", 0) >= since]
+                self.focus_message(after[0] if after else max(self.message_rows))
+                if not after:
+                    self.announce("There is nothing from that day on. This is the last message before it.")
+                return
             if not self.focus_message(message_id):
                 self.announce("That message is not in the chat any more.")
                 if self.message_rows:

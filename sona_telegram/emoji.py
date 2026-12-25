@@ -13,6 +13,8 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gio, GLib, Gtk  # noqa: E402,F401  (Gtk brings its resources)
 
+from .widgets import Said  # noqa: E402
+
 RESOURCE = "/org/gtk/libgtk/emoji/en.data"
 COMMON = "😀😃😄😁😆😅😂🙂🙃😉😊😇🥰😍😘😋😜🤔😐😴😎😢😭😡👍👎👏🙏💪👋❤️🎉🔥✨✅❌"
 
@@ -47,21 +49,32 @@ def find(letters, limit=40):
     ranked = []
     for n, (text, name, words) in enumerate(load()):
         plain = name.replace("-", " ")
+        common = text.replace("\ufe0f", "") in COMMON
         if plain == letters:
             rank = 0
-        elif plain.startswith(letters):
-            rank = 1
-        elif any(w.startswith(letters) for w in plain.split()):
+        elif common and plain.endswith(" " + letters):
+            rank = 1                # red heart, for heart
+        elif common and letters in words:
             rank = 2
-        elif any(w == letters for w in words):
+        elif plain.startswith(letters):
             rank = 3
-        elif any(w.startswith(letters) for w in words):
+        elif any(w.startswith(letters) for w in plain.split()):
             rank = 4
+        elif letters in words:
+            rank = 5
+        elif any(w.startswith(letters) for w in words):
+            rank = 6
         else:
             continue
         ranked.append((rank, n, text, name))
     ranked.sort()
     return [(text, name) for _r, _n, text, name in ranked[:limit]]
+
+
+def words(text, name="", more=""):
+    """An emoji as the words of a row or a menu entry: its name is said."""
+    name = name or name_of(text)
+    return Said("%s %s%s" % (text, name, more), name + more) if name else text + more
 
 
 def name_of(text):

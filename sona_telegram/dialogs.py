@@ -160,13 +160,14 @@ class Dialogs:
         return out
 
     def choose(self, title, items, ok="_OK", many=False, comment="", chosen=(), name="Choose", more=None,
-               checks=()):
+               checks=(), rank=None):
         """Some of a list of (key, words), or None. With many, Space
         chooses several; otherwise Enter takes the one it is on. comment:
         the name of a box for words to go with it. more(words, add): asks
-        Telegram for others while you search. checks: (key, words) of boxes
-        to tick. Returns keys; with a comment or checks (keys, words,
-        {check: on})."""
+        Telegram for others while you search. rank(words): the keys that
+        fit, the best first, instead of those with the words in them.
+        checks: (key, words) of boxes to tick. Returns keys; with a comment
+        or checks (keys, words, {check: on})."""
         d, box = self.new_dialog(title, ok)
         d.set_default_size(460, 520)
         find = Gtk.SearchEntry()
@@ -176,7 +177,7 @@ class Dialogs:
         lst.set_selection_mode(Gtk.SelectionMode.BROWSE)
         lst.get_accessible().set_name(name)
         picked = set(chosen)
-        words_of = {}
+        words_of, place_of, best = {}, {}, {}
         box.pack_start(find, False, False, 0)
         box.pack_start(scrolled(lst), True, True, 0)
         count = label("")
@@ -195,12 +196,14 @@ class Dialogs:
             box.pack_start(ticks[key], False, False, 0)
 
         def redo(row):
-            row.set_text(words_of[row.key] + (", chosen" if row.key in picked else ""))
+            words = words_of[row.key]
+            row.set_text(words + ", chosen" if row.key in picked else words)
 
         def add(key, words):
             if key in words_of:
                 return
             words_of[key] = words
+            place_of[key] = len(place_of)
             row = TextRow(key, words)
             redo(row)
             row.show_all()
@@ -208,7 +211,12 @@ class Dialogs:
 
         def shown(row):
             typed = find.get_text().strip().lower()
-            return not typed or typed in words_of[row.key].lower() or row.key in picked
+            if not typed or row.key in picked:
+                return True
+            return row.key in best if rank else typed in words_of[row.key].lower()
+
+        def place(row):
+            return best.get(row.key, len(best)), place_of[row.key]
 
         def toggle(row):
             if row is None:
@@ -248,8 +256,12 @@ class Dialogs:
             return False
 
         def searched(*_):
-            lst.invalidate_filter()
             typed = find.get_text().strip()
+            if rank:
+                best.clear()
+                best.update({k: n for n, k in enumerate(rank(typed) if typed else [])})
+                lst.invalidate_sort()
+            lst.invalidate_filter()
             if typed:
                 self.announce("%d found." % sum(1 for r in lst.get_children() if shown(r)))
                 if more:
@@ -267,6 +279,8 @@ class Dialogs:
         for one, words in items:
             add(one, words)
         lst.set_filter_func(shown)
+        if rank:
+            lst.set_sort_func(lambda a, b: (place(a) > place(b)) - (place(a) < place(b)))
         lst.connect("row-activated", activated)
         lst.connect("key-press-event", key)
         find.connect("search-changed", searched)

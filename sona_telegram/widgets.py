@@ -31,6 +31,15 @@ def read_only_text(name, text):
     return tv, sc
 
 
+class Said(str):
+    """Words to show, with others for the screen reader: an emoji and its
+    name are shown, and only the name is said, not the same thing twice."""
+    def __new__(cls, shown, said):
+        words = super().__new__(cls, shown)
+        words.said = said
+        return words
+
+
 class TextRow(Gtk.ListBoxRow):
     def __init__(self, key, text):
         super().__init__()
@@ -45,7 +54,7 @@ class TextRow(Gtk.ListBoxRow):
     def set_text(self, text):
         self.text = text
         self.lab.set_text(text)
-        self.get_accessible().set_name(text)
+        self.get_accessible().set_name(getattr(text, "said", text))
 
 
 def describe(widget, shortcut="", about=""):

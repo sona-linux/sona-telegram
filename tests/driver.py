@@ -42,7 +42,8 @@ SETTLED = 0.08          # no new line in the log for so long: a key is dealt wit
 API_ANSWER = {"api_id": 12345, "api_hash": "0123456789abcdef0123456789abcdef"}
 # What GTK says that is not about this program: no accessibility bus here,
 # no icon theme, no settings daemon.
-FINE = ("atk-bridge", "dconf", "GSettings", "icon theme", "Theme parsing", "accessibility bus", "canberra")
+FINE = ("atk-bridge", "dconf", "GSettings", "icon theme", "Theme parsing", "accessibility bus", "canberra",
+        "WIDGET_REALIZED_FOR_EVENT")       # (the last: GTK's file dialog, when a typed name is taken)
 
 
 class ApiStandin(http.server.BaseHTTPRequestHandler):
@@ -445,9 +446,15 @@ class Run:
         self.press_to("shift+Tab" if back else "Tab", name, limit, "Tab reaches " + name)
 
     def press(self, name):
-        """The button with this name in the row the keyboard is in."""
-        for key in ("Left",) * 12:
-            self.key(key)
+        """The button with this name in the row the keyboard is in, or in
+        the one after the list it is in."""
+        if not self.last_focus().startswith("button|"):
+            self.key("Tab")
+        while name not in self.last_focus():
+            before = self.last_focus()
+            self.key("Left")
+            if self.last_focus() == before:
+                break
         self.press_to("Right", "button|" + name, 12)
         self.key("space")
 
@@ -461,15 +468,25 @@ class Run:
     def open_chat(self, name):
         self.to_chat(name)
         self.key("Return")
-        self.expect("PAGE chat", "opened " + name)
+        self.expect("FOCUS list|Messages in " + name.split(",")[0], "opened " + name)
         self.expect("FOCUS list item|", "a message has the keyboard")
+
+    def settings_page(self, name):
+        """Opens a page of the settings, from anywhere."""
+        self.key("ctrl+comma")
+        self.key("Home")
+        self.press_to("Down", "list item|" + name, 14)
+        self.key("Return")
+        self.expect("TITLE " + name, "the settings page " + name)
 
     def choose(self, *names, key="Menu"):
         """Opens the menu here, and chooses an entry of it, or of a menu
-        in it."""
+        in it. Without a key, a menu is open already."""
         if key:
             self.key(key)
-        self.expect("FOCUS menu item|", "a menu")
+            self.expect("FOCUS menu item|", "a menu")
+        elif not self.last_focus().startswith("menu item|"):
+            fail("no menu is open, the keyboard is on %r" % self.last_focus())
         for n, name in enumerate(names):
             for _ in range(40):
                 if self.last_focus().startswith("menu item|" + name):

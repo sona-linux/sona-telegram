@@ -8,6 +8,7 @@ import time
 from . import keys, menus, wording
 from .pages import PageList
 
+FIRST_MESSAGE = 1 << 20         # the lowest number a chat's message can have on Telegram
 DELETE_AFTER = [(0, "Never"), (86400, "After 1 day"), (604800, "After 1 week"), (2592000, "After 1 month")]
 
 
@@ -237,7 +238,7 @@ class People:
                                      lambda: self.view_as_topics(chat_id, not c.get("view_as_topics"))),
             self.pinned and ("Pinned messages...", self.all_pinned),
             c.get("has_scheduled_messages") and ("Reminders" if me else "Scheduled messages", self.open_scheduled),
-            ("Go to a day...", self.go_to_day), None,
+            not m.open_topic and ("Go to a day...", self.go_to_day), None,
             runs and ("Manage the %s..." % m.kind(chat_id), lambda: self.open_manage(chat_id)),
             not m.is_private(chat_id) and m.may_invite(chat_id) and ("Add members...", lambda: self.add_members(chat_id)),
             (c.get("pending_join_requests") or {}).get("total_count") and (
@@ -294,10 +295,21 @@ class People:
             return
         day = wording.parse_day(got["day"])
         stamp = int(time.mktime(day.timetuple()))
+        turn = self.turn
 
-        def found(m):
-            self.go_to_message(m["id"])
-        self.ask({"@type": "getChatMessageByDate", "chat_id": self.current_chat, "date": stamp}, found)
+        def found(result):
+            """The last message before that day; 404 when there is none:
+            then the chat began on that day, or later."""
+            if turn != self.turn:
+                return
+            if result.get("@type") == "message":
+                self.go_to_message(result["id"], since=stamp)
+            elif result.get("code") == 404:
+                self.go_to_message(FIRST_MESSAGE, since=stamp)
+            else:
+                self.announce(wording.error_words(result))
+        self.app.client.request({"@type": "getChatMessageByDate", "chat_id": self.current_chat, "date": stamp - 1},
+                                found)
 
     # ----- scheduled messages -----
     def open_scheduled(self):

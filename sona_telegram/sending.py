@@ -202,15 +202,14 @@ class Sending:
 
     def emoji_items(self):
         recent = [e for e in self.app.settings["recent_emoji"].split() if e]
-        known = [(e, "%s %s" % (e, emoji.name_of(e))) for e in recent]
-        return known + [(e, "%s %s" % (e, name)) for e, name, _words in emoji.load() if e not in recent]
+        return [(e, emoji.words(e)) for e in recent] + [
+            (e, emoji.words(e, name)) for e, name, _words in emoji.load() if e not in recent]
 
     def choose_emoji(self, title, ok="_OK", items=None):
         """One emoji, or None."""
-        def more(typed, add):
-            for e, name in emoji.find(typed):
-                add(e, "%s %s" % (e, name))
-        got = self.choose(title, items or self.emoji_items(), ok, name="Emoji", more=None if items else more)
+        def rank(typed):
+            return [e for e, _name in emoji.find(typed, 200)]
+        got = self.choose(title, items or self.emoji_items(), ok, name="Emoji", rank=None if items else rank)
         if not got:
             return None
         recent = [e for e in self.app.settings["recent_emoji"].split() if e and e != got[0]]
@@ -253,7 +252,7 @@ class Sending:
             self.announce("There are no stickers here yet.")
             self.composer.grab_focus()
             return
-        items = [(n, "%s, %d of %d" % (wording.with_name(s.get("emoji", "")), n + 1, len(stickers)))
+        items = [(n, emoji.words(s.get("emoji", ""), more=", %d of %d" % (n + 1, len(stickers))))
                  for n, s in enumerate(stickers)]
         got = self.choose(title, items, "_Send", name="Stickers")
         self.composer.grab_focus()

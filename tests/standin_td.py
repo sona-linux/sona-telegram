@@ -40,7 +40,7 @@ from standin_account import Account  # noqa: E402
 from standin_chats import Chats  # noqa: E402
 from standin_messages import Messages  # noqa: E402
 from standin_people import People  # noqa: E402
-from standin_world import API_ID, CODE, ME, PASSWORD, PHONE  # noqa: E402
+from standin_world import API_ID, CODE, ME, PASSWORD, PHONE, RECOVERY  # noqa: E402
 
 READY = "authorizationStateReady"
 SCHEMA = tl.read()
@@ -169,7 +169,21 @@ class Standin(Chats, Messages, People, Account):
     def do_checkAuthenticationCode(self, q):
         if q.get("code") != CODE:
             raise TdError(400, "PHONE_CODE_INVALID")
-        self.auth("authorizationStateWaitPassword", password_hint="a fruit", has_recovery_email_address=False)
+        self.wait_password()
+
+    def wait_password(self, pattern=""):
+        self.auth("authorizationStateWaitPassword", password_hint="a fruit", has_recovery_email_address=True,
+                  has_passport_data=False, recovery_email_address_pattern=pattern)
+
+    def do_requestAuthenticationPasswordRecovery(self, q):
+        self.wait_password("s***@example.com")
+
+    def do_recoverAuthenticationPassword(self, q):
+        if q.get("recovery_code") != RECOVERY:
+            raise TdError(400, "CODE_INVALID")
+        if self.marker():
+            open(self.marker(), "w").close()
+        self.ready()
 
     def do_checkAuthenticationPassword(self, q):
         if q.get("password") != PASSWORD:

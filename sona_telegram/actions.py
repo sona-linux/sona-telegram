@@ -71,6 +71,9 @@ class Actions:
         something with it are there."""
         m = self.selected_message()
         can = self.properties.get(m["id"], {}) if m else {}
+        focus = self.get_focus()
+        row = next((r for r in (self.message_buttons, self.inline_buttons)
+                    if focus is not None and focus.is_ancestor(r)), None)
         service = m is None or wording.is_service(m)
         plays = m is not None and can_play(m)
         for b, on in (
@@ -91,6 +94,8 @@ class Actions:
         self.open_button.set_label({"vote": "Vote", "link": "Open the link", "map": "Show on a map",
                                     "contact": "Write to them"}.get(words, "Open"))
         self.show_inline_buttons(m)
+        if row is not None and self.get_focus() is None and not (row.get_visible() and row.focus()):
+            self.focus_messages()       # the button you were on is gone
 
     @staticmethod
     def opens(m):
@@ -115,12 +120,18 @@ class Actions:
         marks = (m or {}).get("id"), [b.get("text") for b in found]
         if self.inline_shown == marks:
             return
+        # A bot often changes them after a press: Next stays under the keyboard.
+        same = self.inline_shown is not None and self.inline_shown[0] == marks[0]
+        old = self.inline_buttons.get_children()
+        at = old.index(self.inline_buttons.current) if same and self.inline_buttons.current in old else 0
         self.inline_shown = marks
-        for b in self.inline_buttons.get_children():
+        for b in old:
             self.inline_buttons.remove(b)
         self.inline_buttons.settle()
         for one in found:
             self.inline_buttons.put(button(one.get("text", ""), lambda o=one, m=m: self.press_button(m, o))).show()
+        if found:
+            self.inline_buttons.stop_at(self.inline_buttons.get_children()[min(at, len(found) - 1)])
         self.inline_buttons.set_visible(bool(found))
 
     # ----- the menu -----
@@ -432,23 +443,19 @@ class Actions:
             self.announce("You can't react here.")
             return
         entries = [("Take back %s" % self.reaction_name(t), lambda t=t: self.react(m, t, False)) for t in mine]
-        entries += [None] + [(self.emoji_words(e), lambda e=e: self.react(m, {"@type": "reactionTypeEmoji", "emoji": e}))
+        entries += [None] + [(emoji.words(e), lambda e=e: self.react(m, {"@type": "reactionTypeEmoji", "emoji": e}))
                              for e in found[:8] if e not in [t.get("emoji") for t in mine]]
         if len(found) > 8:
             entries += [None, ("Others...", lambda: self.react_other(m, found))]
         at = self.react_button if self.get_focus() is self.react_button else self.message_list.get_selected_row()
         menus.popup(entries, at or self.react_button)
 
-    @staticmethod
-    def emoji_words(e):
-        name = emoji.name_of(e)
-        return "%s %s" % (e, name) if name else e
-
     def reaction_name(self, kind):
-        return self.emoji_words(kind["emoji"]) if kind.get("emoji") else wording.reaction_kind(kind)
+        e = kind.get("emoji")
+        return emoji.name_of(e) or e if e else wording.reaction_kind(kind)
 
     def react_other(self, m, found):
-        got = self.choose_emoji("React", "_React", [(e, self.emoji_words(e)) for e in found])
+        got = self.choose_emoji("React", "_React", [(e, emoji.words(e)) for e in found])
         if got:
             self.react(m, {"@type": "reactionTypeEmoji", "emoji": got})
 
@@ -456,7 +463,7 @@ class Actions:
         if on:
             self.ask({"@type": "addMessageReaction", "chat_id": m["chat_id"], "message_id": m["id"],
                       "reaction_type": kind, "is_big": False, "update_recent_reactions": True},
-                     done="%s." % self.reaction_name(kind))
+                     done="Your reaction: %s." % self.reaction_name(kind))
         else:
             self.ask({"@type": "removeMessageReaction", "chat_id": m["chat_id"], "message_id": m["id"],
                       "reaction_type": kind}, done="Taken back.")

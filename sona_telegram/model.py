@@ -406,9 +406,9 @@ class Model:
             return None
         return message.get("id", 0) <= (self.chats.get(chat_id) or {}).get("last_read_outbox_message_id", 0)
 
-    def message_words(self, message, now=None, sender=True):
+    def message_words(self, message, now=None, sender=True, when=True):
         return wording.message_words(message, self, self.find, now, seen=self.seen(message), sender=sender,
-                                     revealed=message.get("id") in self.shown)
+                                     revealed=message.get("id") in self.shown, when=when)
 
     def in_open(self, message):
         """Whether a message belongs to what is open: the chat, or the one
@@ -647,6 +647,8 @@ class Model:
         # Who sent a message is not typing any more.
         (self.doing.get(m.get("chat_id")) or {}).pop(
             (sender.get("@type", ""), sender.get("user_id") or sender.get("chat_id") or 0), None)
+        if m.get("scheduling_state"):
+            return []               # it stands among the scheduled ones, not in the chat
         if self.in_open(m):
             self.messages[m.get("id")] = m
         return [("new", m)]
@@ -720,6 +722,8 @@ class Model:
     def on_updateMessageSendSucceeded(self, u):
         m = u.get("message") or {}
         old = u.get("old_message_id")
+        if m.get("scheduling_state"):
+            return []
         if self.in_open(m):
             self.messages.pop(old, None)
             self.messages[m.get("id")] = m
@@ -728,7 +732,7 @@ class Model:
     def on_updateMessageSendFailed(self, u):
         m = u.get("message") or {}
         old = u.get("old_message_id")
-        if self.in_open(m):
+        if self.in_open(m) and not m.get("scheduling_state"):
             self.messages.pop(old, None)
             self.messages[m.get("id")] = m
         return [("failed", m.get("chat_id"), old, m, u.get("error") or {})]

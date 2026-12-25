@@ -524,15 +524,16 @@ def buttons_of(message):
     return [b for row in markup.get("rows", []) for b in row]
 
 
-def message_words(message, names, find=lambda _id: None, now=None, seen=None, sender=True, revealed=False):
+def message_words(message, names, find=lambda _id: None, now=None, seen=None, sender=True, revealed=False, when=True):
     """A message row: "Alice: text. Received 3:05 PM". find(id) gives
     another message of the same chat, if it is loaded. seen: whether your
-    own message was seen (None: not known, or not your own)."""
+    own message was seen (None: not known, or not your own). when: with
+    its time, which a message that has just come does not need."""
     who = sender_words(message, names)
     content = message.get("content") or {}
     if media_words(content, names) is None:
         return sentences(["%s %s" % (who, content_words(content, names, who)),
-                          time_words(message.get("date"), now), reaction_words(message)])
+                          time_words(message.get("date"), now) if when else "", reaction_words(message)])
     info = message.get("interaction_info") or {}
     replies = ((info.get("reply_info") or {}).get("reply_count") or 0)
     buttons = buttons_of(message)
@@ -543,7 +544,7 @@ def message_words(message, names, find=lambda _id: None, now=None, seen=None, se
         "By " + message["author_signature"] if message.get("author_signature") else "",
         "Via " + names.user(message["via_bot_user_id"]) if message.get("via_bot_user_id") else "",
         "Edited" if message.get("edit_date") else "",
-        when_words(message, now),
+        when_words(message, now) if when else "",
         "Seen" if own and seen else "",
         plural(info.get("view_count", 0), "view") if message.get("is_channel_post") and info.get("view_count") else "",
         plural(replies, "comment" if message.get("is_channel_post") else "reply",

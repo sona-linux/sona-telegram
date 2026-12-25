@@ -74,6 +74,7 @@ class Writing:
         self.composer.set_accepts_tab(False)
         self.composer.get_accessible().set_name("Message")
         self.composer.connect("paste-clipboard", self.pasting)
+        self.composer.connect("populate-popup", self.box_menu)
         buf = self.composer.get_buffer()
         buf.connect("changed", self.typed)
         buf.connect_after("insert-text", self.style_typed)
@@ -396,6 +397,11 @@ class Writing:
         return [(words, lambda n=name: self.style(n), keys.shortcut(name)) for name, words in STYLE_WORDS.items()] + [
             ("Link...", self.key_link, keys.shortcut("link")), ("Plain", self.key_regular, keys.shortcut("regular"))]
 
+    def box_menu(self, _view, menu):
+        """The box's own menu (cut, copy, paste) has the formatting too."""
+        if isinstance(menu, Gtk.Menu):
+            menus.extend(menu, [None, ("Format", self.format_menu())])
+
     # ----- suggestions -----
     def suggest_soon(self):
         if self.suggest_timer:
@@ -619,6 +625,9 @@ class Writing:
         self.fill_box(formatted)
         self.show_state("Editing your message. Enter saves it, Escape stops editing.", "Message, editing your message")
         self.update_send_button()
+        if self.composer.is_focus():
+            # The keyboard was here already: nothing else says it.
+            self.announce("Editing your message: " + wording.shorten(wording.text_of(formatted), 200))
         self.composer.grab_focus()
 
     def key_edit_last(self):

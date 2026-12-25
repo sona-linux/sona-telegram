@@ -51,6 +51,14 @@ def build(entries):
     return menu
 
 
+def extend(menu, entries):
+    """Entries more for a menu that GTK made (the one of a text box)."""
+    for entry in entries:
+        item = item_of(entry)
+        item.show_all()
+        menu.append(item)
+
+
 def item_of(entry):
     if entry is None:
         return Gtk.SeparatorMenuItem()
@@ -63,6 +71,9 @@ def item_of(entry):
     else:
         words, what = entry[:2]
         item = Gtk.MenuItem(label=words)
+        if hasattr(words, "said"):
+            words = words.said
+            item.get_accessible().set_name(words)
         if isinstance(what, list):
             item.set_submenu(build(what))
         else:

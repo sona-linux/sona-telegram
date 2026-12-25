@@ -11,7 +11,8 @@
 #   "chats"       the list of chats          "search"      the Search box
 #   "tabs"        the chat folders, and Chats and Settings at the bottom
 #   "results"     what the search found
-#   "settings"    the list of the settings   "left"        anything else on the left
+#   "settings"    the list of the settings   "left_buttons"  the buttons for several chosen chats
+#   "left"        anything else on the left
 #   "messages"    the messages               "composer"    the message box
 #   "chat_search" the Search this chat box   "buttons"     the buttons of the selected message
 #   "right"       anything else on the right
@@ -36,7 +37,7 @@ ENTER = ("Return", "KP_Enter", "ISO_Enter")
 DOWN = ("Down", "KP_Down", "Page_Down", "KP_Page_Down", "End", "KP_End")
 MEDIA_PLACES = ("media_types", "kind_buttons", "media_items", "media_search", "media")
 INFO_PLACES = ("info", "members")
-LEFT_PLACES = ("chats", "search", "results", "tabs", "settings", "left")
+LEFT_PLACES = ("chats", "search", "results", "tabs", "settings", "left_buttons", "left")
 CHAT_PLACES = ("messages", "composer", "chat_search", "buttons", "right")
 OUTSIDE = ("login", "wait", "missing", "locked")
 LISTS = ("chats", "results", "settings", "messages", "media_types", "kind_buttons", "media_items", "members", "page_list")
@@ -146,7 +147,7 @@ COMPOSER = [
 # What works where: the place's own table first.
 TABLES = {
     "chats": [CHATS, WINDOW], "search": [SEARCH, WINDOW], "results": [CHATS[:1], WINDOW],
-    "tabs": [WINDOW], "settings": [WINDOW], "left": [WINDOW],
+    "tabs": [WINDOW], "settings": [WINDOW], "left_buttons": [WINDOW], "left": [WINDOW],
     "messages": [MESSAGES, CHAT, WINDOW], "composer": [COMPOSER, CHAT, WINDOW],
     "chat_search": [CHAT, WINDOW], "buttons": [CHAT, WINDOW], "right": [CHAT, WINDOW],
     "page": [WINDOW], "page_list": [WINDOW],
@@ -257,7 +258,7 @@ def action(place, key, ctrl=False, shift=False, alt=False):
             return "tab_left"
         if pressed in ("Right", "Down"):
             return "tab_right"
-    if place == "buttons" and not (ctrl or alt or shift):
+    if place in ("buttons", "left_buttons") and not (ctrl or alt or shift):
         if pressed in ("Left", "Up"):
             return "button_left"
         if pressed in ("Right", "Down"):

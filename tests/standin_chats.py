@@ -33,6 +33,7 @@ class Chats:
         self.loaded = set()
         self.known = set()      # the chats the program was told of
         self.said = {}          # chat: its positions as last told
+        self.cleared = {}       # chat: the last message before it was emptied
         self.basic_groups = world.basic_groups()
         self.supergroups = world.supergroups()
 
@@ -62,7 +63,7 @@ class Chats:
 
     def positions(self, chat_id):
         place = self.place.get(chat_id)
-        last = self.last(chat_id)
+        last = self.last(chat_id) or self.cleared.get(chat_id)
         if place is None or last is None:
             return []
         order = (last["date"] << 20) + abs(chat_id) % 1000
@@ -225,12 +226,13 @@ class Chats:
     def do_deleteChatHistory(self, q):
         chat_id = q["chat_id"]
         gone = [m["id"] for m in self.messages.get(chat_id, [])]
+        self.cleared[chat_id] = self.last(chat_id)      # the empty chat keeps its place
         self.messages[chat_id] = []
         self.send("updateDeleteMessages", chat_id=chat_id, message_ids=gone, is_permanent=True, from_cache=False)
         self.chat(chat_id)["unread_count"] = 0
         if q["remove_from_chat_list"]:
             self.place[chat_id] = None
-        self.send("updateChatLastMessage", chat_id=chat_id, last_message=None, positions=[])
+        self.send("updateChatLastMessage", chat_id=chat_id, last_message=None, positions=self.positions(chat_id))
         self.move(chat_id)
 
     def do_deleteChat(self, q):

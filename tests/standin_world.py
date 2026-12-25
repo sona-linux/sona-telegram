@@ -23,6 +23,7 @@ import time
 PHONE = "15555550100"
 CODE = "12345"
 PASSWORD = "banana"
+RECOVERY = "123456"         # the code in the email for a forgotten password
 API_ID = 12345
 
 ME, ALICE, BOB, CAROL, BOT, DAVE = 1, 2, 3, 4, 5, 6
