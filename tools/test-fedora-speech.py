@@ -2,7 +2,7 @@
 """Sona Telegram on Fedora's own desktop, GNOME, as a blind person uses it:
 with Orca, by keyboard, and what is heard written down.
 
-    python3 tools/test-fedora-speech.py --rpm sona-telegram-1.3.0-1.noarch.rpm
+    python3 tools/test-fedora-speech.py --rpm sona-telegram-2.0.0-1.noarch.rpm
                                         [--release 45] [--iso FILE] [--keep]
                                         [--parts login,chats,notices]
 
