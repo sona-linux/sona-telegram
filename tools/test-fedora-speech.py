@@ -68,7 +68,7 @@ TOOLS = {"qemu-system-x86_64": "qemu", "sox": "sox", "bsdtar": "libarchive", "wh
 KEYS = {"Return": "ret", "Tab": "tab", "Escape": "esc", "space": "spc", "Down": "down", "Up": "up",
         "Left": "left", "Right": "right", "Home": "home", "End": "end", "Page_Up": "pgup",
         "Page_Down": "pgdn", "Delete": "delete", "BackSpace": "backspace", "super": "meta_l", "Super": "meta_l",
-        "ctrl": "ctrl", "alt": "alt", "shift": "shift", "Menu": "menu", "comma": "comma"}
+        "ctrl": "ctrl", "alt": "alt", "shift": "shift", "Menu": "compose", "comma": "comma"}
 LETTERS = {" ": "spc", ".": "dot", ",": "comma", "-": "minus", "/": "slash", "+": "shift-equal",
            "?": "shift-slash", "!": "shift-1", "'": "apostrophe", ";": "semicolon", "=": "equal", "\n": "ret",
            ":": "shift-semicolon", "@": "shift-2", "_": "shift-minus"}
@@ -455,7 +455,7 @@ class MadeUp:
             "XDG_DATA_HOME=/home/liveuser/%s-data" % name, "XDG_CONFIG_HOME=/home/liveuser/%s-config" % name,
             "XDG_STATE_HOME=/home/liveuser/%s-state" % name, "WAYLAND_DISPLAY=wayland-0"))
         if not keep:
-            m.run("rm -rf /home/liveuser/%s-*" % name)
+            m.run("pkill -u liveuser -f sona_telegram; sleep 2; rm -rf /home/liveuser/%s-*" % name, check=False)
 
     def launch(self):
         self.m.run(self.m.person("systemd-run --user --quiet --collect %s sona-telegram" % self.environment))
@@ -497,7 +497,7 @@ def chats(m, w, version):
     p = MadeUp(m, version, "chats")
     p.launch()
     p.log_in()
-    w.step("Down: the next chat", lambda: m.key("Down"), [("alice",), ("2 new", "to new")])
+    w.step("Down: the next chat", lambda: m.key("Down"), [("alice", "example"), ("2 new", "to new")])
     w.step("Enter opens it, at the first unread message", lambda: m.key("Return"), [("voice message",)])
     w.step("Down: the file", lambda: m.key("Down"), [("reading list", "reading", "file")])
     w.step("a new message in the open chat is read out",
@@ -513,7 +513,7 @@ def chats(m, w, version):
     w.step("Alt+D again: the messages; the menu key: a menu", lambda: (m.key("alt+d"), time.sleep(2), m.key("Menu")),
            [("react", "menu", "reply")])
     m.key("Escape")
-    w.step("Alt+T: which chat this is", lambda: m.key("alt+t"), [("alice",)])
+    w.step("Alt+T: which chat this is", lambda: m.key("alt+t"), [("alice", "last seen", "last", "example")])
     w.step("Escape: the chats, at this one", lambda: m.key("Escape"), [("alice",)])
     w.step("F1, the help", lambda: m.key("F1"), [("keys", "telegram")], longest=8)
     m.key("Escape")
@@ -524,7 +524,7 @@ def pages(m, w, version):
     """The rest of the window; it goes on from chats()."""
     p = MadeUp(m, version, "chats", keep=True)
     w.step("Tab: the buttons of the chat", lambda: m.key("Tab"), [("open chat", "open")])
-    w.step("Alt+4: the folders", lambda: m.key("alt+4"), [("all chats",)])
+    w.step("Alt+4: the folders", lambda: m.key("alt+4"), [("all chats", "all cats", "tab")])
     w.step("Right: the next folder", lambda: m.key("Right"), [("family",)])
     w.step("Control+1: all chats again", lambda: m.key("ctrl+1"), [("chats", "book club", "alice")])
     w.step("Control+E: the Search box", lambda: m.key("ctrl+e"), ["search"])

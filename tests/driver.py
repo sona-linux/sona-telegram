@@ -198,9 +198,13 @@ class Run:
             fail("dbus-daemon did not start")
         self.env["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=" + bus
         # A small window manager, so that dialogs get the keyboard as they
-        # do on a real desktop.
-        self.start(["openbox", "--sm-disable"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        for _ in range(100):
+        # do on a real desktop. Now and then, on a busy computer, it needs
+        # a second try.
+        manager = None
+        for n in range(200):
+            if n == 100 or manager is None or manager.poll() is not None:
+                manager = self.start(["openbox", "--sm-disable"] + (["--replace"] if n == 100 else []),
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             if self.wm_runs():
                 break
             time.sleep(0.1)

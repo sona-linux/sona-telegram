@@ -20,7 +20,7 @@ from .model import attachment  # noqa: E402
 from .pages import PageList  # noqa: E402
 from .settings import SettingsPages  # noqa: E402
 from .widgets import (Buttons, TextRow, button_row, describe, focus_list, framed, label,  # noqa: E402
-                      read_only_text, scrolled, strip, take_row, visible_rows)
+                      put_text, read_only_text, scrolled, strip, take_row, visible_rows)
 
 PREFETCH = 5        # this near the end of the list, the next page is asked for
 KIND_COLUMNS = 3    # the buttons of the kinds, this many in a row
@@ -804,7 +804,7 @@ class SharedScreens:
         title = self.model.chat(chat_id)
         self.info_heading.set_text("About " + title)
         self.info_text.get_accessible().set_name("About " + title)
-        self.info_text.get_buffer().set_text(words)
+        put_text(self.info_text, words)
         self.members_words = ""
         self.member_search.set_text("")
         for row in self.member_list.get_children():
@@ -872,14 +872,14 @@ class SharedScreens:
             return
         self.info_loading = False
         words = "The chat's info could not be loaded. " + wording.error_words(result)
-        self.info_text.get_buffer().set_text(words)
+        put_text(self.info_text, words)
         self.announce(words)
 
     def show_info(self, gen, text, link=""):
         if gen != self.info_gen:
             return
         self.info_loading = False
-        self.info_text.get_buffer().set_text(text)
+        put_text(self.info_text, text)
         self.info_link = link
         self.update_info_buttons()
         if self.stack.get_visible_child_name() == "info":

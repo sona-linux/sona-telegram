@@ -16,6 +16,14 @@ def label(text, mnemonic=False, wrap=True):
     return lab
 
 
+def put_text(view, words):
+    """Other words in a box for reading, to be read from the start: GTK
+    leaves the cursor at their end."""
+    buffer = view.get_buffer()
+    buffer.set_text(words)
+    buffer.place_cursor(buffer.get_start_iter())
+
+
 def read_only_text(name, text):
     tv = Gtk.TextView()
     tv.set_editable(False)
@@ -23,9 +31,7 @@ def read_only_text(name, text):
     tv.set_wrap_mode(Gtk.WrapMode.WORD)
     tv.set_left_margin(6)
     tv.set_right_margin(6)
-    buf = tv.get_buffer()
-    buf.set_text(text)
-    buf.place_cursor(buf.get_start_iter())      # read from the start
+    put_text(tv, text)
     tv.get_accessible().set_name(name)
     sc = Gtk.ScrolledWindow()
     sc.set_vexpand(True)
