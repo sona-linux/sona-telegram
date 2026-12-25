@@ -240,9 +240,10 @@ what was shared; more are loaded as you go down.
 Control+I says what the chat is: its name and kind, what it is about,
 its link, a person's phone number and birthday when you may see them,
 and its members. Its buttons mute it, copy the link, add a person to
-your contacts, show the groups you share, and, in a group you run,
-manage it. Enter on a member opens your chat with them; the menu key
-has their info, their admin rights, what they may do, and Remove.
+your contacts, show the groups you share, add members, and, in a group
+you run, manage it. Enter on a member opens your chat with them; the
+menu key has their info, their admin rights, what they may do, and
+Remove.
 
 Escape goes back one step, to where you were.
 

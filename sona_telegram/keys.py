@@ -368,7 +368,7 @@ F1: this help. Control+Q: quit."""
 
 HELP_INFO = """Sona Telegram, chat info.
 First, what the chat is: its name, whether it is a private chat, a group or a channel, what it is about, its link, and how many members it has.
-Then a row of buttons. Tab comes to it once; the Left and Right arrows go from one to the next, and Enter or Space presses it. They are Open the chat; Mute; Shared media; Copy the link; Add to contacts and the groups you share, for a person; Manage, for a group or channel you run; and More, with everything else you can do with the chat.
+Then a row of buttons. Tab comes to it once; the Left and Right arrows go from one to the next, and Enter or Space presses it. They are Open the chat; Mute; Shared media; Copy the link; Add to contacts and the groups you share, for a person; Add members, where you may do that; Manage, for a group or channel you run; and More, with everything else you can do with the chat.
 Control+M: the chat's photos, files, links and more. Control+L: copy the chat's link, to give to someone.
 The list of members, or a channel's subscribers, when Telegram lets you see them: each says the name, and whether they are the owner, an admin, a bot, or online. More are loaded as you go down. When Telegram does not let you see them, you hear why.
 Search the members, the box above the list in a big group: type a name there, then Enter to go to what was found.
