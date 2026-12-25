@@ -25,7 +25,7 @@ stdenvNoCC.mkDerivation {
 
   nativeBuildInputs = [ makeWrapper wrapGAppsHook3 gobject-introspection python ];
   buildInputs = [ gtk3 gsettings-desktop-schemas ]
-    ++ (with gst_all_1; [ gstreamer gst-plugins-base gst-plugins-good ]);
+    ++ (with gst_all_1; [ gstreamer gst-plugins-base gst-plugins-good gst-libav ]);
   dontBuild = true;
   dontWrapGApps = true;
 

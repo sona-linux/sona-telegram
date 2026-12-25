@@ -96,6 +96,12 @@ def playing(r):
     r.expect("SAY Stopped.", "Escape stops it, and the chat stays")
     r.key("F2")
     r.expect("SAY Voice message, 7 seconds. Received ", "F2 says the message again")
+    with open(r.play_seconds, "w") as f:
+        f.write("never")
+    r.key("space")
+    r.expect("SAY The voice message can't be played here.", "a sound that can't be played says so")
+    r.expect("OPEN voice-message-", "and opens in another program")
+    os.remove(r.play_seconds)
     r.press("Play")
     r.expect("SAY Playing. Escape stops.", "the Play button plays")
     r.key("Right", "Left")
