@@ -1,0 +1,9 @@
+#!/usr/bin/python3 -sP
+# Starts Sona Telegram where it is installed as plain files (Fedora).
+import sys
+
+sys.path.insert(0, "/usr/share/sona-telegram")
+
+from sona_telegram.app import main  # noqa: E402
+
+sys.exit(main())

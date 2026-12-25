@@ -1,0 +1,81 @@
+# Plan: Fedora, Unigram's layout, and Unigram's features
+
+Chase asked for this on December 25, 2026:
+
+- Sona Telegram has to work on Fedora Linux, for a person who runs Fedora
+  and does not want to switch away from it.
+- Its layout should match Unigram, the Telegram program for Windows that
+  is the gold standard with a screen reader.
+- What Unigram has and Sona Telegram does not, it should get.
+
+This file says the steps, what "done" means for each, and how far each is.
+Keep it up to date, so that anybody can carry on from here.
+
+## Rules for every step
+
+- Layout, keys, focus and wording follow Unigram (github.com/UnigramDev/Unigram)
+  as it behaves with a screen reader, and the keys of UnigramPlus, the NVDA
+  add-on many blind people use with it. Take ideas from them, never code.
+- Every function has a visible button or menu entry as well as its key, and
+  the button says its key (Chase's rule of December 23, 2026).
+- Control+Alt and the desktop's own keys are never used.
+- Every request is checked against TDLib's own description (tests/tl.py), and
+  sent to the real TDLib with nobody logged in, which reads it.
+- Done means: unit tests, the window test by keyboard here and on Fedora
+  (tools/test-fedora.py), and where speech is the point, heard with Orca on
+  Fedora's own desktop (tools/test-fedora-speech.py).
+
+## Step 1: Fedora (version 1.3.0)
+
+Done when: one RPM builds and installs on Fedora 44 and 45 with everything it
+needs from Fedora's own repositories; it starts from GNOME's overview; Orca
+reads it; new messages are heard with the window closed; and it updates by
+itself with Fedora's own updates.
+
+## Step 2: Unigram's layout (version 2.0.0)
+
+Done when a person who knows Unigram finds everything where it is there:
+
+- Two panes side by side, one when the window is narrow. Left, in Tab order:
+  menu, Search, New message, chat folders, the chats (Archived chats first),
+  Chats and Settings at the bottom. Right: the chat's name (opens its
+  profile), call, search, more; pinned message; the messages; Attach, the
+  message box, emoji, Send or Record.
+- The menu key or Shift+F10 opens the menu of a chat, a message, a folder or
+  a member, with Unigram's entries.
+- Unigram's keys, and UnigramPlus's.
+- Focus: opening a chat goes to the first unread message, closing it goes
+  back to that chat in the list.
+
+## Step 3: messages
+
+Formatting, links, photos, files, music, albums, captions, polls, places,
+contacts, stickers, GIFs, emoji, reactions, forwarding, quoting, pinning,
+selecting several, copying a link, who has seen it, scheduled and silent
+messages, drafts, translation, voice messages as text, bot buttons and
+commands, comments and topics.
+
+## Step 4: people and chats
+
+New group, channel, contact and secret chat; contacts; a profile with
+everything about a chat; running a group (name, photo, permissions, admins,
+removed members, invite links, join requests, recent actions).
+
+## Step 5: settings
+
+My profile, notifications, privacy, two-step password, devices, data and
+storage, folders, language of translation, passcode lock, several accounts.
+
+## Step 6: calls and stories
+
+Voice calls and group voice chats need a library beside TDLib (WebRTC).
+Stories: reading them, and answering.
+
+## Not planned
+
+Paying for things (Premium, Stars, gifts, the wallet), and mini apps inside
+the window: these open in the browser or need Telegram's own app.
+
+## How far it is
+
+- Step 1: being tested (branch fedora).

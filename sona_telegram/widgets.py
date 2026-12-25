@@ -110,3 +110,29 @@ def focus_list(listbox):
         row.grab_focus()
     else:
         listbox.grab_focus()
+
+
+def choice_box(name, choices, active):
+    """A box to choose one of a few things from. The keyboard really
+    lands on a button inside it, which GTK leaves without a name: it
+    gets the box's name and what is chosen."""
+    combo = Gtk.ComboBoxText()
+    for key, words in choices:
+        combo.append(key, words)
+    combo.set_active_id(active)
+    inner = []
+
+    def look(widget, _data=None):
+        if isinstance(widget, Gtk.ToggleButton):
+            inner.append(widget)
+        elif isinstance(widget, Gtk.Container):
+            widget.forall(look, None)
+    Gtk.Container.forall(combo, look, None)
+
+    def named(*_):
+        combo.get_accessible().set_name(name)
+        for b in inner:
+            b.get_accessible().set_name("%s: %s" % (name, combo.get_active_text() or "nothing chosen"))
+    combo.connect("changed", named)
+    named()
+    return combo

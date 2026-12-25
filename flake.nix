@@ -19,7 +19,7 @@
         # sandbox, with the stand-in TDLib (tests/ui_test.py says what it
         # keeps apart).
         ui = pkgs.runCommand "sona-telegram-ui-test" {
-          nativeBuildInputs = [ pkgs.xorg-server pkgs.dbus pkgs.xdotool pkgs.python3 package ];
+          nativeBuildInputs = [ pkgs.xorg-server pkgs.openbox pkgs.dbus pkgs.xdotool pkgs.python3 package ];
           LIBX11 = "${pkgs.libx11}/lib/libX11.so.6";
           FONTCONFIG_FILE = pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; };
         } ''

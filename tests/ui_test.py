@@ -136,6 +136,13 @@ class Run:
             "STANDIN_LOG": self.requests,
             "STANDIN_INJECT": self.inject_file,
         })
+        # The package's login entry, as in /etc/xdg/autostart.
+        xdg = os.path.join(self.tmp, "xdg", "autostart")
+        os.makedirs(xdg)
+        with open(os.path.join(xdg, "sona-telegram.desktop"), "w") as f:
+            f.write("[Desktop Entry]\nType=Application\nName=Sona Telegram\n"
+                    "Exec=sona-telegram --background\nX-GNOME-Autostart-enabled=true\n")
+        env["XDG_CONFIG_DIRS"] = os.path.dirname(xdg)
         self.env = env
         self.stubs = stubs
 
@@ -186,9 +193,23 @@ class Run:
         else:
             fail("dbus-daemon did not start")
         self.env["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=" + bus
+        # A small window manager, so that dialogs get the keyboard as they
+        # do on a real desktop.
+        self.start(["openbox", "--sm-disable"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(100):
+            if self.wm_runs():
+                break
+            time.sleep(0.1)
+        else:
+            fail("the window manager did not start")
         assert self.env["DISPLAY"] != ":0"
         assert self.env["DBUS_SESSION_BUS_ADDRESS"].startswith("unix:path=" + self.tmp)
         print("ok: private display %s, D-Bus, folders and stand-ins in %s" % (self.display, self.tmp))
+
+    def wm_runs(self):
+        """Whether a window manager answers on the hidden display."""
+        return subprocess.run(["xdotool", "get_num_desktops"], env=self.env, check=False,
+                              capture_output=True).returncode == 0
 
     def start(self, args, **kw):
         p = subprocess.Popen(args, env=self.env, stdin=subprocess.DEVNULL, **kw)
@@ -215,7 +236,7 @@ class Run:
         while time.time() < deadline:
             ids = self.xdo("search", "--onlyvisible", "--name", title).split()
             if ids:
-                self.xdo("windowfocus", "--sync", ids[-1])
+                self.xdo("windowactivate", "--sync", ids[-1])
                 time.sleep(0.3)
                 return ids[-1]
             time.sleep(0.2)
@@ -856,7 +877,7 @@ def main():
         # Chat info of a private chat: about, link and phone; copy the link.
         r.key("ctrl+i")
         r.both("PAGE info", "SAY Alice Example A private chat About: Reads a lot. Loves long novels. "
-                 "Link: https://t.me/alice_example Phone: +15555550102", "Control+I: the chat's info, said")
+                 "Link: https://t.me/alice_example Phone: +1 555 555 0102", "Control+I: the chat's info, said")
         r.key("alt+l")
         r.expect("COPIED https://t.me/alice_example", "Alt+L copies the link")
         r.key("Escape")
@@ -928,6 +949,28 @@ def main():
         r.expect("PAGE media", "the Telegram menu (F10), Shared media")
         r.key("Escape")
         r.both("PAGE chats", "FOCUS list item|Sona News", "and back")
+
+        # Settings: starting when you log in, off and on again.
+        login_entry = os.path.join(r.env["XDG_CONFIG_HOME"], "autostart", "sona-telegram.desktop")
+        r.key("alt+t")
+        time.sleep(0.5)
+        r.key("s")
+        r.expect("FOCUS toggle button|Speak new messages: All chats", "Settings, at a box with a name")
+        r.tab_order(["check box|Play a sound for new messages",
+                     "check box|Start when you log in|Then you hear new messages with the window closed."])
+        r.key("space", "Escape")
+        r.expect("SAY Sona Telegram does not start when you log in any more.", "switched off, and said")
+        with open(login_entry) as f:
+            if "Hidden=true" not in f.read():
+                fail("the login entry is not switched off")
+        r.key("alt+t")
+        time.sleep(0.5)
+        r.key("s")
+        r.expect("FOCUS toggle button|Speak new messages: All chats", "Settings again")
+        r.key("alt+l", "Escape")
+        r.expect("SAY Sona Telegram starts when you log in.", "switched on again")
+        if os.path.exists(login_entry):
+            fail("the package's own login entry should count again")
 
         # Closing the window: it keeps running, and notices still come.
         win = r.focus()

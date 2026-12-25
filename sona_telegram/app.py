@@ -58,9 +58,6 @@ class App(Gtk.Application):
 
     def do_command_line(self, line):
         args = line.get_arguments()[1:]
-        if "--version" in args:
-            line.print_literal("sona-telegram %s\n" % __version__)
-            return 0
         if "--background" in args:
             if self.window is None:
                 self.start_background()
@@ -157,7 +154,7 @@ class App(Gtk.Application):
             "api_id": self.api["api_id"],
             "api_hash": self.api["api_hash"],
             "system_language_code": (os.environ.get("LANG") or "en").split("_")[0].split(".")[0] or "en",
-            "device_model": "Sona",
+            "device_model": config.system_name(),
             "system_version": os.uname().sysname + " " + os.uname().release,
             "application_version": __version__,
         }
@@ -304,4 +301,12 @@ class App(Gtk.Application):
 
 
 def main():
+    # Answered before anything needs a screen.
+    if "--version" in sys.argv[1:]:
+        print("sona-telegram " + __version__)
+        return 0
+    # The name the desktop and the screen reader know the program by. On
+    # Wayland it is also how GNOME finds its name and icon.
+    GLib.set_prgname("sona-telegram")
+    GLib.set_application_name("Sona Telegram")
     return App().run(sys.argv)

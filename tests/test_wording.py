@@ -149,9 +149,22 @@ class Errors(unittest.TestCase):
                          "Telegram asks you to wait 2 minutes 5 seconds before trying again.")
         self.assertEqual(wording.error_words({"code": 400, "message": "WEIRD"}), "Telegram said: WEIRD.")
 
+    def test_phone_numbers_in_groups(self):
+        self.assertEqual(wording.phone_words("15555550100"), "+1 555 555 0100")
+        self.assertEqual(wording.phone_words("+441632960960"), "+44 163 296 0960")
+        self.assertEqual(wording.phone_words(""), "")
+
+        def telegram(query):
+            self.assertEqual(query["phone_number_prefix"], "4915123456789")
+            return {"@type": "phoneNumberInfo", "country_calling_code": "49",
+                    "formatted_phone_number": "1512 3456789"}
+        self.assertEqual(wording.phone_words("+49 15123456789", telegram), "+49 1512 3456789")
+        self.assertEqual(wording.phone_words("4915123456789", lambda q: {"@type": "ok"}),
+                         "+49 151 234 567 89")
+
     def test_code_places(self):
         sms = {"phone_number": "+15555550100", "type": {"@type": "authenticationCodeTypeSms"}}
-        self.assertEqual(wording.code_type_words(sms), "Telegram sent a code by text message to +15555550100.")
+        self.assertEqual(wording.code_type_words(sms), "Telegram sent a code by text message to +1 555 555 0100.")
         app = {"type": {"@type": "authenticationCodeTypeTelegramMessage"}}
         self.assertIn("Telegram app", wording.code_type_words(app))
 

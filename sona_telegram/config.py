@@ -76,6 +76,27 @@ def downloads_dir():
     return home("Downloads")
 
 
+def system_name():
+    """What this computer runs, as its own words say it: "Fedora Linux 45
+    (Workstation Edition)", "Sona". It is how the login is named in
+    Telegram's list of devices."""
+    names = {}
+    for path in ("/etc/os-release", "/usr/lib/os-release"):
+        try:
+            with open(os.environ.get("SONA_TELEGRAM_OS_RELEASE") or path, encoding="utf-8") as f:
+                for line in f:
+                    key, eq, value = line.strip().partition("=")
+                    if eq:
+                        names[key] = value.strip("\"'")
+            break
+        except OSError:
+            continue
+    # Sona is NixOS or Arch underneath, and says so in os-release.
+    if os.environ.get("XDG_CURRENT_DESKTOP", "").split(":")[0] == "Sona" or os.path.isdir("/etc/sona"):
+        return "Sona"
+    return names.get("PRETTY_NAME") or names.get("NAME") or "Linux"
+
+
 # ---------- the API ID ----------
 
 SYSTEM_API = "/etc/sona/telegram-api.json"
