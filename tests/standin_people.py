@@ -68,6 +68,9 @@ class People:
         chat_id = self.supergroup_chat(q["supergroup_id"])
         first = next((x for x in self.links.get(chat_id, []) if x["is_primary"]), None)
         g = self.supergroups[q["supergroup_id"]]
+        if g["status"] == OWNER:
+            # Known from now on, and told only to those who ask.
+            self.chats[chat_id]["can_be_deleted_for_all_users"] = True
         return {"@type": "supergroupFullInfo", "description": self.about.get(chat_id, ""),
                 "member_count": g["member_count"], "administrator_count": 2, "can_get_members": True,
                 "linked_chat_id": self.linked.get(chat_id, 0), "slow_mode_delay": self.slow.get(chat_id, 0),
@@ -274,6 +277,7 @@ class People:
         chat_id = -1000000000000 - number
         self.supergroups[number] = {"@type": "supergroup", "id": number, "is_channel": q["is_channel"],
                                     "member_count": 1, "status": OWNER, "is_forum": q["is_forum"],
+                                    "join_to_send_messages": True,
                                     "date": int(time.time())}
         self.members[chat_id] = [member(world.ME, OWNER)]
         self.about[chat_id] = q["description"]
@@ -286,21 +290,20 @@ class People:
     def do_createNewSecretChat(self, q):
         number = self.new_id() >> 20
         chat_id = -2000000000000 + number
-        self.say_secret(number, q["user_id"], "secretChatStatePending")
+        self.say_secret(number, "secretChatStatePending", q["user_id"])
         u = self.users[q["user_id"]]
         made = self.new_chat(chat_id, "%s %s" % (u["first_name"], u["last_name"]), {
             "@type": "chatTypeSecret", "secret_chat_id": number, "user_id": q["user_id"]}, None)
-        self.after("updateSecretChat", secret_chat={
-            "@type": "secretChat", "id": number, "user_id": q["user_id"], "is_outbound": True,
-            "state": {"@type": "secretChatStateReady"}})
+        self.say_secret(number, "secretChatStateReady", q["user_id"], self.after)
         return made
 
-    def say_secret(self, number, uid, state):
-        self.send("updateSecretChat", secret_chat={"@type": "secretChat", "id": number, "user_id": uid,
-                                                   "is_outbound": True, "state": {"@type": state}})
+    def say_secret(self, number, state, uid=ALICE, send=None):
+        self.secret_chats[number] = state
+        (send or self.send)("updateSecretChat", secret_chat={
+            "@type": "secretChat", "id": number, "user_id": uid, "is_outbound": True, "state": {"@type": state}})
 
     def do_closeSecretChat(self, q):
-        self.say_secret(q["secret_chat_id"], ALICE, "secretChatStateClosed")
+        self.say_secret(q["secret_chat_id"], "secretChatStateClosed")
 
     def do_upgradeBasicGroupChatToSupergroupChat(self, q):
         made = self.do_createNewSupergroupChat({"title": self.chat(q["chat_id"])["title"], "is_channel": False,

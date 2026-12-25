@@ -129,9 +129,14 @@ def closed(r):
     # Starting it again brings the window back; Control+Q quits.
     r.program().wait(driver.TIMEOUT)
     r.focus()
+    r.requested("setOption", lambda q: q["name"] == "online", "in front again")
+    time.sleep(2)
     r.key("ctrl+q")
     r.app.wait(driver.TIMEOUT)
     r.requested("close", what="Control+Q closes TDLib and quits")
+    if r.asked("setOption", lambda q: q["name"] == "online")[-1]["value"].get("value"):
+        fail("others still see you online after quitting")
+    print("ok: and others do not see you online any more")
 
 
 def in_background(r):
@@ -183,13 +188,33 @@ def forgot(r):
     r.type("123456")
     r.key("Return")
     r.expect("PAGE main", "the code logs you in")
-    log_out(r)
+
+
+def from_elsewhere(r):
+    """You log this computer out from your phone: with the window open,
+    and in the background."""
+    r.inject({"@type": "standinLogOut"})
+    r.expect("SAY Telegram logged this computer out. Log in again to use it here.", "logged out from another device: said")
+    r.on("text|Phone number", "the phone number again")
+    number_and_code(r)
+    r.type("12345")
+    r.key("Return")
+    r.expect("FOCUS password text|Two-step password", "logging in again")
+    r.type("banana")
+    r.key("Return")
+    r.expect("PAGE main", "works")
+    r.key("ctrl+q")
+    r.app.wait(driver.TIMEOUT)
+    r.app = r.program("--background")
+    time.sleep(2)
+    r.inject({"@type": "standinLogOut"})
+    r.expect("SPEAK Telegram logged this computer out. Log in again to use it here.", "in the background: spoken")
+    r.app.wait(driver.TIMEOUT)
+    print("ok: and it stops, for there is nothing to listen for")
 
 
 def nobody(r):
     """The login entry with no session: it stops at once."""
-    r.key("ctrl+q")
-    r.app.wait(driver.TIMEOUT)
     r.app = r.program("--background")
     try:
         r.app.wait(driver.TIMEOUT)
@@ -205,7 +230,7 @@ def run(r):
     r.setup()
     r.app = r.program()
     r.focus()
-    driver.through(r, first_start, by_email, log_in, closed, in_background, log_out, forgot, nobody)
+    driver.through(r, first_start, by_email, log_in, closed, in_background, log_out, forgot, from_elsewhere, nobody)
 
 
 if __name__ == "__main__":

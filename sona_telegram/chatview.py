@@ -280,6 +280,8 @@ class ChatView:
                     return
                 if result.get("@type") == "forumTopic":
                     self.model.keep_topic(chat_id, result)
+                elif result.get("@type") == "chat":
+                    self.model.chats.setdefault(chat_id, result)
                 self.on_trail = on_trail
                 self.open_chat(chat_id, target, topic, focus, result if first["@type"] != "getChat" else None)
                 self.on_trail = False
@@ -936,7 +938,7 @@ class ChatView:
         if not words:
             self.announce("Type what to look for.")
             return
-        self.matches, self.match_index, self.more_matches = [], 0, None     # (find_from fills the new list)
+        self.matches, self.match_index, self.more_matches = [], 0, None
 
         def first(result):
             if not self.matches:

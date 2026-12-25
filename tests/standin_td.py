@@ -27,7 +27,11 @@ that the real TDLib could not give. The tests ask for the problems.
                          another (standinSet), or it takes its time with a
                          kind of request until it is told to go on
                          (standinHold), or gives this answer to the next one
-                         of a kind (standinAnswer)
+                         of a kind (standinAnswer), the time of a scheduled
+                         message has come (standinGoesOut), somebody reacts
+                         to a message or votes in a poll (standinNews), or
+                         you log this computer out from another one
+                         (standinLogOut)
 
 Nothing here ever connects anywhere.
 """
@@ -211,6 +215,7 @@ class Standin(Chats, Messages, People, Account):
         self.ready()
 
     def do_logOut(self, q):
+        self.opened = set()
         if self.marker() and os.path.exists(self.marker()):
             os.remove(self.marker())
         self.auth("authorizationStateLoggingOut")
@@ -258,6 +263,12 @@ class Standin(Chats, Messages, People, Account):
                     self.held[obj["kind"]] = []
                 for q in [] if obj["on"] else self.held.pop(obj["kind"], []):
                     self.answer(q)
+            elif obj.get("@type") == "standinGoesOut":
+                self.goes_out(obj["chat_id"], obj.get("id") or self.scheduled[obj["chat_id"]][-1]["id"])
+            elif obj.get("@type") == "standinNews":
+                self.has_news(self.find(obj["chat_id"], obj["id"]), obj["what"])
+            elif obj.get("@type") == "standinLogOut":
+                self.do_logOut(obj)
             elif obj.get("@type") == "standinCan":
                 self.can[obj["id"]] = obj["can"]
             elif obj.get("@type") == "standinSet":
@@ -269,6 +280,8 @@ class Standin(Chats, Messages, People, Account):
             else:
                 if obj.get("@type") == "updateSupergroup":
                     self.supergroups[obj["supergroup"]["id"]] = obj["supergroup"]
+                elif obj.get("@type") == "updateSecretChat":
+                    self.secret_chats[obj["secret_chat"]["id"]] = obj["secret_chat"]["state"]["@type"]
                 elif obj.get("@type") == "updateDeleteMessages":
                     self.messages[obj["chat_id"]] = [m for m in self.messages[obj["chat_id"]]
                                                      if m["id"] not in obj["message_ids"]]

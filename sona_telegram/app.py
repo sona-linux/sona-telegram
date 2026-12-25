@@ -193,6 +193,10 @@ class App(Gtk.Application):
                 self.want_scheduled(event[1])
             elif event[0] == "service":
                 self.service_notice(event[1])
+        if self.settings["asked_to_join"] and update.get("@type") in (
+                "updateSupergroup", "updateBasicGroup", "updateNewChat"):
+            for chat_id in {event[1] for event in events}:
+                self.look_let_in(chat_id)
         if self.window is not None:
             self.window.events(events)
 
@@ -228,6 +232,7 @@ class App(Gtk.Application):
         self.away, self.topics_asked, self.loaded, self.online = {}, {}, set(), False
         if self.window is not None:
             self.window.clear()
+        self.settings["asked_to_join"] = []
         if not mine:
             self.tell("Telegram logged this computer out. Log in again to use it here.")
         self.let_go()
@@ -409,6 +414,28 @@ class App(Gtk.Application):
         if self.settings["speak"] != "off":
             self.tell(("A reminder on Telegram." if mine else "Your scheduled message on Telegram was sent.")
                       if self.closed_to_others() else self.model.sent_words(m))
+
+    # ----- groups that have to let you in -----
+    def asked_to_join(self, chat_id, name):
+        """The admins of a group decide whether you come in. Telegram does
+        not say when they did, so it is remembered what you asked for."""
+        self.settings["asked_to_join"] = self.settings["asked_to_join"][-20:] + [[chat_id, name, int(time.time())]]
+
+    def look_let_in(self, chat_id):
+        group = self.model.group_of(chat_id)
+        if not group or self.model.outside(chat_id):
+            return
+        for one in self.settings["asked_to_join"]:
+            number, name, when = one
+            # In since then, and not in another one of the same name. (The
+            # clocks of Telegram and of this computer may differ.)
+            if (number == chat_id if number else name == self.model.chat(chat_id)) and \
+                    group.get("date", when) > when - 600:
+                self.settings["asked_to_join"] = [x for x in self.settings["asked_to_join"] if x != one]
+                if self.settings["sound"]:
+                    notices.play_sound()
+                self.tell("You were let in to %s." % self.model.chat(chat_id))
+                return
 
     # ----- what Telegram itself has to say -----
     def service_notice(self, u):

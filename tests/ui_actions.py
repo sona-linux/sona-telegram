@@ -180,7 +180,7 @@ def joining(r):
     """A channel that you found by its link: read, then joined."""
     r.inject({"@type": "updateSupergroup", "supergroup": {
         "@type": "supergroup", "id": 201, "is_channel": False, "member_count": 12, "has_linked_chat": True,
-        "status": {"@type": "chatMemberStatusLeft"}}})
+        "join_to_send_messages": True, "status": {"@type": "chatMemberStatusLeft"}}})
     r.open_chat("Sona News Chat")
     r.tab_to("button|Join")
     r.key("space")

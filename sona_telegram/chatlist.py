@@ -462,6 +462,7 @@ class ChatList:
             ("Add to a folder", others + [None, ("New folder...", lambda: self.edit_folder(0, [chat_id]))]),
             ("Take out of a folder", [(n, lambda k=k: self.take_from_folder(chat_id, int(k[7:])))
                                       for k, n in m.lists() if k in inside]),
+            m.my_status(chat_id).get("@type") == "chatMemberStatusLeft" and ("Join", lambda: self.join_chat(chat_id)),
             not me and self.mute_menu(chat_id),
             m.unread_count(chat_id) and ("Mark as read", lambda: self.mark_chat_read(chat_id, say=True))
             or ("Mark as unread", lambda: self.mark_unread(chat_id)), None,

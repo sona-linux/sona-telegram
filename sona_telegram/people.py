@@ -339,6 +339,7 @@ class People:
         mine = self.model.user_of(chat_id) == self.model.me
 
         def show(result):
+            self.model.keep_scheduled(chat_id, result.get("messages") or [])
             found = {m["id"]: m for m in sorted(result.get("messages") or [], key=lambda m: m["id"])}
             lists = []
 

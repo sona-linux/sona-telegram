@@ -489,6 +489,17 @@ class Run:
         self.key("shift+Tab" if back else "Tab")
         self.press_to("shift+Tab" if back else "Tab", name, limit, "Tab reaches " + name)
 
+    def go_round(self):
+        """All the Tab stops, from here round to here."""
+        first = self.last_focus()
+        out = [first]
+        for _ in range(40):
+            self.key("Tab")
+            if self.last_focus() == first:
+                break
+            out.append(self.last_focus())
+        return out
+
     def press(self, name):
         """The button with this name in the row the keyboard is in, or in
         the one after the list it is in."""

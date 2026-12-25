@@ -3,6 +3,7 @@ found by a search, and what can be done with a chat (standin_td.py)."""
 
 import copy
 import json
+import time
 
 import standin_world as world
 from standin_world import CLUB, DAVE, ME, NOW
@@ -33,7 +34,10 @@ class Chats:
         self.loaded = set()
         self.known = set()      # the chats the program was told of
         self.said = {}          # chat: its positions as last told
+        self.said_lists = {}    # and the lists that it is in
+        self.opened = set()     # the chats that are open
         self.cleared = {}       # chat: the last message before it was emptied
+        self.secret_chats = {}  # number: its state
         self.basic_groups = world.basic_groups()
         self.supergroups = world.supergroups()
 
@@ -61,6 +65,18 @@ class Chats:
                 or bool(f.get("include_channels") and channel)
                 or bool(f.get("include_groups") and "roup" in kind and not channel))
 
+    def told_positions(self, chat_id):
+        """Where it stands, in the lists that were loaded: of the others
+        TDLib says nothing."""
+        return [p for p in self.positions(chat_id) if key_of(p["list"]) in self.loaded]
+
+    def lists(self, chat_id):
+        """The lists that a chat is in, loaded or not."""
+        place = self.place.get(chat_id)
+        if place is None:
+            return []
+        return [list_of(place)] + [list_of(n) for n in self.folders if self.in_folder(n, chat_id)]
+
     def positions(self, chat_id):
         place = self.place.get(chat_id)
         last = self.last(chat_id) or self.cleared.get(chat_id)
@@ -78,11 +94,19 @@ class Chats:
 
     def move(self, chat_id):
         """Says where a chat stands now, when that changed."""
-        new = self.positions(chat_id)
+        new = self.told_positions(chat_id)
         old = self.said.get(chat_id, [])
         self.said[chat_id] = new
         if chat_id not in self.known:
             return
+        now, before = self.lists(chat_id), self.said_lists.get(chat_id, [])
+        self.said_lists[chat_id] = now
+        for one in now:
+            if one not in before:
+                self.send("updateChatAddedToList", chat_id=chat_id, chat_list=one)
+        for one in before:
+            if one not in now:
+                self.send("updateChatRemovedFromList", chat_id=chat_id, chat_list=one)
         for p in new:
             if p not in old:
                 self.send("updateChatPosition", chat_id=chat_id, position=p)
@@ -94,6 +118,7 @@ class Chats:
     def chat_object(self, chat_id):
         c = copy.deepcopy(self.chats[chat_id])
         c["last_message"] = self.last(chat_id)
+        c["chat_lists"] = self.lists(chat_id)
         return c
 
     def tell_chat(self, chat_id):
@@ -101,6 +126,7 @@ class Chats:
             self.known.add(chat_id)
             self.send("updateNewChat", chat=self.chat_object(chat_id))
             self.said[chat_id] = []
+            self.said_lists[chat_id] = self.lists(chat_id)
 
     def count_unread(self):
         for key in [MAIN, ARCHIVE] + list(self.folders):
@@ -135,9 +161,15 @@ class Chats:
 
     def do_openChat(self, q):
         self.chat(q["chat_id"])
+        if q["chat_id"] in self.opened:
+            self.problem("a chat is opened that is open")
+        self.opened.add(q["chat_id"])
 
     def do_closeChat(self, q):
         self.chat(q["chat_id"])
+        if q["chat_id"] not in self.opened:
+            self.problem("a chat is closed that is not open")
+        self.opened.discard(q["chat_id"])
 
     def do_createPrivateChat(self, q):
         uid = q["user_id"]
@@ -206,6 +238,11 @@ class Chats:
             m["unread_reactions"] = []
         self.change(q["chat_id"], "updateChatUnreadReactionCount", unread_reaction_count=0)
 
+    def do_readAllChatPollVotes(self, q):
+        for m in self.messages[q["chat_id"]]:
+            m["contains_unread_poll_votes"] = False
+        self.change(q["chat_id"], "updateChatUnreadPollVoteCount", unread_poll_vote_count=0)
+
     def read(self, chat_id, message_id):
         c = self.chat(chat_id)
         if message_id <= c["last_read_inbox_message_id"]:
@@ -228,7 +265,16 @@ class Chats:
             c["block_list"] = q.get("block_list")
             self.send("updateChatBlockList", chat_id=chat_id, block_list=q.get("block_list"))
 
+    def secret_state(self, chat_id):
+        """The state of a secret chat; empty for all others."""
+        return self.secret_chats.get(self.chat(chat_id)["type"].get("secret_chat_id"), "")
+
     def do_deleteChatHistory(self, q):
+        if self.secret_state(q["chat_id"]) not in ("", "secretChatStateClosed") and not q["revoke"]:
+            raise self.error(400, "Can't delete history of a secret chat only for self")
+        self.empty(q)
+
+    def empty(self, q):
         chat_id = q["chat_id"]
         gone = [m["id"] for m in self.messages.get(chat_id, [])]
         self.cleared[chat_id] = self.last(chat_id)      # the empty chat keeps its place
@@ -237,10 +283,17 @@ class Chats:
         self.chat(chat_id)["unread_count"] = 0
         if q["remove_from_chat_list"]:
             self.place[chat_id] = None
-        self.send("updateChatLastMessage", chat_id=chat_id, last_message=None, positions=self.positions(chat_id))
+        self.send("updateChatLastMessage", chat_id=chat_id, last_message=None, positions=self.told_positions(chat_id))
         self.move(chat_id)
 
     def do_deleteChat(self, q):
+        number = self.chat(q["chat_id"])["type"].get("secret_chat_id")
+        if number:
+            if self.secret_state(q["chat_id"]) == "secretChatStateClosed":
+                raise self.error(400, "Secret chat is already closed")
+            self.say_secret(number, "secretChatStateClosed")
+            self.empty(dict(q, remove_from_chat_list=True))
+            return
         self.place[q["chat_id"]] = None
         self.move(q["chat_id"])
 
@@ -256,6 +309,8 @@ class Chats:
         if "supergroup_id" in t:
             g = self.supergroups[t["supergroup_id"]]
             g["status"] = status
+            if status == world.MEMBER:
+                g["date"] = int(time.time())        # when you joined
             self.send("updateSupergroup", supergroup=g)
         else:
             g = self.basic_groups[t["basic_group_id"]]
@@ -285,7 +340,7 @@ class Chats:
             return
         self.chat(q["chat_id"])["draft_message"] = draft
         self.send("updateChatDraftMessage", chat_id=q["chat_id"], draft_message=draft,
-                  positions=self.positions(q["chat_id"]))
+                  positions=self.told_positions(q["chat_id"]))
 
     def do_removeChatActionBar(self, q):
         self.change(q["chat_id"], "updateChatActionBar", action_bar=None)
@@ -384,8 +439,16 @@ class Chats:
                 return self.chat_object(chat_id)
         raise self.error(400, "USERNAME_NOT_OCCUPIED")
 
+    def do_searchSecretMessages(self, q):
+        there = [m for m in reversed(self.messages.get(q["chat_id"], [])) if self.matches(m, q.get("filter"), q["query"])]
+        start = int(q["offset"] or 0)
+        page = there[start:start + min(q["limit"], PAGE)]
+        return {"@type": "foundMessages", "total_count": len(there), "messages": page,
+                "next_offset": str(start + len(page)) if start + len(page) < len(there) else ""}
+
     def do_searchChatMessages(self, q):
-        self.chat(q["chat_id"])
+        if self.chat(q["chat_id"])["type"]["@type"] == "chatTypeSecret" and q.get("query"):
+            raise self.error(500, "Message search is not supported in secret chats")
         start = q.get("from_message_id") or (1 << 62)
         every = [m for m in reversed(self.messages.get(q["chat_id"], []))
                  if self.matches(m, q.get("filter"), q.get("query"))

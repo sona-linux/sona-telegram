@@ -9,6 +9,7 @@ import standin_world as world
 from standin_world import ALICE, BOB, BOT, M, ME, NEWS, TALK, USERS, a_file, chat_sender, msg, plain, user_id
 
 FEW = 15            # TDLib gives fewer messages at a time than asked for
+TOPICS = 2          # and topics
 
 
 class Messages:
@@ -119,11 +120,26 @@ class Messages:
                                                  "forum_topic_id"] and m["id"] > newest])
                 self.say_topic(topic)
         elif source == "messageSourceMessageThreadHistory":
-            self.thread_read[chat_id, of.pop()] = newest
+            number = of.pop()
+            self.thread_read[chat_id, number] = max(newest, self.thread_read.get((chat_id, number), 0))
         else:
             self.read(chat_id, newest)
             if c.get("is_marked_as_unread"):
                 self.change(chat_id, "updateChatIsMarkedAsUnread", is_marked_as_unread=False)
+
+    def has_news(self, m, what):
+        """Alice reacts to a message, or votes in its poll."""
+        c = self.chats[m["chat_id"]]
+        field = "unread_reaction_count" if what == "reaction" else "unread_poll_vote_count"
+        c[field] = c.get(field, 0) + 1
+        where = {"chat_id": m["chat_id"], "message_id": m["id"], field: c[field]}
+        if what == "reaction":
+            m["unread_reactions"] = [{"@type": "unreadReaction", "sender_id": user_id(ALICE), "is_big": False,
+                                      "type": {"@type": "reactionTypeEmoji", "emoji": "\u2764"}}]
+            self.send("updateMessageUnreadReactions", unread_reactions=m["unread_reactions"], **where)
+        else:
+            m["contains_unread_poll_votes"] = True
+            self.send("updateMessageContainsUnreadPollVotes", contains_unread_poll_votes=True, **where)
 
     def looked_at(self, m):
         """What is seen by looking at this very message."""
@@ -316,7 +332,7 @@ class Messages:
             "@type": "speechRecognitionResultText", "text": "See you at six."} if note["duration"] > 5 else {
                 "@type": "speechRecognitionResultError",
                 "error": {"@type": "error", "code": 400, "message": "TRANSCRIPTION_FAILED"}}
-        self.after("updateMessageContent", chat_id=m["chat_id"], message_id=m["id"], new_content=m["content"])
+        self.new_content(m)
 
     def do_translateMessageText(self, q):
         return world.text("In %s: hello" % q["to_language_code"])
@@ -328,10 +344,14 @@ class Messages:
     def do_unpinChatMessage(self, q):
         self.pin(self.message(q), False)
 
-    def do_unpinAllChatMessages(self, q):
+    def do_unpinAllChatMessages(self, q, topic=0):
         for m in self.messages[q["chat_id"]]:
-            if m.get("is_pinned"):
+            if m.get("is_pinned") and topic in (0, (m.get("topic_id") or {}).get("forum_topic_id")):
                 self.pin(m, False)
+
+    def do_unpinAllForumTopicMessages(self, q):
+        self.topic(q)
+        self.do_unpinAllChatMessages(q, q["forum_topic_id"])
 
     def pin(self, m, on):
         m["is_pinned"] = on
@@ -358,7 +378,7 @@ class Messages:
 
     def became_last(self, m, send=None):
         chat_id = m["chat_id"]
-        self.said[chat_id] = self.positions(chat_id)
+        self.said[chat_id] = self.told_positions(chat_id)
         (send or self.send)("updateChatLastMessage", chat_id=chat_id, last_message=self.last(chat_id),
                             positions=self.said[chat_id])
         if chat_id == ME and self.saved_told:
@@ -493,9 +513,14 @@ class Messages:
         return {"@type": "messages", "total_count": len(made), "messages": made}
 
     def do_forwardMessages(self, q):
+        if len(q["message_ids"]) > 100:
+            raise self.error(400, "Too many messages to forward")
         made = []
         for i in q["message_ids"]:
             m = self.message({"chat_id": q["from_chat_id"], "message_id": i})
+            if self.can.get(i, {}).get("can_be_forwarded") is False:
+                made.append(None)
+                continue
             extra = {} if q["send_copy"] else {"forward_info": {
                 "@type": "messageForwardInfo", "date": m["date"],
                 "origin": {"@type": "messageOriginUser", "sender_user_id": m["sender_id"].get("user_id", ALICE)}}}
@@ -506,6 +531,8 @@ class Messages:
         made = []
         for i in q["message_ids"]:
             m = self.message({"chat_id": q["chat_id"], "message_id": i})
+            if not (m.get("sending_state") or {}).get("can_retry"):
+                raise self.error(400, "Message can't be re-sent")
             self.do_deleteMessages({"chat_id": q["chat_id"], "message_ids": [i]})
             made.append(self.outgoing(q, m["content"]))
         return {"@type": "messages", "total_count": len(made), "messages": made}
@@ -525,6 +552,17 @@ class Messages:
         there.remove(m)
         m = dict(m, id=self.new_id(), scheduling_state=None)
         self.arrived(m)
+
+    def goes_out(self, chat_id, message_id):
+        """The time of a scheduled message has come: it is a new one now,
+        and the planned one is gone, but when it repeats."""
+        there = self.scheduled[chat_id]
+        planned = next(m for m in there if m["id"] == message_id)
+        self.arrived(dict(copy.deepcopy(planned), id=self.new_id(), date=int(time.time()), scheduling_state=None))
+        if not planned["scheduling_state"].get("repeat_period"):
+            there.remove(planned)
+            self.send("updateDeleteMessages", chat_id=chat_id, message_ids=[message_id], is_permanent=True,
+                      from_cache=False)
 
     def do_editMessageText(self, q):
         m = self.message(q)
@@ -550,7 +588,7 @@ class Messages:
         self.scheduled[chat_id] = [m for m in self.scheduled.get(chat_id, []) if m["id"] not in ids]
         self.after("updateDeleteMessages", chat_id=chat_id, message_ids=ids, is_permanent=True, from_cache=False)
         if was_last:
-            self.said[chat_id] = self.positions(chat_id)
+            self.said[chat_id] = self.told_positions(chat_id)
             self.after("updateChatLastMessage", chat_id=chat_id, last_message=self.last(chat_id),
                        positions=self.said[chat_id])
 
@@ -638,22 +676,39 @@ class Messages:
         self.send("updateForumTopic", chat_id=info["chat_id"], forum_topic_id=info["forum_topic_id"],
                   is_pinned=topic.get("is_pinned", False),
                   last_read_inbox_message_id=topic.get("last_read_inbox_message_id", 0),
-                  notification_settings=topic["notification_settings"], draft_message=topic.get("draft_message"))
+                  notification_settings=topic["notification_settings"], draft_message=topic.get("draft_message"),
+                  **{n: topic.get(n, 0) for n in (
+                      "unread_mention_count", "unread_reaction_count", "unread_poll_vote_count")})
 
     def topic(self, q):
         if q["forum_topic_id"] not in self.topics:
             raise self.error(400, "TOPIC_ID_INVALID")
         return self.topics[q["forum_topic_id"]]
 
+    def topic_now(self, number):
+        """A topic with its last message."""
+        last = [m for m in self.messages[USERS] if (m.get("topic_id") or {}).get("forum_topic_id") == number]
+        return dict(self.topics[number], last_message=last[-1] if last else None,
+                    order=str(last[-1]["id"] if last else 1))
+
+    def do_getForumTopic(self, q):
+        self.topic(q)
+        return self.topic_now(q["forum_topic_id"])
+
     def do_getForumTopics(self, q):
-        found = []
-        for number, topic in self.topics.items():
-            last = [m for m in self.messages[USERS] if (m.get("topic_id") or {}).get("forum_topic_id") == number]
-            if q["query"].lower() in topic["info"]["name"].lower():
-                found.append(dict(topic, last_message=last[-1] if last else None,
-                                  order=str(last[-1]["id"] if last else 1)))
+        """Some topics; the place to go on from is that of the last one,
+        and nothing when there are no more."""
+        if not 0 < q["limit"] <= 100:
+            raise self.error(400, "Invalid limit specified")
+        found = [self.topic_now(n) for n, topic in self.topics.items()
+                 if q["query"].lower() in topic["info"]["name"].lower()]
         found.sort(key=lambda t: (t.get("is_pinned", False), int(t["order"])), reverse=True)
-        return {"@type": "forumTopics", "total_count": len(found), "topics": found if not q["offset_date"] else []}
+        after = [n for n, t in enumerate(found) if t["info"]["forum_topic_id"] == q["offset_forum_topic_id"]]
+        page = found[after[0] + 1 if after else 0:][:min(q["limit"], TOPICS)]
+        last = (page[-1]["last_message"] or {}) if page else {}
+        return {"@type": "forumTopics", "total_count": len(found), "topics": page,
+                "next_offset_date": last.get("date", 0), "next_offset_message_id": last.get("id", 0),
+                "next_offset_forum_topic_id": page[-1]["info"]["forum_topic_id"] if page else 0}
 
     def do_createForumTopic(self, q):
         number = self.new_id() >> 20

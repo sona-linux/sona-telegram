@@ -292,6 +292,7 @@ DEFAULTS = {
     "speed": 1.0,               # of voice messages
     "translate_to": "",         # a language code; empty: this computer's
     "recent_emoji": "",         # the emoji you used last, spaces between
+    "asked_to_join": [],        # groups whose admins have to let you in: [number, name, when]
     "passcode": "",             # its hash (passcode_hash), when there is one
     "lock_after": 0,            # minutes away until it locks by itself; 0: never
 }
