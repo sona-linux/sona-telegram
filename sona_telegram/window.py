@@ -36,7 +36,8 @@ from .screens import SharedScreens  # noqa: E402
 from .sending import Sending  # noqa: E402
 from .settings import SettingsPages  # noqa: E402
 from .topics import Topics  # noqa: E402
-from .widgets import Buttons, button, button_row, enter, focus_list, label, tab_stops, visible_rows  # noqa: E402
+from .widgets import (Buttons, Tabs, button, button_row, enter, focus_list, label, tab_stops,  # noqa: E402
+                      visible_rows)
 from .writing import Writing  # noqa: E402
 
 CAN_ANNOUNCE = "announcement" in GObject.signal_list_names(Atk.Object)
@@ -268,7 +269,8 @@ class Window(ChatList, ChatView, Writing, Sending, Playing, Actions, Links, Page
         def inside(w):
             return focus is w or focus.is_ancestor(w)
         for w, name in ((self.filter, "search"), (self.chat_list, "chats"), (self.results, "results"),
-                        (self.settings_list, "settings"), (self.folder_tabs, "folders"), (self.left_place, "left"),
+                        (self.settings_list, "settings"), (self.folder_tabs, "tabs"), (self.bottom_tabs, "tabs"),
+                        (self.left_place, "left"),
                         (self.message_list, "messages"), (self.composer, "composer"),
                         (self.search_entry, "chat_search")):
             if inside(w):
@@ -349,11 +351,20 @@ class Window(ChatList, ChatView, Writing, Sending, Playing, Actions, Links, Page
     def key_button_right(self):
         return self.step_button(1)
 
-    def key_folder_left(self):
-        self.folder_tabs.step(-1)
+    def step_tab(self, by):
+        """To the next tab of the row the keyboard is in, which shows it."""
+        row = self.get_focus()
+        while row is not None and not isinstance(row, Tabs):
+            row = row.get_parent()
+        if row is not None:
+            row.step(by)
+        return True
 
-    def key_folder_right(self):
-        self.folder_tabs.step(1)
+    def key_tab_left(self):
+        return self.step_tab(-1)
+
+    def key_tab_right(self):
+        return self.step_tab(1)
 
     # ---------- Escape, back and forward ----------
     def key_escape(self):
@@ -440,7 +451,6 @@ class Window(ChatList, ChatView, Writing, Sending, Playing, Actions, Links, Page
         """Opens the chat of the trail that you are at now."""
         chat_id, topic = self.trail[self.trail_at]
         self.on_trail = True
-        self.announce(self.model.chat(chat_id))
         self.open_chat(chat_id, topic=topic)
         self.on_trail = False
 

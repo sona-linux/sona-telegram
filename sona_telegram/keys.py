@@ -9,7 +9,8 @@
 # A key is given by its GDK name ("r", "Return", "F2") and its modifiers;
 # the place is where the keyboard is:
 #   "chats"       the list of chats          "search"      the Search box
-#   "folders"     the chat folders           "results"     what the search found
+#   "tabs"        the chat folders, and Chats and Settings at the bottom
+#   "results"     what the search found
 #   "settings"    the list of the settings   "left"        anything else on the left
 #   "messages"    the messages               "composer"    the message box
 #   "chat_search" the Search this chat box   "buttons"     the buttons of the selected message
@@ -35,7 +36,7 @@ ENTER = ("Return", "KP_Enter", "ISO_Enter")
 DOWN = ("Down", "KP_Down", "Page_Down", "KP_Page_Down", "End", "KP_End")
 MEDIA_PLACES = ("media_types", "kind_buttons", "media_items", "media_search", "media")
 INFO_PLACES = ("info", "members")
-LEFT_PLACES = ("chats", "search", "results", "folders", "settings", "left")
+LEFT_PLACES = ("chats", "search", "results", "tabs", "settings", "left")
 CHAT_PLACES = ("messages", "composer", "chat_search", "buttons", "right")
 OUTSIDE = ("login", "wait", "missing", "locked")
 LISTS = ("chats", "results", "settings", "messages", "media_types", "kind_buttons", "media_items", "members", "page_list")
@@ -145,7 +146,7 @@ COMPOSER = [
 # What works where: the place's own table first.
 TABLES = {
     "chats": [CHATS, WINDOW], "search": [SEARCH, WINDOW], "results": [CHATS[:1], WINDOW],
-    "folders": [WINDOW], "settings": [WINDOW], "left": [WINDOW],
+    "tabs": [WINDOW], "settings": [WINDOW], "left": [WINDOW],
     "messages": [MESSAGES, CHAT, WINDOW], "composer": [COMPOSER, CHAT, WINDOW],
     "chat_search": [CHAT, WINDOW], "buttons": [CHAT, WINDOW], "right": [CHAT, WINDOW],
     "page": [WINDOW], "page_list": [WINDOW],
@@ -251,11 +252,11 @@ def action(place, key, ctrl=False, shift=False, alt=False):
         if place in MEDIA_PLACES and ctrl and not (alt or shift) and lower in ("m", "i"):
             return "shared_media" if lower == "m" else "chat_info"
         return own(place, key, lower, ctrl, shift, alt) or PAGE_KEYS.get(pressed)
-    if place == "folders" and not (ctrl or alt or shift):
+    if place == "tabs" and not (ctrl or alt or shift):
         if pressed in ("Left", "Up"):
-            return "folder_left"
+            return "tab_left"
         if pressed in ("Right", "Down"):
-            return "folder_right"
+            return "tab_right"
     if place == "buttons" and not (ctrl or alt or shift):
         if pressed in ("Left", "Up"):
             return "button_left"

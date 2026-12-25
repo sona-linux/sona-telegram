@@ -397,7 +397,6 @@ class ChatList:
                 return
         else:
             new = 0
-        self.announce(self.model.chat(ids[new]))
         self.open_chat(ids[new])
 
     def key_next_chat(self):
@@ -411,7 +410,6 @@ class ChatList:
         if not other:
             self.announce("There is no other chat to go back to.")
             return
-        self.announce(self.model.chat(other))
         self.open_chat(other)
 
     # ----- the menu of a chat -----
@@ -760,6 +758,8 @@ class ChatList:
         if self.left_stack.get_visible_child_name() == "results" and self.results.get_children():
             self.results.select_row(self.results.get_row_at_index(0))
             focus_list(self.results)
+        elif self.filter.get_text().strip():
+            self.announce("Nothing found.")
         else:
             self.to_chats()
 

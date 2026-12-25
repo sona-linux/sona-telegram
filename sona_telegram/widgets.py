@@ -5,7 +5,8 @@
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gtk  # noqa: E402
+gi.require_version("Atk", "1.0")
+from gi.repository import Atk, Gtk  # noqa: E402
 
 
 def label(text, mnemonic=False, wrap=True):
@@ -202,29 +203,28 @@ class Buttons(Gtk.Box):
 
 class Tabs(Gtk.Box):
     """A row of tabs (the chat folders): one Tab stop, the arrow keys go
-    from one to the next and show it. GTK's radio buttons do just that."""
+    from one to the next and show it. Only the shown one can have the
+    keyboard, so a screen reader needs to say nothing but its name."""
 
     def __init__(self, name, chosen):
         super().__init__(spacing=2)
         self.name = name
         self.chosen = chosen
         self.tabs = {}
-        self.filling = False
+        self.shown = None
         self.get_accessible().set_name(name)
+        self.get_accessible().set_role(Atk.Role.PAGE_TAB_LIST)
 
     def fill(self, entries, active):
         """entries: (key, words)."""
-        self.filling = True
         if list(self.tabs) != [k for k, _w in entries]:
             for b in self.get_children():
                 self.remove(b)
-            self.tabs = {}
-            first = None
+            self.tabs, self.shown = {}, None
             for key, words in entries:
-                b = Gtk.RadioButton.new_with_label_from_widget(first, words)
-                b.set_mode(False)
-                first = first or b
-                b.connect("toggled", self.toggled, key)
+                b = Gtk.Button.new_with_label(words)
+                b.get_accessible().set_role(Atk.Role.PAGE_TAB)
+                b.connect("clicked", lambda _b, k=key: self.choose(k))
                 b.show()
                 self.pack_start(b, False, False, 0)
                 self.tabs[key] = b
@@ -232,31 +232,40 @@ class Tabs(Gtk.Box):
             if self.tabs[key].get_label() != words:
                 self.tabs[key].set_label(words)
         if active in self.tabs:
-            self.tabs[active].set_active(True)
-        self.filling = False
+            self.mark(active)
 
-    def toggled(self, b, key):
-        if b.get_active() and not self.filling:
-            self.chosen(key)
+    def mark(self, key):
+        """This one is the shown one: it looks pressed, and Tab comes to it."""
+        self.shown = key
+        for k, b in self.tabs.items():
+            b.set_can_focus(k == key)
+            if k == key:
+                b.set_state_flags(Gtk.StateFlags.CHECKED, False)
+            else:
+                b.unset_state_flags(Gtk.StateFlags.CHECKED)
 
     def choose(self, key):
-        if key in self.tabs:
-            self.tabs[key].set_active(True)
+        if key in self.tabs and key != self.shown:
+            self.mark(key)
+            self.chosen(key)
 
     def step(self, by):
         """The tab beside the shown one: shown, with the keyboard."""
         names = list(self.tabs)
-        new = names.index(self.active()) + by if self.active() in names else 0
+        new = names.index(self.shown) + by if self.shown in names else 0
         if not 0 <= new < len(names):
             return False
+        # The keyboard first: the old one can't have it any more after.
+        self.tabs[names[new]].set_can_focus(True)
+        self.tabs[names[new]].grab_focus()
         self.choose(names[new])
-        return self.focus()
+        return True
 
     def active(self):
-        return next((k for k, b in self.tabs.items() if b.get_active()), None)
+        return self.shown
 
     def focus(self):
-        b = self.tabs.get(self.active())
+        b = self.tabs.get(self.shown)
         if b is None:
             return False
         b.grab_focus()
@@ -280,7 +289,8 @@ def tab_stops(root):
         elif isinstance(w, Tabs):
             if w.active() is not None:
                 out.append(w)
-        elif w.get_can_focus() and not isinstance(w, Gtk.ScrolledWindow):
+        elif w.get_can_focus() and not isinstance(w, (Gtk.ScrolledWindow, Gtk.Paned)):
+            # (GTK switches a Paned's can-focus on by itself.)
             out.append(w)
         elif isinstance(w, Gtk.Stack):
             if w.get_visible_child() is not None:

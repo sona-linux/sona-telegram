@@ -6,7 +6,8 @@
 #   (words, callback, "Control+C")        ... with its key, shown and read
 #   (words, [entries])                    a menu in the menu
 #   Check(words, on, callback)            an entry that is on or off
-# Entries that are None or False between others are left out by clean().
+# An entry that is not wanted now is False (or 0, "", []): clean() leaves
+# it out. So "archived and (words, callback)" can stand in the list.
 #
 # Copyright (C) 2026 Chase and the Sona team. GPL-3.0-or-later.
 
@@ -25,11 +26,11 @@ class Check:
 
 
 def clean(entries):
-    """Without entries that are False, and without lines at the ends or
-    beside each other."""
+    """Without entries that are not wanted, and without lines at the ends
+    or beside each other."""
     out = []
     for e in entries:
-        if e is False or (e is None and (not out or out[-1] is None)):
+        if (e is not None and not e) or (e is None and (not out or out[-1] is None)):
             continue
         if isinstance(e, tuple) and isinstance(e[1], list):
             sub = clean(e[1])
