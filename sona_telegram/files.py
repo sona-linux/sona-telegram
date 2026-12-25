@@ -4,6 +4,7 @@
 #
 # Copyright (C) 2026 Chase and the Sona team. GPL-3.0-or-later.
 
+import mimetypes
 import os
 import re
 import time
@@ -16,6 +17,7 @@ from gi.repository import GdkPixbuf, Gio, GLib  # noqa: E402
 PHOTO_SIDE = 2560           # pixels; Telegram makes no photo larger
 PHOTOS = ("image/jpeg", "image/png", "image/webp", "image/bmp", "image/tiff", "image/heif", "image/avif")
 ALBUM = 10                  # Telegram takes this many together
+UNKNOWN = "application/octet-stream"
 
 
 def type_of(path):
@@ -26,7 +28,9 @@ def type_of(path):
                 kind, _sure = Gio.content_type_guess(path, f.read(4096))
         except OSError:
             pass
-    return Gio.content_type_get_mime_type(kind) or "application/octet-stream"
+    mime = Gio.content_type_get_mime_type(kind) or UNKNOWN
+    # Without the desktop's list of file types, by the end of the name.
+    return mime if mime != UNKNOWN else mimetypes.guess_type(path)[0] or UNKNOWN
 
 
 def kind_of(path):

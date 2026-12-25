@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import driver  # noqa: E402
 import standin_world as world  # noqa: E402
-from standin_world import ALICE, BOB, BOT, CLUB, DAVE, M, ME, TALK  # noqa: E402
+from standin_world import ALICE, BOT, CLUB, M, ME, TALK  # noqa: E402
 
 
 def number(r):
@@ -297,7 +297,11 @@ def mouse(r):
     r.key("Escape")
     r.expect("FOCUS " + clicked, "Escape: at that chat")
     r.xdo("mousemove", "--window", r.focus(), "120", "300", "click", "1")
-    r.expect("FOCUS list|Messages in ", "the left button opens it")
+    # Which chat is there depends on how large the letters are.
+    if "Sona Users" in clicked:
+        r.expect("SAY Topics of Sona Users", "the left button opens it")
+    else:
+        r.expect("FOCUS list|Messages in ", "the left button opens it")
 
 
 def run(r):

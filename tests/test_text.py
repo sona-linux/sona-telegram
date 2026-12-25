@@ -2,6 +2,7 @@
 # requests and answers (tl.py).
 
 import unittest
+from unittest import mock
 
 import helpers
 import tl
@@ -64,6 +65,16 @@ class Files(unittest.TestCase):
         self.assertEqual(sizes(of("Photo", "Document", "Document")), [1, 2])
         self.assertEqual(sizes(of("Animation", "Animation")), [1, 1])
         self.assertEqual(sizes(of(*["Photo"] * 12)), [10, 2])
+
+    def test_kinds(self):
+        """What a file is, also where the desktop has no list of types."""
+        names = [("a.jpg", "photo"), ("a.png", "photo"), ("a.gif", "gif"), ("a.mp4", "video"), ("a.mp3", "audio"),
+                 ("a.pdf", "file"), ("a.unheardof", "file"), ("a", "file")]
+        for name, kind in names:
+            self.assertEqual(files.kind_of(name), kind, name)
+        with mock.patch.object(files.Gio, "content_type_guess", return_value=(files.UNKNOWN, True)):
+            for name, kind in names:
+                self.assertEqual(files.kind_of(name), kind, name + ", no list")
 
     def test_places(self):
         for words in ("40.7128, -74.0060", "geo:40.7128,-74.0060", "https://www.google.com/maps/@40.7128,-74.0060,15z",

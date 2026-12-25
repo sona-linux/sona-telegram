@@ -28,11 +28,13 @@ BuildRequires:  gtk3
 BuildRequires:  python3-gobject
 BuildRequires:  tdlib >= 1.8.70
 
+Requires:       adwaita-icon-theme
 Requires:       gstreamer1-plugins-base
 Requires:       gstreamer1-plugins-good
 Requires:       gtk3
 Requires:       hicolor-icon-theme
 Requires:       python3-gobject
+Requires:       shared-mime-info
 Requires:       tdlib >= 1.8.70
 Requires:       xdg-utils
 # Speaking of new messages while the window is closed (spd-say).

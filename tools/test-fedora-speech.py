@@ -4,7 +4,7 @@ with Orca, by keyboard, and what is heard written down.
 
     python3 tools/test-fedora-speech.py --rpm sona-telegram-2.0.0-1.noarch.rpm
                                         [--release 45] [--iso FILE] [--keep]
-                                        [--parts login,chats,notices]
+                                        [--parts login,chats,pages,away]
 
 To listen again and again without starting the machine every time:
 
@@ -21,8 +21,9 @@ Nothing appears on this computer's screen, and nothing sounds. Then:
   3. The program is opened from GNOME's overview, by typing its name. It
      has the real TDLib then, and must ask for the phone number.
   4. The same with the stand-in Telegram (tests/standin_td.py): logging
-     in, the chats, reading and writing messages, a new message, closing
-     the window and hearing a message after that.
+     in, the chats, reading and writing messages, a new message, menus,
+     folders, the search, the settings, closing the window and hearing a
+     message after that.
 
 At every step the keys are typed on the machine's own keyboard, its sound
 card is recorded (QEMU's wavcapture), and whisper turns the recording into
@@ -67,7 +68,7 @@ TOOLS = {"qemu-system-x86_64": "qemu", "sox": "sox", "bsdtar": "libarchive", "wh
 KEYS = {"Return": "ret", "Tab": "tab", "Escape": "esc", "space": "spc", "Down": "down", "Up": "up",
         "Left": "left", "Right": "right", "Home": "home", "End": "end", "Page_Up": "pgup",
         "Page_Down": "pgdn", "Delete": "delete", "BackSpace": "backspace", "super": "meta_l", "Super": "meta_l",
-        "ctrl": "ctrl", "alt": "alt", "shift": "shift", "Menu": "menu"}
+        "ctrl": "ctrl", "alt": "alt", "shift": "shift", "Menu": "menu", "comma": "comma"}
 LETTERS = {" ": "spc", ".": "dot", ",": "comma", "-": "minus", "/": "slash", "+": "shift-equal",
            "?": "shift-slash", "!": "shift-1", "'": "apostrophe", ";": "semicolon", "=": "equal", "\n": "ret",
            ":": "shift-semicolon", "@": "shift-2", "_": "shift-minus"}
@@ -440,7 +441,8 @@ def first_start(m, w, _version):
 class MadeUp:
     """The program with the made-up Telegram, in folders of its own."""
 
-    def __init__(self, m, version, name):
+    def __init__(self, m, version, name, keep=False):
+        """keep: it runs already, from the part before."""
         self.m = m
         self.inbox = "/home/liveuser/%s-inject.json" % name
         self.said = "/home/liveuser/%s-said.log" % name
@@ -452,7 +454,8 @@ class MadeUp:
             "STANDIN_LOG=/home/liveuser/%s-requests.log" % name,
             "XDG_DATA_HOME=/home/liveuser/%s-data" % name, "XDG_CONFIG_HOME=/home/liveuser/%s-config" % name,
             "XDG_STATE_HOME=/home/liveuser/%s-state" % name, "WAYLAND_DISPLAY=wayland-0"))
-        m.run("rm -rf /home/liveuser/%s-*" % name)
+        if not keep:
+            m.run("rm -rf /home/liveuser/%s-*" % name)
 
     def launch(self):
         self.m.run(self.m.person("systemd-run --user --quiet --collect %s sona-telegram" % self.environment))
@@ -484,41 +487,82 @@ def login(m, w, version):
            ["code"], never=["billion"])
     w.step("the code: the password box", lambda: (m.type("12345"), m.key("Return")), ["password"])
     w.step("the password: the chats, at the first one", lambda: (m.type("banana"), m.key("Return")),
-           [("alice",), ("2 unread", "to unread", "2 on red", "200", "2 new")], never=["search chats"])
+           [("book club",)], never=["search chats"])
     w.step("Control+Q quits", lambda: m.key("ctrl+q"), [])
     p.log()
 
 
 def chats(m, w, version):
+    """The chats, one of them, reading and writing."""
     p = MadeUp(m, version, "chats")
     p.launch()
     p.log_in()
-    w.step("Down: the next chat", lambda: m.key("Down"), [("book club", "book", "club")])
-    w.step("Up, and Enter opens Alice's chat, at the first unread message",
-           lambda: (m.key("Up"), m.key("Return")), [("voice message",)])
+    w.step("Down: the next chat", lambda: m.key("Down"), [("alice",), ("2 new", "to new")])
+    w.step("Enter opens it, at the first unread message", lambda: m.key("Return"), [("voice message",)])
     w.step("Down: the file", lambda: m.key("Down"), [("reading list", "reading", "file")])
     w.step("a new message in the open chat is read out",
            lambda: p.inject(**{"@type": "standinNewMessage", "chat_id": 2, "id": 17 << 20, "sender": 2,
                                "text": "Are you still there?"}), [("still there",)])
-    w.step("Control+N, the message box", lambda: m.key("ctrl+n"), ["message"])
+    w.step("Alt+D, the message box", lambda: m.key("alt+d"), ["message"])
     w.step("a message is written and sent", lambda: (m.type("Hello from Fedora"), m.key("Return")),
            [("sent", "send")])
-    w.step("Escape and Control+End: the message just sent", lambda: (m.key("Escape"), m.key("ctrl+End")),
-           [("hello from fedora", "hello from")])
+    w.step("Alt+2: the message just sent", lambda: m.key("alt+2"), [("hello from fedora", "hello from")])
+    w.step("Up: the one before", lambda: m.key("Up"), [("still there",)])
+    w.step("Enter: a reply to it", lambda: m.key("Return"), [("reply",)])
+    w.step("Escape stops it", lambda: m.key("Escape"), [("stopped", "stop")])
+    w.step("Alt+D again: the messages; the menu key: a menu", lambda: (m.key("alt+d"), time.sleep(2), m.key("Menu")),
+           [("react", "menu", "reply")])
+    m.key("Escape")
+    w.step("Alt+T: which chat this is", lambda: m.key("alt+t"), [("alice",)])
+    w.step("Escape: the chats, at this one", lambda: m.key("Escape"), [("alice",)])
     w.step("F1, the help", lambda: m.key("F1"), [("keys", "telegram")], longest=8)
     m.key("Escape")
+    p.log()
+
+
+def pages(m, w, version):
+    """The rest of the window; it goes on from chats()."""
+    p = MadeUp(m, version, "chats", keep=True)
+    w.step("Tab: the buttons of the chat", lambda: m.key("Tab"), [("open chat", "open")])
+    w.step("Alt+4: the folders", lambda: m.key("alt+4"), [("all chats",)])
+    w.step("Right: the next folder", lambda: m.key("Right"), [("family",)])
+    w.step("Control+1: all chats again", lambda: m.key("ctrl+1"), [("chats", "book club", "alice")])
+    w.step("Control+E: the Search box", lambda: m.key("ctrl+e"), ["search"])
+    w.step("what is found is said", lambda: m.type("bob"), [("found",)])
+    m.key("Escape")
+    time.sleep(3)
+    w.step("Control+N: a new message", lambda: m.key("ctrl+n"), [("new message",)])
+    m.key("Escape")
+    time.sleep(3)
+    w.step("Control+comma: the settings", lambda: m.key("ctrl+comma"), [("profile", "settings")])
+    w.step("Down, and Enter: a page of them", lambda: (m.key("Down"), time.sleep(2), m.key("Return")),
+           [("reading and playing",)])
+    w.step("Tab: what is next on it", lambda: m.key("Tab"), [("who sent", "sender", "sent each")])
+    w.step("Escape: back in the settings", lambda: m.key("Escape"), [("reading and playing", "reading")])
+    m.key("Escape")
+    time.sleep(3)
+    w.step("Control+I: about the chat", lambda: (m.key("alt+1"), time.sleep(2), m.key("ctrl+i")),
+           [("about", "info", "private chat", "group")])
+    m.key("Escape")
+    time.sleep(2)
+    p.log()
+
+
+def away(m, w, version):
+    """With the window closed; it goes on from chats()."""
+    p = MadeUp(m, version, "chats", keep=True)
     w.step("the window is closed", lambda: m.key("alt+F4"), [("keeps running", "running")], longest=20)
     w.step("with the window closed, a new message is heard",
            lambda: p.inject(**{"@type": "standinNewMessage", "chat_id": 2, "id": 18 << 20, "sender": 2,
                                "text": "Merry Christmas from Alice"}),
            [("merry christmas",)], longest=30)
     w.step("started again, its window comes back with the keyboard in it", p.launch,
-           [("alice", "message", "telegram")])
+           [("alice", "message", "telegram", "book club")])
     w.step("Control+Q quits", lambda: m.key("ctrl+q"), [])
     p.log()
 
 
-PARTS = {"orca": orca_on, "first": first_start, "login": login, "chats": chats}
+PARTS = {"orca": orca_on, "first": first_start, "login": login, "chats": chats, "pages": pages, "away": away}
 
 
 def prepare(m, rpm):

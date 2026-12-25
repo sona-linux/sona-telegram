@@ -42,8 +42,10 @@ SETTLED = 0.08          # no new line in the log for so long: a key is dealt wit
 API_ANSWER = {"api_id": 12345, "api_hash": "0123456789abcdef0123456789abcdef"}
 # What GTK says that is not about this program: no accessibility bus here,
 # no icon theme, no settings daemon.
+# What GTK itself writes now and then. The last two: its file dialog, when
+# a typed name is taken; and a list of choices taller than the screen.
 FINE = ("atk-bridge", "dconf", "GSettings", "icon theme", "Theme parsing", "accessibility bus", "canberra",
-        "WIDGET_REALIZED_FOR_EVENT")       # (the last: GTK's file dialog, when a typed name is taken)
+        "WIDGET_REALIZED_FOR_EVENT", "owner GtkTreeMenu")
 
 
 class ApiStandin(http.server.BaseHTTPRequestHandler):

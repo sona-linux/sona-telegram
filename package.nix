@@ -12,7 +12,8 @@
 # The file then sits in the Nix store, which every account on the
 # computer can read. That is how every Telegram program ships its ID.
 { lib, stdenvNoCC, makeWrapper, wrapGAppsHook3, gobject-introspection, gtk3
-, gsettings-desktop-schemas, python3, tdlib, gst_all_1, xdg-utils, speechd
+, gsettings-desktop-schemas, adwaita-icon-theme, hicolor-icon-theme
+, shared-mime-info, python3, tdlib, gst_all_1, xdg-utils, speechd
 , src, version ? "2.0.0", apiFile ? null }:
 
 let
@@ -54,13 +55,16 @@ stdenvNoCC.mkDerivation {
     runHook postInstall
   '';
 
+  # The last of these: the icons of the buttons, and the list of file
+  # types, for a small desktop that has neither.
   postFixup = ''
     makeWrapper ${python}/bin/python3 $out/bin/sona-telegram \
       "''${gappsWrapperArgs[@]}" \
       --add-flags "-m sona_telegram" \
       --prefix PYTHONPATH : "$out/share/sona-telegram" \
       --set-default SONA_TELEGRAM_TDJSON ${tdlib}/lib/libtdjson.so \
-      --suffix PATH : ${lib.makeBinPath [ xdg-utils speechd ]}
+      --suffix PATH : ${lib.makeBinPath [ xdg-utils speechd ]} \
+      --suffix XDG_DATA_DIRS : ${lib.makeSearchPath "share" [ adwaita-icon-theme hicolor-icon-theme shared-mime-info ]}
   '';
 
   meta = {
