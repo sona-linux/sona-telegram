@@ -283,14 +283,19 @@ What it does not have
 New messages
 ------------
 
-- Where you are reading, a new message is read out and marked read.
-  Alt+L switches that off, and on again. While the window is in front,
-  others see you online, as with every Telegram program.
+- Where you are reading, a new message is read out. Alt+L switches that
+  off, and on again. Each message counts as read when you are on it.
+  While the window is in front, others see you online, as with every
+  Telegram program.
 - In another chat, you hear your sound pack's message sound and a spoken
   notice ("Message from Alice: ..." or "Book Club, from Bob: ..."), the
-  way Sona's notifications sound. Muted chats stay quiet.
+  way Sona's notifications sound. Muted chats and topics stay quiet, but
+  a message that mentions you is said, as in every Telegram program.
+- Your reminders are said too, and when a message that you scheduled was
+  sent. What came while the computer was off is only counted.
 - Settings, Notifications and sounds, has all of this: say new messages
-  of all chats, only of private chats, or none; and a sound for them.
+  of all chats, only of private chats, or none; a sound for them; and
+  mentions from muted groups, or not.
 - Sona's "do not disturb" (sona-notify quiet on) silences them too.
 - Sona Telegram starts when you log in (sona-telegram --background), so
   notices come while its window is closed. Closing the window keeps it

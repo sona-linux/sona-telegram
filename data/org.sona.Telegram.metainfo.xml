@@ -46,6 +46,13 @@
           Unigram can do: folders, reactions, polls, topics, formatting,
           stickers, running a group, and all settings.
         </p>
+        <p>
+          New messages go by Telegram's own rules now: muted topics stay
+          quiet, messages that mention you are said, reminders are said, and
+          what came while the computer was off is counted. Each message
+          counts as read when you are on it. More voice messages and music
+          play here.
+        </p>
       </description>
     </release>
     <release version="1.3.0" date="2026-12-25">
