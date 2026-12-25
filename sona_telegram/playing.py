@@ -48,7 +48,11 @@ class Playing:
 
     # ----- playing -----
     def play_voice(self, m, quiet=False):
-        """A voice message, or music, played here."""
+        """A voice message, or music, played here. While it plays: pauses
+        it, and goes on, as in Unigram."""
+        if self.plays_now(m) and not quiet:
+            self.key_play_pause()
+            return
         chat_id = m["chat_id"]
         what = "voice message" if is_voice(m) else "music"
         speed = self.app.settings["speed"] if is_voice(m) else 1.0
@@ -79,6 +83,11 @@ class Playing:
             else:
                 self.announce("The %s can't be played: GStreamer is missing." % what)
         self.with_file(m, play)
+
+    def plays_now(self, m):
+        """Whether this message is the one that plays, or is paused."""
+        now = self.now_playing
+        return bool(self.app.player.playing and now) and (now["chat_id"], now["id"]) == (m["chat_id"], m["id"])
 
     def next_voice(self, m):
         """The voice message after this one, when it is new too."""

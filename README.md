@@ -174,8 +174,8 @@ are said in words.
 - Typing: what you type goes into the message box.
 - Enter: reply. Backspace: edit your own message. Delete: delete it,
   after a question.
-- Space: play a voice message or music, open a photo or a file, vote in
-  a poll.
+- Space: play a voice message or music, and pause it; open a photo or a
+  file; vote in a poll.
 - Alt+F: forward it. Control+C: copy its words. Control+S: save its
   file in your Downloads folder.
 - Left arrow: say the message it replies to; twice goes to it.

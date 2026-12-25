@@ -111,7 +111,7 @@ SEARCH = [
 ]
 MESSAGES = [
     ("Return", "reply", "reply to the message"),
-    ("space", "activate", "play a voice message or music, open a photo or a file, vote in a poll"),
+    ("space", "activate", "play a voice message or music, and pause it; open a photo or a file; vote in a poll"),
     ("BackSpace", "edit", "edit your own message"),
     ("Delete", "delete", "delete it, after a question"),
     ("alt+f", "forward_message", "forward it"),
@@ -353,7 +353,7 @@ Alt+K: the list of kinds. Alt+F: the Search box. Tab and Shift+Tab go through th
 Under the list of kinds is a button for each kind. Tab comes to them once; the Left and Right arrows go from one to the next, and Enter or Space shows that kind. The one shown says it is pressed.
 In the list of what was shared, each item says what it is first, then who sent it and when. Files say their name and size, links their title and address, music its title, performer and length, voice messages who sent them, when, and how long they are.
 More are loaded as you go down. At the end, you hear that it is the end of the list.
-Enter: open it, or play it. Voice messages and music play here. Escape stops them.
+Enter: open it, or play it. Voice messages and music play here: Enter again pauses them, and Escape stops them.
 Control+O: open it with the usual program. Control+S: save it in your Downloads folder. Control+L: copy the link, for links.
 Control+G: go to the message in the chat.
 F2: say the item again.
