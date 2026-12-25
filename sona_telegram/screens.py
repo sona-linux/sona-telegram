@@ -20,7 +20,7 @@ from .model import attachment  # noqa: E402
 from .pages import PageList  # noqa: E402
 from .settings import SettingsPages  # noqa: E402
 from .widgets import (Buttons, TextRow, button_row, describe, focus_list, framed, label,  # noqa: E402
-                      read_only_text, scrolled, strip, visible_rows)
+                      read_only_text, scrolled, strip, take_row, visible_rows)
 
 PREFETCH = 5        # this near the end of the list, the next page is asked for
 KIND_COLUMNS = 3    # the buttons of the kinds, this many in a row
@@ -43,6 +43,7 @@ class SharedScreens:
         self.media = None
         self.media_rows = {}
         self.media_want_next = False
+        self.media_want_first = False
         self.kind_timer = 0
         self.counting = 0
 
@@ -189,11 +190,11 @@ class SharedScreens:
         self.member_list.set_placeholder(self.member_placeholder)
         self.members_scroll = scrolled(self.member_list)
         box.pack_start(self.members_scroll, True, True, 0)
-        self.member_open = button("_Open a chat with this member", self.key_member_open,
+        self.member_open = button("Open a _chat with this member", self.key_member_open,
                                   "Enter, in the list of members")
         self.member_options = button("_What you can do with them", self.member_options_clicked,
                                      "The menu key or Shift+F10")
-        self.member_more = button("More mem_bers", self.members_more_clicked, "Down, at the end of the list")
+        self.member_more = button("More m_embers", self.members_more_clicked, "Down, at the end of the list")
         self.member_buttons = button_row(self.member_open, self.member_options, self.member_more)
         box.pack_start(strip(self.member_buttons), False, False, 0)
         self.info_back_button = button("_Back", self.key_info_back, "Escape")
@@ -505,7 +506,7 @@ class SharedScreens:
             for row in self.media_list.get_children():
                 self.media_list.remove(row)
             self.media_rows = {}
-            self.media_want_next = False
+            self.media_want_next = self.media_want_first = False
             name = shared.kind_name(kind)
             where = "all chats" if self.media_all else self.model.chat(self.media_chat)
             self.media_list.get_accessible().set_name("%s in %s" % (name, where))
@@ -526,7 +527,7 @@ class SharedScreens:
                     self.media_placeholder.set_text(words)
                 if self.stack.get_visible_child_name() == "media":
                     self.announce(words)
-                self.media_want_next = False
+                self.media_want_next = self.media_want_first = False
                 return
             added = media.add(result)
             for m in added:
@@ -546,6 +547,12 @@ class SharedScreens:
                     self.media_list.select_row(self.media_rows[(added[0]["chat_id"], added[0]["id"])])
                 else:
                     self.announce(shared.end_words(media))
+            if self.media_want_first:
+                self.media_want_first = False
+                if media.items:
+                    focus_list(self.media_list)
+                else:
+                    self.announce(self.media_placeholder.get_text())
         self.app.client.request(media.next_query(), answer)
 
     def add_media_row(self, m):
@@ -579,8 +586,15 @@ class SharedScreens:
 
     # ----- its keys -----
     def key_to_media_items(self):
+        if self.kind_timer:
+            # Enter right after an arrow key: what that kind has, not what
+            # the one before had.
+            GLib.source_remove(self.kind_timer)
+            self.kind_settled()
         if self.media is not None and not self.media_list.get_children():
             self.announce(self.media_placeholder.get_text())
+            self.media_want_first = self.media.loading      # it gets the keyboard when it is there
+            return
         focus_list(self.media_list)
 
     def key_media_back(self):
@@ -1035,7 +1049,7 @@ class SharedScreens:
         status = (row.member.get("status") or {}).get("@type", "")
         me = user_id == m.me
         may = m.may(chat_id, "can_restrict_members") and not me and status != "chatMemberStatusCreator"
-        again = lambda _r=None: self.open_info(chat_id, self.info_from)  # noqa: E731
+        again = lambda _r=None: self.member_again(chat_id, user_id)  # noqa: E731
         return [
             not me and ("Write to " + m.user(user_id), self.key_member_open, "Enter"),
             ("Info", lambda: self.open_user_info(user_id)), None,
@@ -1045,6 +1059,25 @@ class SharedScreens:
             may and m.kind(chat_id) == "group" and m.type_of(chat_id).get("supergroup_id") and (
                 "What they may do...", lambda: self.restrict_member(chat_id, user_id, row.member, again)),
             may and ("Remove...", lambda: self.remove_member(chat_id, user_id, again))]
+
+    def member_again(self, chat_id, user_id):
+        """After something was done with a member: what their row says
+        now, or no row any more. The keyboard stays there."""
+        gen = self.info_gen
+
+        def got(member):
+            row = self.member_rows.get(user_id)
+            if gen != self.info_gen or row is None:
+                return
+            if (member.get("status") or {}).get("@type") in ("chatMemberStatusLeft", "chatMemberStatusBanned"):
+                del self.member_rows[user_id]
+                take_row(self.member_list, row)
+            else:
+                row.member = member
+                row.set_text(shared.member_words(member, self.model))
+        if self.page() == "info" and chat_id == self.info_chat:
+            self.ask({"@type": "getChatMember", "chat_id": chat_id,
+                      "member_id": {"@type": "messageSenderUser", "user_id": user_id}}, got)
 
     # ----- its keys -----
     def key_info_back(self):

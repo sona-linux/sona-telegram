@@ -111,8 +111,9 @@ class Playing:
             self.player_speed.set_label("Speed: %s" % self.speed_words(player.speed))
         elif inside:
             self.focus_right()
-        for b, plain in ((self.play_button, "Play"), (getattr(self, "media_play_button", None), "_Play")):
-            text = "Stop playing" if player.playing else plain
+        for b, plain, stop in ((self.play_button, "Play", "Stop playing"),
+                               (getattr(self, "media_play_button", None), "_Play", "Stop _playing")):
+            text = stop if player.playing else plain
             if b is not None and b.get_label() != text:
                 b.set_label(text)
                 b.set_use_underline(plain.startswith("_"))

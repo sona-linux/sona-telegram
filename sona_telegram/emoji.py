@@ -16,7 +16,8 @@ from gi.repository import Gio, GLib, Gtk  # noqa: E402,F401  (Gtk brings its res
 from .widgets import Said  # noqa: E402
 
 RESOURCE = "/org/gtk/libgtk/emoji/en.data"
-COMMON = "😀😃😄😁😆😅😂🙂🙃😉😊😇🥰😍😘😋😜🤔😐😴😎😢😭😡👍👎👏🙏💪👋❤️🎉🔥✨✅❌"
+COMMON = ("😀😃😄😁😆😅😂🤣🙂🙃😉😊😇🥰😍🤩😘😋😜🤪🤔🤗🤫😐🙄😬😴😷🤒😎🥳😢😭😱😡👍👎👌✌️🤞🤝👏🙌🙏💪👋👀🤷🤦💩"
+          "❤️💔💕💯🎉🎂🎁🎄🎵🔥✨⭐☀️🌧️❄️🌹🐶🐱☕🍕🍺✅❌")
 
 everything = []         # (emoji, name, words to find it by)
 
@@ -49,7 +50,8 @@ def find(letters, limit=40):
     ranked = []
     for n, (text, name, words) in enumerate(load()):
         plain = name.replace("-", " ")
-        common = text.replace("\ufe0f", "") in COMMON
+        place = COMMON.find(text.replace("\ufe0f", ""))
+        common = place >= 0
         if plain == letters:
             rank = 0
         elif common and plain.endswith(" " + letters):
@@ -66,7 +68,7 @@ def find(letters, limit=40):
             rank = 6
         else:
             continue
-        ranked.append((rank, n, text, name))
+        ranked.append((rank, place if common else len(COMMON) + n, text, name))
     ranked.sort()
     return [(text, name) for _r, _n, text, name in ranked[:limit]]
 

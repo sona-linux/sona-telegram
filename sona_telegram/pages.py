@@ -12,7 +12,7 @@ from gi.repository import Gdk, Gtk  # noqa: E402
 
 from . import menus, notices  # noqa: E402
 from .widgets import (Buttons, TextRow, button, choice_box, describe, focus_list, label,  # noqa: E402
-                      read_only_text, scrolled, strip, visible_rows)
+                      read_only_text, scrolled, strip, take_row, visible_rows)
 
 
 class PageList(Gtk.Box):
@@ -43,8 +43,6 @@ class PageList(Gtk.Box):
             self.find.connect("key-press-event", lambda _w, e: Gdk.keyval_name(e.keyval) == "Down" and self.focus())
             self.pack_start(self.find, False, False, 0)
             self.list.set_filter_func(self.shown)
-        if not items:
-            self.list.set_can_focus(True)
         self.pack_start(scrolled(self.list), True, True, 0)
         self.list.connect("row-activated", lambda _l, r: self.open_row and self.open_row(r.key))
         self.list.connect("key-press-event", self.pressed)
@@ -59,9 +57,23 @@ class PageList(Gtk.Box):
             self.buttons.put(button("More", self.options, "The menu key or Shift+F10"))
         if self.buttons.get_children():
             self.pack_start(strip(self.buttons), False, False, 0)
+            self.buttons.show_all()
+            self.buttons.set_no_show_all(True)
         for key, words in items:
             self.put(key, words)
+        self.settle()
         self.set_vexpand(True)
+
+    def settle(self):
+        """An empty list can have the keyboard, so that its words are
+        read; and there is nothing for its buttons to do."""
+        empty = not self.list.get_children()
+        self.list.set_can_focus(empty)
+        focus = self.window.get_focus()
+        inside = focus is not None and focus.is_ancestor(self.buttons)
+        self.buttons.set_visible(not empty)
+        if empty and inside:
+            self.list.grab_focus()
 
     def put(self, key, words):
         """A row; one that is there gets the new words."""
@@ -70,6 +82,8 @@ class PageList(Gtk.Box):
             row = TextRow(key, words)
             row.show_all()
             self.list.add(row)
+            if row.get_index() == 0:
+                self.settle()
         elif row.text != words:
             row.set_text(words)
         return row
@@ -102,16 +116,8 @@ class PageList(Gtk.Box):
         row = self.row_of(key)
         if row is None:
             return
-        index, had = row.get_index(), row.is_focus()
-        self.list.remove(row)
-        other = self.list.get_row_at_index(index) or self.list.get_row_at_index(index - 1)
-        if other is not None:
-            self.list.select_row(other)
-            if had:
-                other.grab_focus()
-        elif had:
-            self.list.set_can_focus(True)
-            self.list.grab_focus()
+        if take_row(self.list, row) is None:
+            self.settle()
 
     def shown(self, row):
         words = self.find.get_text().strip().lower()
@@ -212,9 +218,11 @@ class Pages:
 
     def focus_in(self, box, key=None, name=None):
         """The keyboard to the first part of a page, or to the row with
-        that key, or to what has that name."""
-        found = []
+        that key, or to what has that name. A button like "Birthday:
+        March 3..." is found by what stands before the colon, too."""
+        found, near = [], []
         first = key is None and not name
+        start = name.split(":")[0] + ":" if ":" in (name or "") else ""
 
         def look(w):
             if not w.get_visible():
@@ -234,15 +242,18 @@ class Pages:
                 look(w.buttons)
                 return
             if w.get_can_focus() and w.get_sensitive() and not isinstance(w, Gtk.ScrolledWindow):
-                if first or name and w.get_accessible().get_name() == name:
+                words = w.get_accessible().get_name() or ""
+                if first or name and words == name:
                     found.append(w)
+                elif start and words.startswith(start):
+                    near.append(w)
                 return
             if isinstance(w, Gtk.Container):
                 w.forall(look)
         box.forall(look)
-        if not found:
+        if not found + near:
             return False
-        w = found[0]
+        w = (found + near)[0]
         if isinstance(w, TextRow):
             w.get_parent().select_row(w)
         w.set_can_focus(True)

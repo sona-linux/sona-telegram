@@ -103,16 +103,20 @@ class People:
 
     def do_getSupergroupMembers(self, q):
         chat_id = self.supergroup_chat(q["supergroup_id"])
-        found = self.some_members(chat_id, q.get("filter"))
+        found = self.named(self.some_members(chat_id, q.get("filter")), (q.get("filter") or {}).get("query"))
         page = found[q["offset"]:q["offset"] + min(q["limit"], MEMBER_PAGE)]
         self.tell_members(page)
         return {"@type": "chatMembers", "total_count": len(found), "members": page}
 
-    def do_searchChatMembers(self, q):
+    def named(self, members, words):
+        """Those with these words in their name."""
         def name(m):
             u = self.users.get(m["member_id"]["user_id"]) or world.reader(m["member_id"]["user_id"])
             return (u["first_name"] + " " + u.get("last_name", "")).lower()
-        found = [m for m in self.some_members(q["chat_id"], q.get("filter")) if q["query"].lower() in name(m)]
+        return [m for m in members if (words or "").lower() in name(m)]
+
+    def do_searchChatMembers(self, q):
+        found = self.named(self.some_members(q["chat_id"], q.get("filter")), q["query"])
         self.tell_members(found[:q["limit"]])
         return {"@type": "chatMembers", "total_count": len(found), "members": found[:q["limit"]]}
 

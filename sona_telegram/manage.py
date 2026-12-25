@@ -296,11 +296,8 @@ class Manage:
                   "is_revoked": False, "offset_date": 0, "offset_invite_link": "", "limit": 100}, got)
 
     def links_again(self, chat_id):
-        if self.pages and self.pages[-1][0] == "Invite links":
-            self.pages.pop()
-            if not self.pages:
-                self.show_right(self.before_pages)
-        self.invite_links(chat_id)
+        if self.page() == "page" and self.pages and self.pages[-1][0] == "Invite links":
+            self.invite_links(chat_id)
 
     def edit_invite_link(self, chat_id, one):
         old = one or {}
@@ -407,16 +404,17 @@ class Manage:
                       "status": {"@type": "chatMemberStatusAdministrator", "can_be_edited": True,
                                  "rights": dict(old, **dict(values, **{"@type": "chatAdministratorRights",
                                                                        "can_manage_chat": True}))}},
-                     lambda _r: self.admins_again(chat_id), done="%s is an admin." % name if new else "Saved.")
+                     lambda _r: self.rights_changed(chat_id, user_id),
+                     done="%s is an admin." % name if new else "Saved.")
         self.ask({"@type": "getChatMember", "chat_id": chat_id,
                   "member_id": {"@type": "messageSenderUser", "user_id": user_id}}, got)
 
-    def admins_again(self, chat_id):
+    def rights_changed(self, chat_id, user_id):
+        """On the page of the admins, or in the list of members."""
         if self.page() == "page" and self.pages and self.pages[-1][0].startswith("Admins"):
-            self.pages.pop()
-            if not self.pages:
-                self.show_right(self.before_pages)
             self.admins(chat_id)
+        else:
+            self.member_again(chat_id, user_id)
 
     def demote(self, chat_id, user_id, admin):
         name = self.model.user(user_id)
@@ -427,7 +425,7 @@ class Manage:
             self.ask({"@type": "setChatMemberStatus", "chat_id": chat_id,
                       "member_id": {"@type": "messageSenderUser", "user_id": user_id},
                       "status": {"@type": "chatMemberStatusMember", "member_until_date": 0}},
-                     lambda _r: self.admins_again(chat_id), done="%s is not an admin any more." % name)
+                     lambda _r: self.rights_changed(chat_id, user_id), done="%s is not an admin any more." % name)
 
     def restrict_member(self, chat_id, user_id, member, then=None):
         """What one member may do, less than the others."""

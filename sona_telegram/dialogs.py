@@ -38,6 +38,7 @@ class Dialogs:
 
     def dialog(self, d):
         d.connect("set-focus", self.on_focus)
+        d.connect("notify::is-active", lambda d, _p: d.is_active() and self.on_focus(d, d.get_focus()))
         return d
 
     def new_dialog(self, title, ok=None, cancel="_Cancel"):

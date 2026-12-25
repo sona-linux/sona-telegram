@@ -141,6 +141,22 @@ def focus_list(listbox):
         listbox.grab_focus()
 
 
+def take_row(listbox, row):
+    """Takes a row away; when the keyboard was on it, it goes to the one
+    beside it. That one, or None when it was the last."""
+    index, had = row.get_index(), row.is_focus()
+    listbox.remove(row)
+    other = listbox.get_row_at_index(index) or listbox.get_row_at_index(index - 1)
+    if other is not None:
+        listbox.select_row(other)
+        if had:
+            other.grab_focus()
+    elif had:
+        listbox.set_can_focus(True)
+        listbox.grab_focus()
+    return other
+
+
 def choice_box(name, choices, active):
     """A box to choose one of a few things from. The keyboard really
     lands on a button inside it, which GTK leaves without a name: it

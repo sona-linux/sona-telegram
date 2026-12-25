@@ -471,11 +471,27 @@ class Run:
         self.expect("FOCUS list|Messages in " + name.split(",")[0], "opened " + name)
         self.expect("FOCUS list item|", "a message has the keyboard")
 
+    def wait_for(self, check, what):
+        deadline = time.time() + TIMEOUT
+        while not check():
+            if time.time() > deadline:
+                fail("it never came to this: " + what)
+            time.sleep(0.05)
+        print("ok:", what)
+
     def to_box(self):
         """The keyboard to the message box (Alt+D there goes back)."""
         if not self.last_focus().startswith("text|Message"):
             self.key("alt+d")
             self.expect("FOCUS text|Message", "Alt+D: the message box")
+
+    def choose_file(self, path):
+        """A file, in GTK's dialog: a slash opens the box for its name."""
+        self.expect("FOCUS panel|Files", "the files")
+        self.type("/")
+        self.expect("FOCUS text|", "a box for the name of the file")
+        self.type(path[1:])
+        self.key("Return")
 
     def settings_page(self, name):
         """Opens a page of the settings, from anywhere."""

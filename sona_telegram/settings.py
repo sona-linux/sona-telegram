@@ -183,7 +183,6 @@ class SettingsPages:
     def profile_again(self, *_):
         """After a change: the page, made again with what it is now."""
         if self.page() == "page" and self.pages and self.pages[-1][0] == "My profile":
-            self.pages.pop()
             self.profile_settings()
 
     def my_name(self, u):
