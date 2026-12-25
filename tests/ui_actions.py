@@ -25,6 +25,10 @@ def as_words(r):
     r.expect("SAY It says: See you at six.", "and said when they come")
     r.key("Up", "Down")
     r.expect("See you at six.", "the message has them too", kind="FOCUS")
+    r.choose("Write down what it says")
+    r.expect("SAY It says: See you at six.", "once more: said at once")
+    if len(r.asked("recognizeSpeech")) != 1:
+        driver.fail("Telegram was asked twice")
 
 
 def captions(r):
