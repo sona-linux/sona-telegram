@@ -15,6 +15,8 @@ DELETE_AFTER = [(0, "Never"), (86400, "After 1 day"), (604800, "After 1 week"), 
 class People:
     """Contacts and new chats (a part of window.Window)."""
 
+    contact_list = None         # the list on the page of your contacts
+
     # ----- contacts -----
     def with_contacts(self, then):
         """then(ids of your contacts)."""
@@ -34,10 +36,11 @@ class People:
     def open_contacts(self, title="Contacts"):
         def show(ids):
             def fill(box):
-                box.pack_start(PageList(self, "Contacts", self.user_items(ids), open_row=self.write_to,
-                                        entries=self.contact_entries, search=True,
-                                        buttons=(("Write", self.write_to, "Enter"),),
-                                        empty="You have no contacts on Telegram yet."), True, True, 0)
+                self.contact_list = PageList(self, "Contacts", self.user_items(ids), open_row=self.write_to,
+                                             entries=self.contact_entries, search=True,
+                                             buttons=(("Write", self.write_to, "Enter"),),
+                                             empty="You have no contacts on Telegram yet.")
+                box.pack_start(self.contact_list, True, True, 0)
                 self.add_button(box, "New group...", self.new_group)
                 self.add_button(box, "New channel...", self.new_channel)
                 self.add_button(box, "New secret chat...", self.new_secret_chat, "Only on this computer and theirs.")
@@ -71,6 +74,17 @@ class People:
             "@type": "importedContact", "phone_number": got["phone"].strip(), "first_name": got["first"].strip(),
             "last_name": got["last"].strip()}]}, added)
 
+    def contact_changed(self, user_id, gone=False):
+        """In the list of your contacts, when it is there."""
+        lst = self.contact_list
+        if lst is None or lst.get_parent() is None or lst.row_of(user_id) is None:
+            return
+        if gone:
+            lst.take(user_id)
+        else:
+            for key, words in self.user_items([user_id]):
+                lst.put(key, words)
+
     def edit_contact(self, user_id):
         """Adds somebody to your contacts, or changes how they are called
         there."""
@@ -87,14 +101,14 @@ class People:
         self.ask({"@type": "addContact", "user_id": user_id, "contact": {
             "@type": "importedContact", "phone_number": u.get("phone_number", ""),
             "first_name": got["first"].strip(), "last_name": got["last"].strip()},
-            "share_phone_number": got.get("share", False)},
+            "share_phone_number": got.get("share", False)}, lambda _r: self.contact_changed(user_id),
             done="Saved." if known else "%s is in your contacts." % got["first"].strip())
 
     def delete_contact(self, user_id):
         name = self.model.user(user_id)
         if self.question("Delete %s from your contacts?" % name, "The chat stays.", (("_Delete", 1),)):
             self.ask({"@type": "removeContacts", "user_ids": [user_id]},
-                     lambda _r: self.open_contacts() if self.page() == "page" else None,
+                     lambda _r: self.contact_changed(user_id, gone=True),
                      done="%s is not in your contacts any more." % name)
 
     def write_to_username(self):

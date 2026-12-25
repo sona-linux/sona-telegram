@@ -47,13 +47,13 @@ class Times(unittest.TestCase):
         self.assertEqual(wording.time_words(stamp(2026, 12, 22, 0, 7), NOW), "12:07 AM")
         self.assertEqual(wording.time_words(stamp(2026, 12, 21, 9, 0), NOW), "yesterday 9:00 AM")
         self.assertEqual(wording.time_words(stamp(2026, 3, 4, 12, 0), NOW), "March 4, 12:00 PM")
-        self.assertEqual(wording.time_words(stamp(2025, 3, 4, 12, 0), NOW), "March 4 2025, 12:00 PM")
+        self.assertEqual(wording.time_words(stamp(2025, 3, 4, 12, 0), NOW), "March 4, 2025, 12:00 PM")
 
     def test_the_line_of_a_day(self):
         self.assertEqual(wording.day_words(stamp(2026, 12, 22, 1, 0), NOW), "Today")
         self.assertEqual(wording.day_words(stamp(2026, 12, 21, 23, 59), NOW), "Yesterday")
         self.assertEqual(wording.day_words(stamp(2026, 12, 20, 9, 0), NOW), "Sunday, December 20")
-        self.assertEqual(wording.day_words(stamp(2025, 12, 20, 9, 0), NOW), "Saturday, December 20 2025")
+        self.assertEqual(wording.day_words(stamp(2025, 12, 20, 9, 0), NOW), "Saturday, December 20, 2025")
 
     def test_durations_and_sizes(self):
         self.assertEqual(wording.duration_words(1), "1 second")

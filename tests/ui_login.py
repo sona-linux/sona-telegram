@@ -54,6 +54,26 @@ def number_and_code(r):
     r.expect("FOCUS text|Code from Telegram", "the code box")
 
 
+def by_email(r):
+    """Telegram sometimes wants an email address besides the phone."""
+    def state(kind, **more):
+        r.inject({"@type": "updateAuthorizationState", "authorization_state": dict({"@type": kind}, **more)})
+    state("authorizationStateWaitEmailAddress", allow_apple_id=False, allow_google_id=False)
+    r.expect("FOCUS text|Email address", "Telegram asks for an email address")
+    r.type("sam@example.com")
+    r.key("Return")
+    r.requested("setAuthenticationEmailAddress", lambda q: q["email_address"] == "sam@example.com", "it goes there")
+    state("authorizationStateWaitEmailCode", allow_apple_id=False, allow_google_id=False, code_info={
+        "@type": "emailAddressAuthenticationCodeInfo", "email_address_pattern": "s***@example.com", "length": 6})
+    r.expect("FOCUS text|Code from the email", "and a code comes back")
+    r.type("123456")
+    r.key("Return")
+    r.requested("checkAuthenticationEmailCode", lambda q: q["code"] == {
+        "@type": "emailAddressAuthenticationCode", "code": "123456"}, "which is typed")
+    state("authorizationStateWaitPhoneNumber")
+    r.expect("FOCUS text|Phone number", "the phone number again")
+
+
 def log_in(r):
     """Phone number, code, two-step password; mistakes are said."""
     r.type("12")
@@ -164,7 +184,7 @@ def run(r):
     r.setup()
     r.app = r.program()
     r.focus()
-    for part in (first_start, log_in, closed, in_background, log_out, forgot, nobody):
+    for part in (first_start, by_email, log_in, closed, in_background, log_out, forgot, nobody):
         part(r)
 
 

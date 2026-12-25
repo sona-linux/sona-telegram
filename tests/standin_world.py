@@ -73,7 +73,7 @@ def msg(mid, chat, sender, content, minutes_ago, outgoing=False, **extra):
     m = {"@type": "message", "id": mid, "chat_id": chat,
          "sender_id": user_id(sender) if sender > 0 else chat_sender(sender),
          "is_outgoing": outgoing, "date": int(NOW - minutes_ago * 60), "edit_date": 0, "can_be_saved": True,
-         "content": content}
+         "is_channel_post": chat == NEWS, "content": content}
     m.update(extra)
     return m
 

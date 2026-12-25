@@ -178,7 +178,7 @@ class SettingsPages:
         if not born.get("day") or not born.get("month"):
             return ""
         day = datetime.date(born.get("year") or 2000, born["month"], born["day"])
-        return "%s %d%s" % (day.strftime("%B"), day.day, " %d" % day.year if born.get("year") else "")
+        return "%s %d%s" % (day.strftime("%B"), day.day, ", %d" % day.year if born.get("year") else "")
 
     def profile_again(self, *_):
         """After a change: the page, made again with what it is now."""
@@ -514,11 +514,7 @@ class SettingsPages:
                 waiting = state.get("recovery_email_address_code_info")
                 if waiting:
                     self.add_button(box, "Type the code from the email...", lambda: self.recovery_code(waiting))
-            if self.page() == "page" and self.pages and self.pages[-1][0] == "Two-step password":
-                self.pages[-1][1] = fill
-                self.redraw_page()
-            else:
-                self.open_page("Two-step password", fill)
+            self.open_page("Two-step password", fill)
         self.ask({"@type": "getPasswordState"}, show)
 
     def password_saved(self, state):
@@ -642,11 +638,7 @@ class SettingsPages:
                 self.add_choice(box, "Keep files that you don't open for", choices, str(keep), self.keep_files)
                 self.add_button(box, "Your downloads", self.key_downloads, shortcut=keys.shortcut("downloads"))
                 self.add_button(box, "Proxies", self.proxies, "Another way to Telegram, where it is blocked.")
-            if self.page() == "page" and self.pages and self.pages[-1][0] == "Data and storage":
-                self.pages[-1][1] = fill
-                self.redraw_page()
-            else:
-                self.open_page("Data and storage", fill)
+            self.open_page("Data and storage", fill)
         self.ask({"@type": "getStorageStatisticsFast"}, show)
 
     def keep_files(self, seconds):
@@ -739,11 +731,7 @@ class SettingsPages:
                                      empty="You have no proxies.")]
                 box.pack_start(lists[0], True, True, 0)
                 self.add_button(box, "New proxy...", self.new_proxy)
-            if self.page() == "page" and self.pages and self.pages[-1][0] == "Proxies":
-                self.pages[-1][1] = fill
-                self.redraw_page()
-            else:
-                self.open_page("Proxies", fill)
+            self.open_page("Proxies", fill)
         self.ask({"@type": "getProxies"}, show)
 
     def new_proxy(self):
@@ -820,11 +808,7 @@ class SettingsPages:
                     self.add_choice(box, "Log out devices that nobody uses for", [
                         (str(d), w) for d, w in SESSION_DAYS], str(near), lambda k: self.ask(
                             {"@type": "setInactiveSessionTtl", "inactive_session_ttl_days": int(k)}, done="Saved."))
-            if self.page() == "page" and self.pages and self.pages[-1][0] == "Devices":
-                self.pages[-1][1] = fill
-                self.redraw_page()
-            else:
-                self.open_page("Devices", fill)
+            self.open_page("Devices", fill)
         self.ask({"@type": "getActiveSessions"}, show)
 
     # ----- stickers -----

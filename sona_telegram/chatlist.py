@@ -183,6 +183,8 @@ class ChatList:
             row = self.chat_rows[chat_id] = TextRow(chat_id, words)
             row.show_all()
             self.chat_list.add(row)
+            if chat_id == self.current_chat and self.chat_list.get_focus_child() is None:
+                self.chat_list.select_row(row)      # one you have just made, and are in
             if self.waiting_for_chats:
                 # A moment, so that the first few chats are all there.
                 GLib.timeout_add(300, self.first_chat_came)

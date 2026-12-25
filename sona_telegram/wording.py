@@ -48,6 +48,16 @@ def sentences(parts):
     return out
 
 
+def small(words):
+    """For the middle of a sentence: "Photos" is photos, "GIFs" stays."""
+    return words if words[1:2].isupper() else words[:1].lower() + words[1:]
+
+
+def big(words):
+    """For the start of one; what comes later stays as it is."""
+    return words[:1].upper() + words[1:]
+
+
 def duration_words(seconds):
     seconds = max(0, int(seconds or 0))
     if seconds < 60:
@@ -93,7 +103,7 @@ def clock(t):
 
 def date_words(day, today):
     words = "%s %d" % (day.strftime("%B"), day.day)
-    return words + (" %d" % day.year if day.year != today.year else "")
+    return words + (", %d" % day.year if day.year != today.year else "")
 
 
 def time_words(stamp, now=None):

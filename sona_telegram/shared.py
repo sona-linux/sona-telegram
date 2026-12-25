@@ -249,7 +249,7 @@ def end_words(media):
 
 
 def none_words(kind, all_chats=False, query=""):
-    name = kind_name(kind).lower()
+    name = wording.small(kind_name(kind))
     if query:
         return "No %s with %s." % (name, query)
     if all_chats:

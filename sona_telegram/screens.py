@@ -78,7 +78,7 @@ class SharedScreens:
         self.kind_roving = None
         for kind in shared.KINDS:
             b = Gtk.ToggleButton(label=kind[1])
-            describe(b, about="Shows the %s." % kind[1].lower())
+            describe(b, about="Shows the %s." % wording.small(kind[1]))
             b.key = kind[0]
             self.kind_handlers[kind[0]] = b.connect("clicked", lambda btn: self.kind_button_clicked(btn.key))
             self.kind_buttons[kind[0]] = b
@@ -406,7 +406,7 @@ class SharedScreens:
             self.load_media()
         self.kind_roving = kind
         self.sync_kind_buttons()
-        self.announce("Showing %s." % shared.kind_name(kind).lower())
+        self.announce("Showing %s." % wording.small(shared.kind_name(kind)))
 
     def count_media(self, chat_id):
         self.counting = len(shared.KINDS)
@@ -510,8 +510,8 @@ class SharedScreens:
             name = shared.kind_name(kind)
             where = "all chats" if self.media_all else self.model.chat(self.media_chat)
             self.media_list.get_accessible().set_name("%s in %s" % (name, where))
-            self.media_search.get_accessible().set_name("Search %s" % name.lower())
-            self.media_placeholder.set_text("Loading %s." % name.lower())
+            self.media_search.get_accessible().set_name("Search %s" % wording.small(name))
+            self.media_placeholder.set_text("Loading %s." % wording.small(name))
         media = self.media
         if media.done:
             return
@@ -826,7 +826,7 @@ class SharedScreens:
             extra = ["Username: " + ", ".join("@" + n for n in names) if names else "",
                      "Phone: " + wording.phone_words(phone, self.app.client.td.execute) if phone else "",
                      "Birthday: " + born if born else "",
-                     "" if self.model.is_bot(chat_id) else wording.status_words(user.get("status")).capitalize(),
+                     "" if self.model.is_bot(chat_id) else wording.big(wording.status_words(user.get("status"))),
                      "Blocked" if (self.model.chats.get(chat_id) or {}).get("block_list") else ""]
             self.show_info(gen, shared.info_words(title, kind, bio, link, extra=extra), link)
         self.app.client.request({"@type": "getUserFullInfo", "user_id": user_id}, answer)

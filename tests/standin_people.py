@@ -40,7 +40,7 @@ class People:
         self.do_getUser(q)
         full = {"@type": "userFullInfo", "can_be_called": uid != world.BOT, "gift_settings": {
             "@type": "giftSettings", "accepted_gift_types": {"@type": "acceptedGiftTypes"}},
-            "group_in_common_count": 2 if uid in (ALICE, BOB) else 0,
+            "group_in_common_count": len(self.shared_groups(uid)) if uid != world.ME else 0,
             "bio": world.text({ALICE: "Reads a lot. Loves long novels.", world.ME: self.bio}.get(uid, ""))}
         if uid == ALICE:
             full["birthdate"] = {"@type": "birthdate", "day": 3, "month": 5}
@@ -225,10 +225,12 @@ class People:
         for uid in q["user_ids"]:
             self.rename(uid, self.users[uid]["first_name"], self.users[uid].get("last_name", ""), is_contact=False)
 
+    def shared_groups(self, uid):
+        return [c for c, there in self.members.items()
+                if c != NEWS and any(m["member_id"].get("user_id") == uid for m in there)]
+
     def do_getGroupsInCommon(self, q):
-        found = [c for c, there in self.members.items()
-                 if c != NEWS and any(m["member_id"].get("user_id") == q["user_id"] for m in there)]
-        return self.some_chats(found if not q["offset_chat_id"] else [])
+        return self.some_chats(self.shared_groups(q["user_id"]) if not q["offset_chat_id"] else [])
 
     def do_searchUserByPhoneNumber(self, q):
         digits = "".join(ch for ch in q["phone_number"] if ch.isdigit())
@@ -244,6 +246,8 @@ class People:
         self.messages[chat_id] = [first] if first else []
         if first:
             self.chats[chat_id]["last_read_inbox_message_id"] = first["id"]
+        elif kind["@type"] == "chatTypeSecret":
+            self.cleared[chat_id] = {"date": int(time.time())}      # listed by the day it was made
         self.tell_chat(chat_id)
         self.move(chat_id)
         return self.chat_object(chat_id)

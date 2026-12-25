@@ -73,6 +73,7 @@ class ChatView:
         self.bars = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.pinned_button = button("Pinned message", self.next_pinned, about="Goes to it, and next to the one before.")
         self.pinned_button.set_no_show_all(True)
+        self.bar_shown = None
         self.action_bar = Gtk.Box(spacing=6)
         self.action_bar.set_no_show_all(True)
         self.bars.pack_start(self.pinned_button, False, False, 0)
@@ -197,16 +198,23 @@ class ChatView:
         chat_id = self.current_chat
         if not chat_id:
             return
-        for w in self.action_bar.get_children():
-            self.action_bar.remove(w)
         words, entries = self.bar_words(chat_id)
-        if words:
-            self.action_bar.pack_start(label(words), False, False, 0)
-        for text, do in entries:
-            self.action_bar.pack_start(button(text, do), False, False, 0)
-        for w in self.action_bar.get_children():
-            w.show_all()
-        self.action_bar.set_visible(bool(words or entries))
+        shown = (chat_id, words, [text for text, _do in entries])
+        if shown != self.bar_shown:
+            self.bar_shown = shown
+            focus = self.get_focus()
+            inside = focus is not None and focus.is_ancestor(self.action_bar)
+            for w in self.action_bar.get_children():
+                self.action_bar.remove(w)
+            if words:
+                self.action_bar.pack_start(label(words), False, False, 0)
+            for text, do in entries:
+                self.action_bar.pack_start(button(text, do), False, False, 0)
+            for w in self.action_bar.get_children():
+                w.show_all()
+            self.action_bar.set_visible(bool(words or entries))
+            if inside:
+                self.focus_messages()       # the button you were on is gone
         self.update_writing()
 
     def bar_words(self, chat_id):

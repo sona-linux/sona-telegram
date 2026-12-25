@@ -302,7 +302,7 @@ def main():
             "Fedora's real TDLib": "python3 -u tests/real_tdlib.py",
         }
         if not args.skip_window:
-            m.run("sudo dnf -y -q install xorg-x11-server-Xvfb openbox xdotool dbus-daemon dejavu-sans-fonts "
+            m.run("sudo dnf -y -q install xorg-x11-server-Xvfb openbox xdotool xclip dbus-daemon dejavu-sans-fonts "
                   ">/dev/null")
             checks["the window, by keyboard"] = "python3 -u tests/ui_test.py tests/standin_td.py"
             checks["the installed program, with the real TDLib"] = "python3 -u tests/first_start.py"

@@ -287,7 +287,8 @@ class Run:
         if getattr(self, "api_server", None):
             self.api_server.shutdown()
         if os.environ.get("KEEP_LOGS"):
-            shutil.copytree(self.tmp, os.environ["KEEP_LOGS"], dirs_exist_ok=True,
+            shutil.copytree(self.tmp, os.path.join(os.environ["KEEP_LOGS"],
+                                                   os.path.basename(sys.argv[0]).split(".")[0]), dirs_exist_ok=True,
                             ignore=lambda d, names: [n for n in names if not n.endswith((".log", ".json"))
                                                      or d != self.tmp])
         shutil.rmtree(self.tmp, ignore_errors=True)

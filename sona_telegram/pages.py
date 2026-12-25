@@ -11,8 +11,8 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, Gtk  # noqa: E402
 
 from . import menus, notices  # noqa: E402
-from .widgets import (Buttons, TextRow, button, choice_box, describe, focus_list, label,  # noqa: E402
-                      read_only_text, scrolled, strip, take_row, visible_rows)
+from .widgets import (Buttons, TextRow, button, choice_box, describe, enter, focus_list, label,  # noqa: E402
+                      read_only_text, scrolled, strip, tab_stops, take_row, visible_rows)
 
 
 class PageList(Gtk.Box):
@@ -157,7 +157,7 @@ class Pages:
     """Pages on the right side (a part of window.Window)."""
 
     def pages_part(self):
-        self.pages = []             # [title, fill, where the keyboard was: (a list row's key, a name)]
+        self.pages = []             # [title, fill, where the keyboard was, as focus_place() gives it]
         self.before_pages = "none"
         self.page_box_now = self.page_body = None
         self.page_holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -180,10 +180,14 @@ class Pages:
         self.draw_page()
 
     def focus_place(self):
+        """Where the keyboard is on a page: (a list row's key, a name, how
+        many Tab stops from the start)."""
         focus = self.get_focus()
         if focus is None:
             return None
-        return focus.key if isinstance(focus, TextRow) else None, focus.get_accessible().get_name() or ""
+        stops = tab_stops(self.page_body) if self.page_body is not None else []
+        at = next((n for n, w in enumerate(stops) if w is focus or focus.is_ancestor(w)), 0)
+        return focus.key if isinstance(focus, TextRow) else None, focus.get_accessible().get_name() or "", at
 
     def draw_page(self, again=False):
         """Makes the page on top anew; the keyboard goes where it was."""
@@ -206,8 +210,13 @@ class Pages:
         if not again:
             notices.test_log("TITLE", title)
             self.announce(title)
-        if place is None or not self.focus_in(body, *place):
+        if place is None:
             self.focus_in(body)
+        elif not self.focus_in(body, *place[:2]):
+            # What you were on is gone, or has another name: what stands there now.
+            stops = tab_stops(body)
+            if not stops or not enter(stops[min(place[2], len(stops) - 1)]):
+                self.focus_in(body)
 
     def page_clear(self):
         """Takes the parts of the page away."""

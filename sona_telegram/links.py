@@ -41,10 +41,13 @@ class Links:
         address = url if url.lower().startswith("tg:") else entities.as_url(url)
 
         def got(result):
-            if result.get("@type") == "error":
-                self.open_url(address)
-            else:
+            if result.get("@type") != "error":
                 self.open_inside(result, address)
+            elif address.lower().startswith("tg:"):
+                # Not to another program: that would be this one again.
+                self.announce("Telegram does not know this link.")
+            else:
+                self.open_url(address)
         self.app.client.request({"@type": "getInternalLinkType", "link": address}, got)
 
     def open_url(self, url):

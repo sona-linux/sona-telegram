@@ -227,7 +227,7 @@ class Standin(Chats, Messages, People, Account):
             self.later = []
             if obj.get("@type") == "standinNewMessage":
                 content = obj.get("content") or world.plain(obj["text"])
-                extra = {"topic_id": obj["topic_id"]} if obj.get("topic_id") else {}
+                extra = {k: obj[k] for k in ("topic_id", "reply_to") if obj.get(k)}
                 self.arrived(world.msg(obj["id"], obj["chat_id"], obj.get("sender", world.ALICE), content, 0, **extra))
             else:
                 self.say(obj)
