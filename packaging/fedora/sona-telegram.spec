@@ -22,9 +22,11 @@ BuildRequires:  desktop-file-utils
 BuildRequires:  libappstream-glib
 BuildRequires:  python3-devel
 # What the unit tests use, the same as the program itself.
+BuildRequires:  gstreamer1-plugins-bad-free
 BuildRequires:  gstreamer1-plugins-base
 BuildRequires:  gstreamer1-plugins-good
 BuildRequires:  gtk3
+BuildRequires:  libnice-gstreamer1
 BuildRequires:  python3-gobject
 BuildRequires:  tdlib >= 1.8.70
 
@@ -37,6 +39,9 @@ Requires:       python3-gobject
 Requires:       shared-mime-info
 Requires:       tdlib >= 1.8.70
 Requires:       xdg-utils
+# For calls: WebRTC, and the way to the other computer.
+Requires:       gstreamer1-plugins-bad-free
+Requires:       libnice-gstreamer1
 # Speaking of new messages while the window is closed (spd-say).
 Requires:       speech-dispatcher-utils
 # Music in the M4A format, and other sounds that GStreamer's own parts
