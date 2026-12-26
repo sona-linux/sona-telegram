@@ -187,6 +187,20 @@ class Connection(unittest.TestCase):
         self.assertEqual(self.asks("joinVideoChat")[-1]["join_parameters"]["is_muted"], True)
         self.assertEqual(self.rooms[-1].told[0], ("mute", True))
 
+    def test_what_you_do_while_the_connection_is_gone(self):
+        """Telegram does not let you speak; and you are somebody else there
+        from now on, which must not begin it a second time."""
+        self.come()
+        self.rooms[-1].changed("state", "lost")
+        self.voice.mute()
+        self.asked[-1][1]({"@type": "error", "code": 400, "message": "GROUPCALL_FORBIDDEN"})
+        self.assertTrue(self.voice.now.muted)
+        self.assertIn("Your microphone stays off.", self.said[-1])
+        self.voice.speak_as(user_id(BOB))
+        self.time_goes(0)
+        self.assertEqual(len(self.rooms), 2)
+        self.assertEqual(self.asks("joinVideoChat")[-1]["participant_id"], user_id(BOB))
+
     def test_an_answer_that_comes_too_late(self):
         """You chose somebody else to be there as, meanwhile."""
         self.come()

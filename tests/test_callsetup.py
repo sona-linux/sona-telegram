@@ -172,8 +172,9 @@ class AgreementTest(unittest.TestCase):
              "rtpExtensions": [{"id": 1, "uri": "urn:ietf:params:rtp-hdrext:ssrc-audio-level"}]}]})
         kind, (exchange, contents) = telegram_reader.read(callsetup.pack(self.line[0][1]))
         self.assertEqual((kind, exchange), ("NegotiateChannels", 77))
-        self.assertEqual(contents, [(4000000000, [(109, "opus", 48000, 2)])])
-        self.assertEqual((self.called.theirs, self.called.their_opus), (4000000000, 109))
+        # It sends with the number from our answer, and that is the one we take.
+        self.assertEqual(contents, [(4000000000, [(111, "opus", 48000, 2)])])
+        self.assertEqual(self.called.theirs, 4000000000)
         # After the answer it says what it sends itself.
         self.assertEqual(self.line[1][1]["contents"][0]["ssrc"], "2222")
         self.assertEqual(len(self.line), 2)

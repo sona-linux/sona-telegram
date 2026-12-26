@@ -350,7 +350,8 @@ class Voice:
         def answer(result):
             if result.get("@type") == "error" and chat is self.now and chat.muted == on and not on:
                 chat.muted = True
-                chat.room.mute(True)
+                if chat.room is not None:
+                    chat.room.mute(True)
                 self.changed()
                 self.app.tell("Your microphone stays off. " + wording.error_words(result))
         chat.account.client.request({
@@ -377,11 +378,13 @@ class Voice:
         chat.account.client.request({"@type": "leaveGroupCall", "group_call_id": chat.number}, lambda _r: None)
 
     def speak_as(self, speaker):
-        """As somebody else from now on: that is getting in anew."""
+        """As somebody else from now on: that is getting in anew. When the
+        connection is gone, that comes in a moment anyway."""
         chat = self.now
         chat.speaker = speaker
-        self.close_room(chat)
-        self.go_in(chat)
+        if not chat.timer:
+            self.close_room(chat)
+            self.go_in(chat)
 
     def more_people(self):
         """The next ones of a large voice chat."""
