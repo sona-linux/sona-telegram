@@ -68,9 +68,48 @@ storage, folders, language of translation, passcode lock, several accounts.
 
 ## Step 6: calls and stories
 
-Voice calls and group voice chats need a library beside TDLib (WebRTC).
 Stories: whose there are, looking at them, answering, reacting, and posting a
 photo.
+
+Voice calls, in three steps, each a version of its own:
+
+1. The engine, with nothing to see yet. Done when two of ours talk to each
+   other through the stand-in, a tone sent on one side is heard on the other,
+   and the same works with a program that is not ours (ntgcalls, in a closed
+   box without a network), both when we call and when we are called.
+2. Calls between two people. Done when a call can be made from a chat, its
+   menu, its profile and a key; when somebody calls, it rings, the screen
+   reader says who it is, and it can be answered or declined from wherever
+   you are, by keyboard; and during a call there are mute, the microphone and
+   the speaker to use, the four emoji by name, how long it lasts, and hanging
+   up. Tested by keyboard, on Fedora, and heard with Orca and with Linda.
+3. Voice chats of groups: joining, muting yourself, raising a hand, who is
+   there and who speaks.
+
+What was found out for it (December 25, 2026):
+
+- TDLib does Telegram's part: createCall, acceptCall, discardCall, updateCall
+  (with the servers, the key, the emoji, allow_p2p and custom_parameters when
+  it is ready), sendCallSignalingData, updateNewCallSignalingData and
+  sendCallRating. The sound is the program's own work.
+- GStreamer can do that: webrtcbin, with the plugins for libnice, DTLS, SRTP,
+  Opus and webrtcdsp (which takes out the echo). It adds the packages
+  gstreamer1-plugins-bad-free and libnice-gstreamer1 on Fedora,
+  gst-plugins-bad and libnice on Arch and in Nix. So no ready-built library
+  has to be shipped, and the package stays one for every computer.
+- The versions of Telegram's call library to name are 8.0.0 and 9.0.0. There
+  the two programs send each other JSON: InitialSetup (ufrag, pwd,
+  renomination, fingerprints with hash, setup and fingerprint),
+  NegotiateChannels (exchangeId, contents with type, ssrc, ssrcGroups,
+  payloadTypes and rtpExtensions), Candidates (sdpString, sdpMid,
+  sdpMLineIndex), and MediaState over the data channel. It may be packed with
+  gzip. Who calls says "actpass" and sends InitialSetup and NegotiateChannels
+  first; the other one answers with "passive". 12.0.0 and 13.0.0 put SCTP
+  under it, which is not needed.
+- Each of these messages is encrypted with the call's key: a number that
+  counts up (4 bytes, big-endian) and the message, SHA-256 for the message
+  key, and AES-256 in counter mode, much like Telegram's own messages; x is
+  128 for who calls, 136 for the other one.
 
 ## Not planned
 
@@ -83,6 +122,10 @@ the window: these open in the browser or need Telegram's own app.
   and heard with Orca on the desktop of Fedora 45. It does not update by
   itself yet: that needs a place for the packages on sonalinux.com
   (packaging/fedora/publish.sh is ready for it).
+  The way of a person was tried with 2.2.0 on the desktop of Fedora 45: the
+  file from the README's address, opened from Files, installed with Fedora's
+  Software program (Alt+I, then the password), started from the search. Orca
+  reads all of it, up to the page that asks for the phone number.
 - Steps 2 to 5: written, in version 2.0.0. All that the window does was
   compared with the source of TDLib 1.8.72: what counts as read, which
   messages you are told of, topics, comments, deleting. The stand-in in tests/
@@ -91,8 +134,8 @@ the window: these open in the browser or need Telegram's own app.
   Account (account.py) for each, and the window shows one.
 - Step 6: stories are there with version 2.1.0. Left out of them: posting
   videos, Premium's stealth mode, albums of stories, live streams, and
-  posting somebody else's story again. Calls are not started: they need
-  tgcalls or ntgcalls beside TDLib.
+  posting somebody else's story again. Calls are not started; step 6 has
+  the plan for them.
 - From Unigram, and not here: recording video messages, drawing on photos,
   making stickers, themes and other looks, QR code login, calls, video
   chats, gifts and paid things, mini apps, topics of a bot's chat, business
