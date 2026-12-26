@@ -22,18 +22,30 @@ On Sona, it is in Sona Manager, with the other programs.
 On Fedora (44 or newer), with GNOME, KDE or any other desktop:
 
 1. Open this address in your web browser. It downloads the program:
-   https://github.com/sona-linux/sona-telegram/releases/latest/download/sona-telegram.rpm
+   https://sonalinux.com/fedora/sona-telegram.rpm
 2. Open the downloaded file, from the browser or the Files program. Your
-   software program opens. Choose Install, and type your password.
+   software program opens. Choose Install (Alt+I in GNOME), and type your
+   password.
 3. Sona Telegram is now with your other programs.
 
 Or in a terminal, in one line:
 
-    sudo dnf install https://github.com/sona-linux/sona-telegram/releases/latest/download/sona-telegram.rpm
+    sudo dnf install https://sonalinux.com/fedora/sona-telegram.rpm
 
-Everything else it needs (TDLib, GTK, GStreamer) comes from Fedora. The
-same address always has the newest version: for a new one, do the same
-again. Your login and your settings stay.
+Everything else it needs (TDLib, GTK, GStreamer) comes from Fedora.
+
+New versions come with Fedora's own updates: in the software program,
+where they are a part of the system updates, or with "sudo dnf upgrade" in
+a terminal. If you installed version 2.2.0 or an older one, do the three
+steps once more: the older ones did not know where new versions are. Your
+login and your settings stay.
+
+The file /etc/yum.repos.d/sona.repo says where the updates come from, and
+how to stop them. Every package there is signed, and Fedora refuses one that
+is not. This is the key of Sona's packages, which Fedora learns when you
+install the program:
+
+    02C0 CA37 DAB0 A236 A024  829D 5012 C26F A4DA 0243
 
 On any other Linux with Python 3, GTK 3 and TDLib: see Building and
 testing, at the end.
@@ -378,7 +390,8 @@ Building and testing
     nix build                       the program, with its unit tests
     nix flake check                 also the window test, on a hidden display
     python3 tools/test-fedora.py    builds the Fedora package and tries it on
-                                    a real Fedora, in a hidden machine
+                                    a real Fedora, in a hidden machine; also
+                                    whether a newer version arrives there
     python3 tools/test-fedora-speech.py --rpm FILE
                                     the same on Fedora's own desktop, with
                                     Orca, and what is heard written down
@@ -403,3 +416,5 @@ another place.
 
 The Fedora package is packaging/fedora/sona-telegram.spec: one package
 for every Fedora, made only of Python, with everything else from Fedora.
+packaging/fedora/publish.sh puts a finished one on sonalinux.com/fedora,
+from where the updates come.

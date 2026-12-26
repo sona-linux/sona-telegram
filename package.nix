@@ -14,7 +14,7 @@
 { lib, stdenvNoCC, makeWrapper, wrapGAppsHook3, gobject-introspection, gtk3
 , gsettings-desktop-schemas, adwaita-icon-theme, hicolor-icon-theme
 , shared-mime-info, python3, tdlib, gst_all_1, xdg-utils, speechd
-, src, version ? "2.2.0", apiFile ? null }:
+, src, version ? "2.2.1", apiFile ? null }:
 
 let
   python = python3.withPackages (p: [ p.pygobject3 p.pycairo ]);

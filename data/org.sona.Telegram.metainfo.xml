@@ -39,6 +39,13 @@
     <content_attribute id="social-audio">intense</content_attribute>
   </content_rating>
   <releases>
+    <release version="2.2.1" date="2026-12-26">
+      <description>
+        <p>
+          On Fedora, new versions now come with Fedora's own updates.
+        </p>
+      </description>
+    </release>
     <release version="2.2.0" date="2026-12-26">
       <description>
         <p>
