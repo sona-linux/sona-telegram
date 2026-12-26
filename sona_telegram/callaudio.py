@@ -1,0 +1,331 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""What a call between two people (callengine.py) and the voice chat of a
+group (voiceengine.py) have in common: the microphone, the speaker, and
+GStreamer's webrtcbin between them and the network.
+
+webrtcbin finds the way to the other side, encrypts the sound and sends it.
+webrtcdsp takes out the echo and the noise. There is no window here, and no
+Telegram.
+
+For the tests, SONA_TELEGRAM_CALL_SOURCE and SONA_TELEGRAM_CALL_SINK name
+stand-ins for the microphone and the speaker, in GStreamer's words.
+"""
+
+import os
+import random
+import sys
+import time
+
+from gi.repository import GLib
+
+from . import callsetup
+
+try:
+    import gi
+    gi.require_version("Gst", "1.0")
+    gi.require_version("GstSdp", "1.0")
+    gi.require_version("GstWebRTC", "1.0")
+    from gi.repository import Gst, GstSdp, GstWebRTC
+    Gst.init(None)
+except (ImportError, ValueError):
+    Gst = GstSdp = GstWebRTC = None
+
+NEEDED = ("webrtcbin", "nicesrc", "nicesink", "dtlsenc", "dtlsdec", "srtpenc", "srtpdec", "opusenc", "opusdec",
+          "rtpopuspay", "rtpopusdepay")
+SOUND = "audio/x-raw,format=S16LE,layout=interleaved,rate=48000,channels=%d"
+SILENCE = "audiotestsrc is-live=true wave=silence"
+
+
+def missing():
+    """The parts of GStreamer that are not there; empty when calls work."""
+    if Gst is None:
+        return ["GStreamer"]
+    return [name for name in NEEDED if Gst.ElementFactory.find(name) is None]
+
+
+def devices():
+    """The microphones and the speakers of this computer, as {"microphone":
+    [(name, words)], "speaker": ...}, the one that is used by itself first.
+    None when that can't be told: then there is nothing to choose."""
+    found = Gst and Gst.DeviceProviderFactory.find("pulsedeviceprovider")
+    provider = found and found.get()
+    if not provider or not provider.start():
+        return None
+    out = {"microphone": [], "speaker": []}
+    for d in provider.get_devices():
+        about = d.get_properties()
+        if about.get_string("device.class") == "monitor":
+            continue                    # what a speaker plays is no microphone
+        made = d.create_element(None)
+        one = (made.get_property("device"), d.get_display_name())
+        usual = about.has_field("is-default") and about.get_value("is-default")
+        out["microphone" if d.has_classes("Audio/Source") else "speaker"].insert(0 if usual else 99, one)
+    provider.stop()
+    return out
+
+
+def log(*words):
+    if os.environ.get("SONA_TELEGRAM_CALL_LOG"):
+        print("call:", *words, file=sys.stderr, flush=True)
+
+
+class Audio:
+    """microphone and speaker: names from devices(), or "" for the usual
+    one. clean: whether echo and noise are taken out of what the microphone
+    hears. changed(what, value) is called on the main thread; "sound" with
+    words is what is wrong with the microphone or the speaker."""
+
+    CHANNELS = 1                # of what the speaker plays
+    LATENCY = 80                # milliseconds, for packets that come late
+
+    def __init__(self, changed, ssrc, microphone="", speaker="", clean=True):
+        self.changed, self.ssrc = changed, ssrc     # the number of the sound that we send
+        self.microphone, self.speaker, self.clean = microphone, speaker, clean
+        self.pipe = self.rtc = None
+        self.probe = "heard%d" % id(self)
+        self.begins = random.randrange(1 << 32)     # where the time of our packets begins
+        self.muted = False
+        self.theirs = None              # callsetup.Parts of the other side
+        self.sure = False               # who is there is the other side, and nobody in between
+        self.state = ""
+        self.stopped = False
+        self.watch = self.clock = None
+        self.last_packet = 0.0          # when something came from there
+
+    # ----- for all that comes from another thread -----
+    def say(self, what, value):
+        """On the main thread, and never after the end."""
+        self.soon(self.changed, what, value)
+
+    def soon(self, f, *args):
+        def now():
+            if not self.stopped:
+                f(*args)
+            return False
+        GLib.idle_add(now)
+
+    def now(self, state):
+        if state != self.state:
+            self.state = state
+            self.changed("state", state)
+
+    # ----- the pipeline -----
+    def set_up(self):
+        self.pipe = Gst.Pipeline.new(None)
+        self.pipe.connect("deep-element-added", self.tune)
+        bus = self.pipe.get_bus()
+        bus.add_signal_watch()
+        self.watch = bus.connect("message", self.message)
+        rtc = self.rtc = Gst.ElementFactory.make("webrtcbin", "rtc")
+        rtc.set_property("bundle-policy", GstWebRTC.WebRTCBundlePolicy.MAX_BUNDLE)
+        rtc.set_property("latency", self.LATENCY)
+        self.pipe.add(rtc)
+        self.way_out = rtc.request_pad_simple("sink_%u")
+        rtc.connect("pad-added", self.pad_added)
+        rtc.connect("notify::connection-state", lambda *_a: self.soon(self.look))
+        self.look_for_sound()
+        self.loud()
+        self.speak(self.usual("pulsesrc", self.microphone))
+        self.pipe.set_state(Gst.State.READY)
+
+    def look(self):
+        """How it is with the way to the other side."""
+        raise NotImplementedError
+
+    def certain(self):
+        """Whether who is at the other end is the one that Telegram told us
+        of. webrtcbin does not listen to one with another certificate, but
+        it would speak to it."""
+        if not self.sure:
+            receiver = self.rtc.emit("get-transceiver", 0).get_property("receiver")
+            if not self.theirs.fits(receiver.get_property("transport").get_property("remote-certificate")):
+                self.now("wrong")
+                return False
+            self.sure = True
+            self.quiet()
+        return True
+
+    def stop(self):
+        if self.stopped:
+            return
+        self.stopped = True
+        if self.clock:
+            GLib.source_remove(self.clock)
+        if self.pipe is not None:
+            self.pipe.set_state(Gst.State.NULL)
+            bus = self.pipe.get_bus()
+            bus.disconnect(self.watch)
+            bus.remove_signal_watch()
+            self.pipe = self.rtc = None
+
+    # ----- the microphone and the speaker -----
+    def look_for_sound(self):
+        """One that is not plugged in now is not waited for."""
+        here = None if os.environ.get("SONA_TELEGRAM_CALL_SOURCE") else devices()
+        if here is None:
+            return
+        if self.microphone not in [name for name, _words in here["microphone"]]:
+            self.microphone = ""
+        if self.speaker not in [name for name, _words in here["speaker"]]:
+            self.speaker = ""
+        if not here["microphone"]:
+            # What would be taken instead is what the speaker plays.
+            self.microphone = SILENCE
+            self.say("sound", "This computer has no microphone, so they can't hear you.")
+
+    @staticmethod
+    def usual(kind, name):
+        """What opens a microphone or a speaker, in GStreamer's words."""
+        test = os.environ.get({"pulsesrc": "SONA_TELEGRAM_CALL_SOURCE", "pulsesink": "SONA_TELEGRAM_CALL_SINK"}[kind])
+        if test or name == SILENCE:
+            return test or name
+        return '%s device="%s"' % (kind, name) if name else {"pulsesrc": "autoaudiosrc",
+                                                             "pulsesink": "autoaudiosink"}[kind]
+
+    def use(self, what, name):
+        """Another "microphone" or "speaker", also in the middle of a call;
+        "" is the usual one again."""
+        kind, usual = {"microphone": ("pulsesrc", "@DEFAULT_SOURCE@"), "speaker": ("pulsesink", "@DEFAULT_SINK@")}[what]
+        setattr(self, what, name)
+        if self.pipe is None:
+            return
+        found = self.pipe.iterate_all_by_element_factory_name(kind)
+        there = 0
+        while found.next()[0] == Gst.IteratorResult.OK:
+            there += 1
+        found.resync()
+        found.foreach(lambda element: element.set_property("device", name or usual))
+        if what == "microphone" and not there:
+            self.other_source(self.usual(kind, name))       # until now there was none that works
+
+    def cleans(self):
+        """Whether echo and noise are taken out."""
+        return self.clean and all(Gst.ElementFactory.find(name) for name in ("webrtcdsp", "webrtcechoprobe"))
+
+    def loud(self):
+        """To the speaker. It is open from the beginning, and quiet until
+        the other side is there: what takes out the echo has to hear it."""
+        sound = SOUND % self.CHANNELS
+        parts = ["audiomixer name=mix", sound]
+        if self.cleans():
+            parts.append("webrtcechoprobe name=" + self.probe)
+        parts += ["audioconvert", "audioresample", self.usual("pulsesink", self.speaker)]
+        chain = Gst.parse_bin_from_description(" ! ".join(parts) + " %s ! %s ! mix." % (SILENCE, sound), False)
+        self.mix = chain.get_by_name("mix")
+        self.pipe.add(chain)
+        self.speaker_part = chain
+
+    def coded(self):
+        """What the microphone's sound goes through before it is packed. A
+        part with the name "mine" keeps it back when it has to (quiet)."""
+        return ["volume name=mine",
+                "opusenc bitrate=32000 audio-type=voice inband-fec=true packet-loss-percentage=10" if self.clean else
+                "opusenc bitrate=64000 audio-type=generic inband-fec=true packet-loss-percentage=10"]
+
+    def quiet(self):
+        """The microphone is not heard when you don't want that, and as long
+        as it is not sure who would hear it."""
+        self.mine.set_property("mute", self.muted or not self.sure)
+
+    def speak(self, source, follows=0):
+        """From the microphone to webrtcbin. follows: the number of the
+        first packet, after another source."""
+        parts = [source, "queue max-size-time=100000000 leaky=downstream", "audioconvert", "audioresample", SOUND % 1]
+        if self.cleans():
+            parts.append("webrtcdsp probe=" + self.probe)
+        parts += self.coded() + [
+            "rtpopuspay name=pay pt=%d ssrc=%d timestamp-offset=%d seqnum-offset=%d" % (
+                callsetup.OPUS, self.ssrc, self.begins, follows),
+            'capsfilter caps="application/x-rtp,media=audio,encoding-name=OPUS,payload=%d,clock-rate=48000,'
+            'encoding-params=(string)2,ssrc=(uint)%d"' % (callsetup.OPUS, self.ssrc)]
+        chain = self.microphone_part = Gst.parse_bin_from_description(" ! ".join(parts), True)
+        self.mine = chain.get_by_name("mine")
+        self.quiet()
+        self.pipe.add(chain)
+        chain.get_static_pad("src").link(self.way_out)
+
+    def other_source(self, source):
+        """The microphone does not work, or works again: the call goes on
+        with another source, and the other side hears no gap in it."""
+        old = self.microphone_part
+        follows = old.get_by_name("pay").get_property("seqnum") + 1 & 0xFFFF
+        old.set_state(Gst.State.NULL)
+        old.get_static_pad("src").unlink(self.way_out)
+        self.pipe.remove(old)
+        self.speak(source, follows)
+        self.microphone_part.sync_state_with_parent()
+
+    def pad_added(self, _rtc, pad):
+        """Somebody is heard, on another thread."""
+        if pad.get_direction() == Gst.PadDirection.SRC and not self.stopped:
+            self.hear(pad)
+
+    def hear(self, pad, *more):
+        """From webrtcbin to the speaker. more: what the sound goes through
+        on its way."""
+        chain = Gst.parse_bin_from_description(" ! ".join((
+            "queue", "rtpopusdepay", "opusdec use-inband-fec=true plc=true", "audioconvert", "audioresample",
+            'capsfilter caps="%s"' % (SOUND % self.CHANNELS)) + more), True)
+        self.speaker_part.add(chain)
+        chain.link(self.mix)
+        way = Gst.GhostPad.new(None, chain.get_static_pad("sink"))
+        way.set_active(True)
+        self.speaker_part.add_pad(way)
+        chain.sync_state_with_parent()
+        pad.link(way)
+        return chain
+
+    def tune(self, _pipe, _bin, element):
+        """What can only be set on parts that others make."""
+        kind = element.get_factory().get_name() if element.get_factory() else ""
+        if kind == "rtpjitterbuffer":
+            element.set_property("do-lost", True)
+        elif kind == "nicesrc":
+            element.get_static_pad("src").add_probe(
+                Gst.PadProbeType.BUFFER | Gst.PadProbeType.BUFFER_LIST, self.packet)
+        elif kind in ("pulsesink", "pulsesrc"):
+            element.set_property("buffer-time", 60000)
+            element.set_property("latency-time", 10000)
+            element.set_property("client-name", "Sona Telegram")
+            element.set_property("stream-properties", Gst.Structure.new_from_string("props,media.role=phone"))
+
+    def packet(self, _pad, _info):
+        """Something came from the other side."""
+        self.last_packet = time.monotonic()
+        return Gst.PadProbeReturn.OK
+
+    def message(self, _bus, msg):
+        if msg.type in (Gst.MessageType.ERROR, Gst.MessageType.WARNING):
+            bad = msg.type == Gst.MessageType.ERROR
+            error, more = msg.parse_error() if bad else msg.parse_warning()
+            log("error" if bad else "warning", msg.src.get_path_string(), error.message, more)
+            if msg.src.has_as_ancestor(self.microphone_part):
+                if bad:
+                    self.other_source(SILENCE)
+                    self.microphone = SILENCE
+                    self.say("sound", "The microphone does not work, so they can't hear you.")
+                elif msg.src.get_factory().get_name() == "autoaudiosrc":
+                    self.say("sound", "This computer has no microphone, so they can't hear you.")
+            elif msg.src.has_as_ancestor(self.speaker_part) and (
+                    bad or msg.src.get_factory().get_name() == "autoaudiosink"):
+                self.say("sound", "The speaker does not work, so you can't hear them.")
+        elif msg.type == Gst.MessageType.LATENCY:
+            self.pipe.recalculate_latency()
+
+    # ----- the two descriptions -----
+    def promise(self, done):
+        """For an answer of webrtcbin's; done(reply) on the main thread."""
+        def came(promise, *_more):
+            reply = promise.get_reply()
+            self.soon(done, reply)
+        return Gst.Promise.new_with_change_func(came)
+
+    @staticmethod
+    def words(kind, text):
+        _result, sdp = GstSdp.SDPMessage.new_from_text(text)
+        return GstWebRTC.WebRTCSessionDescription.new(
+            GstWebRTC.WebRTCSDPType.OFFER if kind == "offer" else GstWebRTC.WebRTCSDPType.ANSWER, sdp)
+
+    def remote(self, kind, text, done):
+        log("their description:\n" + text)
+        self.rtc.emit("set-remote-description", self.words(kind, text), self.promise(done))
