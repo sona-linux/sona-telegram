@@ -209,6 +209,35 @@ class CallTest(unittest.TestCase):
         self.until(lambda: self.called.loudness > LOUD, "the other one is not heard")
         self.assertEqual(self.called.states(), ["connecting", "connected"])
 
+    def test_another_microphone_while_it_speaks(self):
+        """No two packets have the same number: the encryption takes only
+        the first of them, and then the new microphone would be dead. This
+        one sends as fast as it can, so there is always one on its way."""
+        numbers, engine = [], callengine.Engine(os.urandom(256), True, lambda packet: None, lambda *what: None)
+        self.addCleanup(engine.stop)
+        speak = engine.speak
+
+        def look(_pad, info):
+            numbers.append(int.from_bytes(info.get_buffer().extract_dup(2, 2), "big"))
+            return Gst.PadProbeReturn.DROP
+
+        def speak_and_look(*what):
+            speak(*what)
+            engine.microphone_part.get_static_pad("src").add_probe(Gst.PadProbeType.BUFFER, look)
+        engine.speak = speak_and_look
+        engine.start()
+        context = GLib.MainContext.default()
+        for _i in range(100):
+            engine.other_source("audiotestsrc volume=0.5")
+            end, before = time.monotonic() + 5, len(numbers)
+            while len(numbers) < before + 5 and time.monotonic() < end:
+                context.iteration(False)
+                time.sleep(0.001)
+            self.assertGreater(len(numbers), before, "it sends nothing")
+        engine.stop()
+        # (One can be missing at a change: it was on its way just then.)
+        self.assertLessEqual({(b - a) & 0xFFFF for a, b in zip(numbers, numbers[1:])}, {1, 2})
+
     def test_the_other_side_is_gone(self):
         for name, seconds in (("SILENT", 2), ("PATIENCE", 4)):
             self.addCleanup(setattr, callengine, name, getattr(callengine, name))

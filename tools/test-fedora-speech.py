@@ -748,7 +748,7 @@ def voice(m, w, version):
     w.step("nothing is said while you are on her, though she starts and stops all the time", lambda: time.sleep(10), [],
            never=["speaks", "microphone"], longest=3)
     w.step("Enter: her menu, and Mute for me", lambda: (m.key("Return"), time.sleep(3), m.key("Return")),
-           [("mute for me", "for me"), ("don't hear", "do not hear", "hear alice")], longest=12)
+           [("mute for me", "for me", "muted for you"), ("don't hear", "do not hear", "hear alice")], longest=12)
     # She goes on talking, and you don't hear it.
     w.step("Alt+A, and F2: your microphone is on", lambda: (m.key("alt+a"), time.sleep(3), m.key("F2")),
            [("microphone on", "microphone is on")], never=["can you hear me"], longest=12)

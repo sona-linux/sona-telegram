@@ -335,8 +335,10 @@ class Audio(Speaker):
         """The microphone does not work, or works again: the call goes on
         with another source, and the other side hears no gap in it."""
         old = self.microphone_part
-        follows = old.get_by_name("pay").get_property("seqnum") + 1 & 0xFFFF
         old.set_state(Gst.State.NULL)
+        # Only now is it sure which packet was its last. The encryption does not
+        # take another one with the same number, and would not go on.
+        follows = old.get_by_name("pay").get_property("seqnum") + 1 & 0xFFFF
         old.get_static_pad("src").unlink(self.way_out)
         self.pipe.remove(old)
         self.speak(source, follows)
