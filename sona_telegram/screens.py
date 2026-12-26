@@ -12,31 +12,47 @@
 import gi
 
 gi.require_version("Gtk", "3.0")
-gi.require_version("Gdk", "3.0")
 gi.require_version("Atk", "1.0")
-from gi.repository import Atk, Gdk, GLib, Gtk  # noqa: E402
+from gi.repository import Atk, GLib, Gtk  # noqa: E402
 
-from . import notices, shared, wording  # noqa: E402
+from . import keys, menus, shared, widgets, wording  # noqa: E402
 from .model import attachment  # noqa: E402
-from .widgets import (TextRow, button, button_row, describe, focus_list, framed, label,  # noqa: E402
-                      read_only_text, scrolled, visible_rows)
+from .pages import PageList  # noqa: E402
+from .settings import SettingsPages  # noqa: E402
+from .widgets import (Buttons, TextRow, button_row, describe, focus_list, framed, label,  # noqa: E402
+                      put_text, read_only_text, scrolled, strip, take_row, visible_rows)
 
 PREFETCH = 5        # this near the end of the list, the next page is asked for
-KIND_COLUMNS = 4    # the buttons of the kinds, this many in a row
+KIND_COLUMNS = 3    # the buttons of the kinds, this many in a row
+# What is kept of these pages when another page comes on top of them.
+MEDIA_KEPT = ("media_chat", "media_all", "media_counts", "media", "counting")
+INFO_KEPT = ("info_chat", "info_link", "info_loading", "members_group", "members_offset", "members_done",
+             "members_words")
+
+
+def button(text, callback, shortcut="", about=""):
+    """On these pages, Alt and the underlined letter presses a button."""
+    return widgets.button(text, callback, shortcut, about, mnemonic=True)
+
+
+def chosen_key(listbox):
+    row = listbox.get_selected_row()
+    return row.key if row is not None else None
 
 
 class SharedScreens:
-    """Mixed into the Window (ui.py)."""
+    """Shared media and Chat info (a part of window.Window)."""
 
     # ---------- building ----------
     def media_page(self):
         self.media_chat = 0
-        self.media_from = "chats"
         self.media_all = False
         self.media_counts = {}
+        self.kind_stays = None      # you deleted the last one of this kind: it stays while you are here
         self.media = None
         self.media_rows = {}
         self.media_want_next = False
+        self.media_want_first = False
         self.kind_timer = 0
         self.counting = 0
 
@@ -71,7 +87,7 @@ class SharedScreens:
         self.kind_roving = None
         for kind in shared.KINDS:
             b = Gtk.ToggleButton(label=kind[1])
-            describe(b, about="Shows the %s." % kind[1].lower())
+            describe(b, about="Shows the %s." % wording.small(kind[1]))
             b.key = kind[0]
             self.kind_handlers[kind[0]] = b.connect("clicked", lambda btn: self.kind_button_clicked(btn.key))
             self.kind_buttons[kind[0]] = b
@@ -99,6 +115,7 @@ class SharedScreens:
         self.media_list.connect("row-selected", self.media_selected)
         self.media_list.connect("row-activated", lambda *_: self.key_media_activate())
         self.media_list.connect("focus-in-event", self.empty_list_focused)
+        menus.on_menu_key(self.media_list, self.media_menu)
         self.media_placeholder = label("Loading.")
         self.media_placeholder.show()
         self.media_list.set_placeholder(self.media_placeholder)
@@ -112,11 +129,13 @@ class SharedScreens:
             button("_Save", self.key_media_save, "Control+S", "Saves it in your Downloads folder."),
             button("Copy _link", self.key_media_copy_link, "Control+L"),
             button("_Go to the message", self.key_media_go, "Control+G"),
+            button("Fo_rward...", self.media_forward, "Alt+R", "To another chat."),
+            button("D_elete...", self.key_media_delete, "Delete"),
             button("Say agai_n", self.key_media_repeat, "F2"),
             button("_More", self.media_more_clicked, "Down, at the end of the list",
                    "Loads more of this kind."),
         ]
-        box.pack_start(framed("The selected item", button_row(*self.item_buttons)), False, False, 0)
+        box.pack_start(framed("The selected item", strip(button_row(*self.item_buttons))), False, False, 0)
 
         row = Gtk.Box(spacing=8)
         self.all_chats = Gtk.CheckButton.new_with_mnemonic("Search _all chats")
@@ -131,9 +150,11 @@ class SharedScreens:
 
     def info_page(self):
         self.info_chat = 0
-        self.info_from = "chats"
         self.info_link = ""
+        self.info_loading = False
         self.member_rows = {}
+        self.members_group = 0
+        self.members_words = ""     # what the members were searched for
         self.members_offset = 0
         self.members_done = True
         self.members_loading = False
@@ -149,36 +170,58 @@ class SharedScreens:
         sc.set_vexpand(False)
         sc.set_min_content_height(130)
         box.pack_start(sc, False, False, 0)
-        self.info_copy = button("Copy the _link", self.key_info_copy_link, "Control+L",
-                                "Copies the chat's link, to give to someone.")
-        self.info_media = button("Shared _media", self.key_shared_media, "Control+M")
-        box.pack_start(button_row(self.info_copy, self.info_media), False, False, 0)
+        self.info_buttons = Buttons("This chat")
+        put = self.info_buttons.put
+        self.info_open = put(button("_Open the chat", self.info_open_chat))
+        self.info_mute = put(button("M_ute", self.info_mute_clicked))
+        self.info_media = put(button("Shared _media", self.key_shared_media, keys.shortcut("shared_media")))
+        self.info_copy = put(button("Copy the _link", self.key_info_copy_link, "Control+L",
+                                    "Copies the chat's link, to give to someone."))
+        self.info_contact = put(button("_Add to contacts",
+                                       lambda: self.edit_contact(self.model.user_of(self.info_chat))))
+        self.info_manage = put(button("Mana_ge", lambda: self.open_manage(self.info_chat),
+                                      about="Its name, its link, what members may do, its admins."))
+        self.info_add = put(button("A_dd members...", lambda: self.add_members(self.info_chat, self.members_added)))
+        self.info_common = put(button("_Groups you share", self.groups_in_common))
+        self.info_more = put(button("Mo_re", self.info_options, about="Everything you can do with this chat."))
+        box.pack_start(strip(self.info_buttons), False, False, 0)
         self.members_label = label("Members:", wrap=False)
         box.pack_start(self.members_label, False, False, 0)
+        self.member_search = Gtk.SearchEntry()
+        self.member_search.set_placeholder_text("Search the members")
+        self.member_search.get_accessible().set_name("Search the members")
+        self.member_search.connect("search-changed", lambda *_: self.members_searched())
+        self.member_search.connect("activate", lambda *_: focus_list(self.member_list))
+        self.member_search.set_no_show_all(True)
+        box.pack_start(self.member_search, False, False, 0)
         self.member_list = Gtk.ListBox()
         self.member_list.set_selection_mode(Gtk.SelectionMode.BROWSE)
         self.member_list.get_accessible().set_name("Members")
         self.member_list.connect("row-selected", self.member_selected)
         self.member_list.connect("row-activated", lambda *_: self.key_member_open())
         self.member_list.connect("focus-in-event", self.empty_list_focused)
+        menus.on_menu_key(self.member_list, self.member_entries)
         self.member_placeholder = label("Loading the members.")
         self.member_placeholder.show()
         self.member_list.set_placeholder(self.member_placeholder)
         self.members_scroll = scrolled(self.member_list)
         box.pack_start(self.members_scroll, True, True, 0)
-        self.member_open = button("_Open a chat with this member", self.key_member_open,
+        self.member_open = button("Open a _chat with this member", self.key_member_open,
                                   "Enter, in the list of members")
-        self.member_more = button("Mo_re members", self.members_more_clicked, "Down, at the end of the list")
-        self.member_buttons = button_row(self.member_open, self.member_more)
-        box.pack_start(self.member_buttons, False, False, 0)
+        self.member_options = button("_What you can do with them", self.member_options_clicked,
+                                     "The menu key or Shift+F10")
+        self.member_more = button("More m_embers", self.members_more_clicked, "Down, at the end of the list")
+        self.member_buttons = button_row(self.member_open, self.member_options, self.member_more)
+        box.pack_start(strip(self.member_buttons), False, False, 0)
         self.info_back_button = button("_Back", self.key_info_back, "Escape")
         box.pack_start(button_row(self.info_back_button), False, False, 0)
         return box
 
     def screens_shown(self):
         """After show_all: what is hidden until it is needed."""
-        self.info_copy.hide()
-        self.member_buttons.hide()
+        for b in (self.info_copy, self.info_contact, self.info_manage, self.info_add, self.info_common,
+                  self.member_buttons):
+            b.hide()
 
     def screens_place(self, focus):
         """Where the keyboard is, for keys.py; None when not here."""
@@ -193,41 +236,6 @@ class SharedScreens:
         if focus is self.member_list or focus.is_ancestor(self.member_list):
             return "members"
         return None
-
-    def screens_tab(self, step):
-        """Tab and Shift+Tab out of a list on these screens: to the next
-        or previous part, in the order they are on the screen."""
-        page = self.stack.get_visible_child_name()
-        place = self.place()
-        if page == "media":
-            chain = [self.kind_list, self.kind_grid, self.media_search, self.media_clear,
-                     self.media_list] + self.item_buttons + [
-                     self.all_chats, self.media_info_button, self.media_back_button]
-            here = {"media_types": self.kind_list, "kind_buttons": self.kind_grid,
-                    "media_items": self.media_list}.get(place)
-        elif page == "info":
-            chain = [self.info_text, self.info_copy, self.info_media, self.member_list,
-                     self.member_open, self.member_more, self.info_back_button]
-            here = self.member_list if place == "members" else None
-        else:
-            return False
-        if here is None:
-            return False
-        i = chain.index(here)
-        while True:
-            i = (i + step) % len(chain)
-            widget = chain[i]
-            if widget is self.kind_grid and not self.kind_laid_out:
-                continue
-            if widget.get_visible() and widget.get_sensitive() and widget.get_mapped():
-                break
-        if isinstance(widget, Gtk.ListBox):
-            focus_list(widget)
-        elif widget is self.kind_grid:
-            self.focus_kind_button()
-        else:
-            widget.grab_focus()
-        return True
 
     def screens_clear(self):
         self.media = None
@@ -248,52 +256,47 @@ class SharedScreens:
 
     # ---------- which chat ----------
     def screens_chat(self):
-        """(chat, where it was opened from) for Control+M and Control+I."""
-        page = self.stack.get_visible_child_name()
-        if page == "chats":
-            row = self.chat_list.get_selected_row()
-            return (row.key, "chats") if row is not None else (0, "chats")
-        if page == "chat":
-            return self.current_chat, "chat"
-        if page == "media":
-            return self.media_chat, self.media_from
-        if page == "info":
-            return self.info_chat, self.info_from
-        return 0, None
+        """The chat for Control+M and Control+I."""
+        if self.place() in keys.LEFT_PLACES and self.selected_chat():
+            return self.selected_chat()
+        return {"media": self.media_chat, "info": self.info_chat}.get(self.page(), self.current_chat)
 
     def key_shared_media(self):
-        chat_id, where = self.screens_chat()
+        chat_id = self.screens_chat()
         if not chat_id:
             self.announce("Choose a chat first.")
             return
-        self.open_media(chat_id, where)
+        self.open_media(chat_id)
 
     def key_chat_info(self):
-        chat_id, where = self.screens_chat()
+        chat_id = self.screens_chat()
         if not chat_id:
             self.announce("Choose a chat first.")
             return
-        self.open_info(chat_id, where)
+        self.open_info(chat_id)
 
-    def back_from(self, where, chat_id):
-        if where == "chat" and self.current_chat == chat_id:
-            self.show_page("chat")
-            if not self.focus_message(getattr(self.message_list.get_selected_row(), "key", 0)):
-                self.message_list.grab_focus()
-        else:
-            self.show_chats(focus=True, chat_id=chat_id)
+    def comes_up(self, page, chat_id, now):
+        """One of these pages is asked for. True: it is under the one that
+        is shown, so Escape's way back is the way. now: the chat that this
+        page is of now; the same again needs nothing to go back to."""
+        if self.is_under(page, chat_id):
+            self.back_right()
+            return True
+        if self.page() != page or chat_id != now or self.place() in keys.LEFT_PLACES:
+            self.put_under()
+        return False
 
     # ---------- Shared media ----------
-    def open_media(self, chat_id, where):
+    def open_media(self, chat_id):
+        if self.comes_up("media", chat_id, self.media_chat):
+            return
         self.media_chat = chat_id
-        self.media_from = where
         self.media_all = False
-        self.all_chats.handler_block(self.all_chats_handler)
-        self.all_chats.set_active(False)
-        self.all_chats.handler_unblock(self.all_chats_handler)
-        self.media_search.set_text("")
+        self.show_all_chats()
         self.media = None
+        self.media_search.set_text("")
         self.media_counts = {k[0]: -1 for k in shared.KINDS}
+        self.kind_stays = None
         self.kind_placeholder.set_text("Counting.")
         self.fill_kinds()
         self.media_heading_words()
@@ -301,6 +304,40 @@ class SharedScreens:
         focus_list(self.kind_list)
         self.load_media()
         self.count_media(chat_id)
+
+    def keep_media(self):
+        """Shared media as it is now, to come back to it."""
+        return dict({n: getattr(self, n) for n in MEDIA_KEPT}, chat=self.media_chat, kind=self.selected_kind(),
+                    words=self.media_search.get_text(), row=chosen_key(self.media_list), at=self.keyboard_at())
+
+    def bring_media(self, kept):
+        for n in MEDIA_KEPT:
+            setattr(self, n, kept[n])
+        self.show_all_chats()
+        self.media_search.set_text(kept["words"])
+        self.fill_kinds(kept["kind"])
+        self.media_heading_words()
+        self.show_page("media")
+        self.announce(self.media_heading.get_text())
+        if self.media is None or self.media.loading or self.media.kind != kept["kind"]:
+            self.media = None
+            self.load_media()
+        else:
+            self.empty_media_list()
+            for m in self.media.items:
+                self.add_media_row(m)
+            self.media_list.select_row(self.media_rows.get(kept["row"]))
+            if not self.media.items:
+                self.media_placeholder.set_text(shared.none_words(self.media.kind, self.media_all, self.media.query))
+        if self.counting:
+            self.count_media(self.media_chat)
+        self.keyboard_to(kept["at"])
+
+    def show_all_chats(self):
+        """The check box says what is so."""
+        self.all_chats.handler_block(self.all_chats_handler)
+        self.all_chats.set_active(self.media_all)
+        self.all_chats.handler_unblock(self.all_chats_handler)
 
     def media_heading_words(self):
         title = self.model.chat(self.media_chat)
@@ -326,7 +363,7 @@ class SharedScreens:
         return shared.kind_words(kind, None if self.media_all else self.media_counts.get(kind))
 
     def kind_shown(self, row):
-        return self.media_all or self.media_counts.get(row.key) != 0
+        return self.media_all or self.media_counts.get(row.key) != 0 or row.key == self.kind_stays
 
     def selected_kind(self):
         row = self.kind_list.get_selected_row()
@@ -411,7 +448,7 @@ class SharedScreens:
             self.load_media()
         self.kind_roving = kind
         self.sync_kind_buttons()
-        self.announce("Showing %s." % shared.kind_name(kind).lower())
+        self.announce("Showing %s." % wording.small(shared.kind_name(kind)))
 
     def count_media(self, chat_id):
         self.counting = len(shared.KINDS)
@@ -507,16 +544,10 @@ class SharedScreens:
             return
         if not more or self.media is None:
             query = self.media_search.get_text().strip()
-            self.media = shared.MediaList(0 if self.media_all else self.media_chat, kind, query)
-            for row in self.media_list.get_children():
-                self.media_list.remove(row)
-            self.media_rows = {}
-            self.media_want_next = False
-            name = shared.kind_name(kind)
-            where = "all chats" if self.media_all else self.model.chat(self.media_chat)
-            self.media_list.get_accessible().set_name("%s in %s" % (name, where))
-            self.media_search.get_accessible().set_name("Search %s" % name.lower())
-            self.media_placeholder.set_text("Loading %s." % name.lower())
+            self.media = shared.MediaList(0 if self.media_all else self.media_chat, kind, query,
+                                          not self.media_all and self.model.is_secret(self.media_chat))
+            self.empty_media_list()
+            self.media_placeholder.set_text("Loading %s." % wording.small(shared.kind_name(kind)))
         media = self.media
         if media.done:
             return
@@ -532,7 +563,7 @@ class SharedScreens:
                     self.media_placeholder.set_text(words)
                 if self.stack.get_visible_child_name() == "media":
                     self.announce(words)
-                self.media_want_next = False
+                self.media_want_next = self.media_want_first = False
                 return
             added = media.add(result)
             for m in added:
@@ -552,7 +583,25 @@ class SharedScreens:
                     self.media_list.select_row(self.media_rows[(added[0]["chat_id"], added[0]["id"])])
                 else:
                     self.announce(shared.end_words(media))
+            if self.media_want_first:
+                self.media_want_first = False
+                if media.items:
+                    focus_list(self.media_list)
+                else:
+                    self.announce(self.media_placeholder.get_text())
         self.app.client.request(media.next_query(), answer)
+
+    def empty_media_list(self):
+        """The list of items with nothing in it, and the names for what
+        comes."""
+        for row in self.media_list.get_children():
+            self.media_list.remove(row)
+        self.media_rows = {}
+        self.media_want_next = self.media_want_first = False
+        name = shared.kind_name(self.media.kind)
+        where = "all chats" if self.media_all else self.model.chat(self.media_chat)
+        self.media_list.get_accessible().set_name("%s in %s" % (name, where))
+        self.media_search.get_accessible().set_name("Search %s" % wording.small(name))
 
     def add_media_row(self, m):
         row = TextRow((m["chat_id"], m["id"]),
@@ -575,18 +624,35 @@ class SharedScreens:
             self.load_media(more=True)
 
     def media_deleted(self, chat_id, ids):
+        media = self.media
+        for one in [kept["media"] for what, kept in self.under if what == "media"]:
+            if one is not None:
+                one.forget(chat_id, ids)
+        if media is not None and media.forget(chat_id, ids):
+            self.kind_stays = media.kind
+            if not media.items and media.done:
+                self.media_placeholder.set_text(shared.none_words(media.kind, media.all_chats, media.query))
+            elif not media.items and not media.loading:
+                self.load_media(more=True)
+            if not media.all_chats and not self.counting:
+                self.count_media(chat_id)
         for mid in ids:
             row = self.media_rows.pop((chat_id, mid), None)
             if row is not None:
-                self.media_list.remove(row)
-                if self.media is not None:
-                    self.media.items = [m for m in self.media.items
-                                        if (m.get("chat_id"), m.get("id")) != (chat_id, mid)]
+                take_row(self.media_list, row)
 
     # ----- its keys -----
     def key_to_media_items(self):
-        if self.media is not None and not self.media_list.get_children():
+        if self.kind_timer:
+            # Enter right after an arrow key: what that kind has, not what
+            # the one before had.
+            GLib.source_remove(self.kind_timer)
+            self.kind_settled()
+        if not self.media_list.get_children():
             self.announce(self.media_placeholder.get_text())
+            # It gets the keyboard when it is there.
+            self.media_want_first = self.media is not None and self.media.loading
+            return
         focus_list(self.media_list)
 
     def key_media_back(self):
@@ -594,7 +660,7 @@ class SharedScreens:
             GLib.source_remove(self.kind_timer)
             self.kind_timer = 0
         self.media = None
-        self.back_from(self.media_from, self.media_chat)
+        self.back_right()
 
     def key_media_find(self):
         self.media_search.grab_focus()
@@ -603,8 +669,10 @@ class SharedScreens:
         if self.media_search.get_text():
             self.media_search.set_text("")
             self.announce("Search cleared.")
-        else:
+        elif self.media_list.get_children():
             self.key_to_media_items()
+        else:
+            self.key_media_back()       # there is nothing here to go to
 
     def clear_media_search(self):
         """The Clear search button."""
@@ -704,18 +772,15 @@ class SharedScreens:
             self.announce("This has nothing to open. Control+G goes to the message.")
 
     def open_link(self, m):
-        url = shared.link_url(m)
-        notices.test_log("OPEN", url)
-        if notices.start(["xdg-open", url]):
-            self.announce("Opening %s." % url)
-        else:
-            self.announce("There is no program to open it.")
+        self.follow_url(shared.link_url(m))
 
     def key_media_save(self):
         m = self.need_item()
         if m is None:
             return
-        if attachment(m)[0]:
+        if attachment(m)[0] and not m.get("can_be_saved", True):
+            self.announce("This can't be saved: whoever sent it, or this chat, does not allow it.")
+        elif attachment(m)[0]:
             self.save_attachment(m)
         elif shared.link_url(m):
             self.announce("A link has no file to save. Control+L copies it.")
@@ -733,12 +798,6 @@ class SharedScreens:
         self.copy(url)
         self.announce("Link copied: %s" % url)
 
-    def copy(self, text):
-        clip = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
-        clip.set_text(text, -1)
-        clip.store()
-        notices.test_log("COPIED", text)
-
     def key_media_go(self):
         m = self.need_item()
         if m is None:
@@ -751,17 +810,48 @@ class SharedScreens:
         else:
             self.open_chat(chat_id, target=mid)
 
+    def media_forward(self):
+        m = self.need_item()
+        if m is not None:
+            self.forward([m])
+
+    def key_media_delete(self):
+        m = self.need_item()
+        if m is not None:
+            self.delete([m])
+
+    def media_menu(self):
+        """What can be done with the selected item."""
+        m = self.need_item()
+        if m is None:
+            return []
+        can, file, link = self.allowed(m), attachment(m)[0], shared.link_url(m)
+        return [
+            shared.can_play(m) and ("Play", lambda: self.play_voice(m), "Enter"),
+            (file or link) and ("Open", self.key_media_open, "Control+O"),
+            file and m.get("can_be_saved", True) and ("Save", self.key_media_save, "Control+S"),
+            link and ("Copy link", self.key_media_copy_link, "Control+L"),
+            ("Go to the message", self.key_media_go, "Control+G"),
+            can.get("can_be_forwarded") and ("Forward...", self.media_forward),
+            (can.get("can_be_deleted_only_for_self") or can.get("can_be_deleted_for_all_users")) and (
+                "Delete...", self.key_media_delete, "Delete")]
+
     # ---------- Chat info ----------
-    def open_info(self, chat_id, where):
+    def open_info(self, chat_id):
+        if not self.comes_up("info", chat_id, self.info_chat):
+            self.load_info(chat_id)
+
+    def empty_info(self, chat_id, words):
+        """The page for this chat, with nothing but these words."""
         self.info_gen += 1
         self.info_chat = chat_id
-        self.info_from = where
         self.info_link = ""
         title = self.model.chat(chat_id)
         self.info_heading.set_text("About " + title)
         self.info_text.get_accessible().set_name("About " + title)
-        self.info_text.get_buffer().set_text("Loading the chat's info.")
-        self.info_copy.hide()
+        put_text(self.info_text, words)
+        self.members_words = ""
+        self.member_search.set_text("")
         for row in self.member_list.get_children():
             self.member_list.remove(row)
         self.member_rows = {}
@@ -769,9 +859,45 @@ class SharedScreens:
         self.members_loading = False
         self.members_want_next = False
         self.member_list.get_accessible().set_name("Members of " + title)
-        self.members_label.hide()
-        self.members_scroll.hide()
-        self.member_buttons.hide()
+        for w in self.members_parts():
+            w.hide()
+
+    def members_parts(self):
+        return self.members_label, self.member_search, self.members_scroll, self.member_buttons
+
+    def keep_info(self):
+        """Chat info as it is now, to come back to it."""
+        buffer = self.info_text.get_buffer()
+        return dict({n: getattr(self, n) for n in INFO_KEPT}, chat=self.info_chat, text=buffer.get_text(
+            buffer.get_start_iter(), buffer.get_end_iter(), True), above=self.members_label.get_text(),
+            shown=[w.get_visible() for w in self.members_parts()],
+            members=[r.member for r in self.member_list.get_children()], row=chosen_key(self.member_list),
+            at=self.keyboard_at())
+
+    def bring_info(self, kept):
+        if kept["info_loading"]:
+            self.load_info(kept["chat"])
+            return
+        self.empty_info(kept["chat"], kept["text"])
+        self.show_members(kept["members"], kept["members_done"])
+        for n in INFO_KEPT:
+            setattr(self, n, kept[n])
+        self.member_list.select_row(self.member_rows.get(kept["row"]))
+        self.member_search.set_text(self.members_words)
+        self.members_label.set_text(kept["above"])
+        for w, shown in zip(self.members_parts(), kept["shown"]):
+            w.set_visible(shown)
+        self.update_info_buttons()
+        self.show_page("info")
+        self.announce(self.info_heading.get_text())
+        if self.member_list.is_visible() and not kept["members"]:
+            self.load_members()     # they were still on their way
+        self.keyboard_to(kept["at"])
+
+    def load_info(self, chat_id):
+        self.empty_info(chat_id, "Loading the chat's info.")
+        self.info_loading = True
+        self.update_info_buttons()
         self.show_page("info")
         self.info_text.grab_focus()
         self.announce("Loading the chat's info.")
@@ -783,24 +909,24 @@ class SharedScreens:
             self.private_info(gen, chat_id, t.get("user_id"))
         elif kind == "chatTypeBasicGroup":
             self.basic_group_info(gen, chat_id, t.get("basic_group_id"))
-        elif kind == "chatTypeSupergroup":
-            self.supergroup_info(gen, chat_id, t.get("supergroup_id"))
         else:
-            self.show_info(gen, shared.info_words(title, shared.chat_type_words(self.model, chat_id)))
+            self.supergroup_info(gen, chat_id, t.get("supergroup_id"))
 
     def info_failed(self, gen, result):
         if gen != self.info_gen:
             return
+        self.info_loading = False
         words = "The chat's info could not be loaded. " + wording.error_words(result)
-        self.info_text.get_buffer().set_text(words)
+        put_text(self.info_text, words)
         self.announce(words)
 
     def show_info(self, gen, text, link=""):
         if gen != self.info_gen:
             return
-        self.info_text.get_buffer().set_text(text)
+        self.info_loading = False
+        put_text(self.info_text, text)
         self.info_link = link
-        self.info_copy.set_visible(bool(link))
+        self.update_info_buttons()
         if self.stack.get_visible_child_name() == "info":
             self.announce(text)
 
@@ -818,13 +944,18 @@ class SharedScreens:
         def answer(result):
             if result.get("@type") == "error":
                 return self.info_failed(gen, result)
+            self.model.keep_full(chat_id, result)
             bio = wording.text_of(result.get("bio"))
             if not bio:
                 bio = (((result.get("bot_info") or {}).get("short_description")) or "")
-            self.show_info(gen, shared.info_words(title, kind, bio, link,
-                                                  extra=["Phone: " + wording.phone_words(phone, self.app.client.td.execute)
-                                                         if phone else ""]),
-                           link)
+            names = (user.get("usernames") or {}).get("active_usernames") or []
+            born = SettingsPages.birthday_words(result.get("birthdate") or {})
+            extra = ["Username: " + ", ".join("@" + n for n in names) if names else "",
+                     "Phone: " + wording.phone_words(phone, self.app.client.td.execute) if phone else "",
+                     "Birthday: " + born if born else "",
+                     "" if self.model.is_bot(chat_id) else wording.big(wording.status_words(user.get("status"))),
+                     "Blocked" if (self.model.chats.get(chat_id) or {}).get("block_list") else ""]
+            self.show_info(gen, shared.info_words(title, kind, bio, link, extra=extra), link)
         self.app.client.request({"@type": "getUserFullInfo", "user_id": user_id}, answer)
 
     def basic_group_info(self, gen, chat_id, group_id):
@@ -833,6 +964,7 @@ class SharedScreens:
         def answer(result):
             if result.get("@type") == "error":
                 return self.info_failed(gen, result)
+            self.model.keep_full(chat_id, result)
             link = (result.get("invite_link") or {}).get("invite_link", "")
             members = result.get("members") or []
             self.show_info(gen, shared.info_words(title, "A group", result.get("description", ""),
@@ -850,6 +982,7 @@ class SharedScreens:
             if "group" not in got or "full" not in got:
                 return
             group, full = got["group"], got["full"]
+            self.model.keep_full(chat_id, full)
             link = shared.public_link(group.get("usernames")) or \
                 (full.get("invite_link") or {}).get("invite_link", "")
             count = full.get("member_count") or group.get("member_count")
@@ -865,7 +998,7 @@ class SharedScreens:
             self.members_offset = 0
             self.members_done = False
             self.members_group = group_id
-            self.members_total = count
+            self.member_search.show()
             self.members_label.set_text("Members:" if kind != "A channel" else "Subscribers:")
             self.members_label.show()
             self.members_scroll.show()
@@ -887,7 +1020,8 @@ class SharedScreens:
         self.app.client.request({"@type": "getSupergroup", "supergroup_id": group_id}, group)
         self.app.client.request({"@type": "getSupergroupFullInfo", "supergroup_id": group_id}, full)
 
-    def load_members(self):
+    def load_members(self, then=None):
+        """The next page of the members; then(how many there are)."""
         if self.members_done or self.members_loading:
             return
         gen = self.info_gen
@@ -909,6 +1043,8 @@ class SharedScreens:
             total = result.get("total_count", 0)
             done = not got or self.members_offset >= total
             added = self.show_members(got, done)
+            if then:
+                then(max(total, len(got)))
             if self.members_want_next:
                 self.members_want_next = False
                 if added:
@@ -916,9 +1052,30 @@ class SharedScreens:
                     added[0].grab_focus()
                 else:
                     self.announce("That is the end of the list of %s." % self.member_word(2))
+        words = self.members_words
         self.app.client.request({"@type": "getSupergroupMembers", "supergroup_id": self.members_group,
-                                 "filter": {"@type": "supergroupMembersFilterRecent"},
+                                 "filter": {"@type": "supergroupMembersFilterSearch", "query": words} if words
+                                 else {"@type": "supergroupMembersFilterRecent"},
                                  "offset": self.members_offset, "limit": shared.PAGE}, answer)
+
+    def members_searched(self):
+        """Another word in the search box of the members: they are asked
+        for again, from the start."""
+        words = self.member_search.get_text().strip()
+        if self.page() != "info" or not self.member_search.get_visible() or words == self.members_words:
+            return
+        self.members_words = words
+        self.members_offset, self.members_done, self.members_loading = 0, False, False
+        self.info_gen += 1
+        for row in self.member_list.get_children():
+            self.member_list.remove(row)
+        self.member_rows = {}
+        self.member_placeholder.set_text("Loading the members.")
+
+        def found(total):
+            if words:
+                self.announce("%s found." % wording.plural(total, self.member_word(1), self.member_word(2)))
+        self.load_members(found)
 
     def show_members(self, members, done):
         self.members_done = done
@@ -939,6 +1096,8 @@ class SharedScreens:
             added.append(row)
         if not self.member_rows:
             self.member_placeholder.set_text("No members to show.")
+        elif self.member_list.is_focus():
+            focus_list(self.member_list)        # you were waiting for them
         return added
 
     def member_selected(self, _list, row):
@@ -953,10 +1112,122 @@ class SharedScreens:
         word = "subscriber" if channel else "member"
         return word if n == 1 else word + "s"
 
+    # ----- its buttons -----
+    def update_info_buttons(self):
+        """The buttons of Chat info: the ones this chat has use for."""
+        m, chat_id = self.model, self.info_chat
+        user_id = m.user_of(chat_id)
+        me = bool(user_id) and user_id == m.me
+        person = m.is_private(chat_id) and not me and not m.is_bot(chat_id)
+        common = m.full_of(chat_id).get("group_in_common_count") if person else 0
+        runs = m.my_status(chat_id).get("@type") in ("chatMemberStatusCreator", "chatMemberStatusAdministrator")
+        for b, on in ((self.info_open, True), (self.info_mute, not me), (self.info_copy, bool(self.info_link)),
+                      (self.info_contact, person), (self.info_manage, runs),
+                      (self.info_add, not m.is_private(chat_id) and m.may_invite(chat_id)),
+                      (self.info_common, bool(common))):
+            b.set_visible(on)
+        for b, words in ((self.info_mute, "_Unmute" if m.is_muted(chat_id) else "M_ute"),
+                         (self.info_contact, "Ch_ange the contact" if m.user_info(chat_id).get("is_contact")
+                          else "_Add to contacts"), (self.info_common, "%s you s_hare" % wording.plural(
+                              common or 0, "group"))):
+            b.set_label(words)
+
+    def info_open_chat(self):
+        self.open_chat(self.info_chat)
+
+    def info_mute_clicked(self):
+        _words, what = self.mute_menu(self.info_chat)
+        if isinstance(what, list):
+            menus.popup(what, self.info_mute)
+        else:
+            what()
+
+    def info_options(self):
+        menus.popup(self.chat_menu(self.info_chat), self.info_more)
+
+    def groups_in_common(self):
+        chat_id = self.info_chat
+
+        def got(result):
+            ids = result.get("chat_ids") or []
+
+            def fill(box):
+                box.pack_start(PageList(self, "Groups", [(i, self.model.chat(i)) for i in ids],
+                                        open_row=self.open_chat, buttons=(("Open", self.open_chat, "Enter"),)),
+                               True, True, 0)
+            self.open_page("Groups you share with " + self.model.chat(chat_id), fill)
+        self.ask({"@type": "getGroupsInCommon", "user_id": self.model.user_of(chat_id), "offset_chat_id": 0,
+                  "limit": 100}, got)
+
+    # ----- a member -----
+    def selected_member(self):
+        """The number of the person who is selected, or 0."""
+        row = self.member_list.get_selected_row()
+        return row.key if row is not None and not isinstance(row.key, tuple) else 0
+
+    def member_options_clicked(self):
+        entries = self.member_entries()
+        if entries:
+            menus.popup(entries, self.member_options)
+
+    def member_entries(self):
+        user_id, chat_id = self.selected_member(), self.info_chat
+        if not user_id:
+            self.announce("Choose a member first.")
+            return []
+        m = self.model
+        row = self.member_list.get_selected_row()
+        status = (row.member.get("status") or {}).get("@type", "")
+        me = user_id == m.me
+        may = m.may(chat_id, "can_restrict_members") and not me and status != "chatMemberStatusCreator"
+        again = lambda _r=None: self.member_again(chat_id, user_id)  # noqa: E731
+        return [
+            not me and ("Write to " + m.user(user_id), self.key_member_open, "Enter"),
+            ("Info", lambda: self.open_user_info(user_id)), None,
+            m.may(chat_id, "can_promote_members") and not me and status != "chatMemberStatusCreator" and (
+                "Admin rights..." if status == "chatMemberStatusAdministrator" else "Make them an admin...",
+                lambda: self.edit_rights(chat_id, user_id)),
+            # (An admin's rights are what counts for them: this would take them away.)
+            may and status != "chatMemberStatusAdministrator" and m.kind(chat_id) == "group"
+            and m.type_of(chat_id).get("supergroup_id") and (
+                "What they may do...", lambda: self.restrict_member(chat_id, user_id, row.member, again)),
+            may and ("Remove...", lambda: self.remove_member(chat_id, user_id, again))]
+
+    def members_added(self, ids):
+        """People who came in by the button on this page: into the list."""
+        gen = self.info_gen
+
+        def got(member):
+            if gen == self.info_gen and self.page() == "info" and (member.get("status") or {}).get("@type") not in (
+                    "chatMemberStatusLeft", "chatMemberStatusBanned"):
+                self.show_members([member], self.members_done)
+        for user_id in ids:
+            self.ask({"@type": "getChatMember", "chat_id": self.info_chat,
+                      "member_id": {"@type": "messageSenderUser", "user_id": user_id}}, got, fail=False)
+
+    def member_again(self, chat_id, user_id):
+        """After something was done with a member: what their row says
+        now, or no row any more. The keyboard stays there."""
+        gen = self.info_gen
+
+        def got(member):
+            row = self.member_rows.get(user_id)
+            if gen != self.info_gen or row is None:
+                return
+            if (member.get("status") or {}).get("@type") in ("chatMemberStatusLeft", "chatMemberStatusBanned"):
+                del self.member_rows[user_id]
+                take_row(self.member_list, row)
+            else:
+                row.member = member
+                row.set_text(shared.member_words(member, self.model))
+        if self.page() == "info" and chat_id == self.info_chat:
+            self.ask({"@type": "getChatMember", "chat_id": chat_id,
+                      "member_id": {"@type": "messageSenderUser", "user_id": user_id}}, got)
+
     # ----- its keys -----
     def key_info_back(self):
         self.info_gen += 1
-        self.back_from(self.info_from, self.info_chat)
+        self.back_right()
 
     def key_info_copy_link(self):
         if not self.info_link:

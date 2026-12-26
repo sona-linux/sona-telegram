@@ -12,9 +12,7 @@ import unittest
 
 import helpers
 from sona_telegram import config, model, td, wording
-
-ALICE, BOB, CLUB, NEWS = 2, 3, -100, -1000200
-M = lambda n: n << 20  # noqa: E731
+from standin_world import ALICE, BOB, BOT, CLUB, DAVE, M, NEWS, TALK, USERS
 
 
 class Flow(unittest.TestCase):
@@ -59,14 +57,20 @@ class Flow(unittest.TestCase):
         s = self.s
         s.log_in()
         m = s.model
-        self.assertEqual(m.listed(), [ALICE, CLUB, BOB, NEWS])
-        alice = m.chat_words(ALICE)
-        self.assertTrue(alice.startswith("Alice Example, 2 unread. File: reading-list.txt"), alice)
-        self.assertEqual(m.chat_words(BOB), "Bob Example, muted. Muted chat message")
-        self.assertTrue(m.chat_words(CLUB).startswith("Book Club, 1 unread, pinned. Bob Example: Chapter"))
-        self.assertEqual(m.chat_words(NEWS), "Sona News. Sona News: hello")
+        # The pinned one first, then by the time of the last message.
+        self.assertEqual(m.listed(), [CLUB, ALICE, USERS, BOT, TALK, BOB, NEWS])
+        s.ask({"@type": "loadChats", "chat_list": {"@type": "chatListArchive"}, "limit": 100})
+        self.assertEqual(m.listed("archive"), [DAVE])
+        self.assertRegex(m.chat_words(ALICE), r"^Alice Example, 2 new messages\. File: reading-list\.txt, "
+                                              r"2 kilobytes: The list for next month\. ")
+        self.assertRegex(m.chat_words(BOB), r"^Bob Example, muted\. Muted chat message\. ")
+        self.assertRegex(m.chat_words(CLUB), r"^Book Club, group, pinned, 1 new message, 1 mention\. Bob Example: Ch")
+        self.assertRegex(m.chat_words(NEWS), r"^Sona News, channel\. Sona News: hello\. ")
+        self.assertRegex(m.chat_words(BOT), r"^Quiz Bot, bot\. ")
         self.assertTrue(m.is_private(ALICE) and not m.is_private(CLUB))
-        self.assertEqual(m.kind(NEWS), "channel")
+        self.assertEqual((m.kind(NEWS), m.kind(CLUB), m.kind(TALK)), ("channel", "group", "group"))
+        self.assertTrue(m.is_forum(USERS) and not m.is_forum(CLUB))
+        self.assertTrue(m.is_bot(BOT) and not m.is_bot(ALICE))
         self.assertTrue(m.is_muted(BOB) and not m.is_muted(ALICE))
         # Muted for every group by Telegram's own setting for groups.
         s.client.on_update({"@type": "updateScopeNotificationSettings",
@@ -74,13 +78,38 @@ class Flow(unittest.TestCase):
                             "notification_settings": {"mute_for": 100}})
         self.assertTrue(m.is_muted(CLUB) and not m.is_muted(ALICE))
 
+    def test_who_may_write_where(self):
+        s = self.s
+        s.log_in()
+        m = s.model
+        self.assertFalse(m.can_write(ALICE))        # nothing stands against it
+        self.assertFalse(m.can_write(CLUB))
+        self.assertFalse(m.can_write(NEWS))         # your own channel
+        self.assertTrue(m.may(NEWS, "can_change_info"))
+        self.assertFalse(m.may(ALICE, "can_change_info"))
+
+    def test_what_somebody_is_doing(self):
+        s = self.s
+        s.log_in()
+        typing = {"@type": "updateChatAction", "chat_id": CLUB, "sender_id": {
+            "@type": "messageSenderUser", "user_id": ALICE}, "action": {"@type": "chatActionTyping"}}
+        s.client.on_update(typing)
+        self.assertIn("Alice Example is typing", s.model.chat_words(CLUB))
+        s.client.on_update(dict(typing, action={"@type": "chatActionCancel"}))
+        self.assertNotIn("typing", s.model.chat_words(CLUB))
+
     def history(self, chat):
         s = self.s
         s.model.open_chat = chat
         s.model.messages = {}
-        got = s.ask({"@type": "getChatHistory", "chat_id": chat, "from_message_id": 0,
-                     "offset": 0, "limit": 50, "only_local": False})
-        s.model.add_history(chat, got["messages"])
+        while True:
+            # As the real TDLib: a few at a time, the first time just one.
+            got = s.ask({"@type": "getChatHistory", "chat_id": chat,
+                         "from_message_id": min(s.model.messages, default=0),
+                         "offset": 0, "limit": 50, "only_local": False})
+            if not got["messages"]:
+                return
+            s.model.add_history(chat, got["messages"])
 
     def test_messages_and_read_position(self):
         s = self.s
@@ -89,13 +118,12 @@ class Flow(unittest.TestCase):
         m = s.model
         rows = [m.message_words(x) for x in m.sorted_messages()]
         self.assertEqual(len(rows), 6)
-        self.assertRegex(rows[0], r"^Alice Example, .*: Hi Sam! Are you coming to the book club\?$")
-        self.assertIn("Edited. Reactions: \U0001F44D 1, yours", rows[2])
-        self.assertIn("You, ", rows[3])
-        self.assertIn("Bring the book! In reply to Alice Example: Great, see you Friday", rows[3])
+        self.assertRegex(rows[0], r"^Alice Example: Hi Sam! Are you coming to the book club\? Received ")
+        self.assertRegex(rows[2], r"Edited\. Received .*\. Reactions: \U0001F44D 1, yours$")
+        self.assertRegex(rows[3], r"^You, not seen: Replying to Alice Example\. Bring the book! Sent ")
         self.assertIn("Voice message, 7 seconds", rows[4])
-        self.assertIn("File: reading-list.txt, 2 kilobytes: The list for next month. "
-                      "Forwarded from Bob Example", rows[5])
+        self.assertIn("Forwarded from Bob Example. File: reading-list.txt, 2 kilobytes: The list for next month. ",
+                      rows[5])
         # The first unread one is where the chat opens.
         self.assertEqual(m.first_unread(ALICE)["id"], M(14))
         self.assertEqual(m.unread_up_to(ALICE, M(15)), [M(14), M(15)])
@@ -113,13 +141,25 @@ class Flow(unittest.TestCase):
         voice = s.model.find(M(14))
         self.assertTrue(model.is_voice(voice))
         f, name = model.attachment(voice)
-        self.assertEqual((f["id"], name), (501, "voice-message-%d.ogg" % M(14)))
-        got = s.ask({"@type": "downloadFile", "file_id": 501, "priority": 16, "offset": 0,
+        self.assertEqual(name, "voice-message-%d.ogg" % M(14))
+        got = s.ask({"@type": "downloadFile", "file_id": f["id"], "priority": 16, "offset": 0,
                      "limit": 0, "synchronous": True})
         self.assertTrue(os.path.exists(got["local"]["path"]))
         doc, name = model.attachment(s.model.find(M(15)))
         self.assertEqual(name, "reading-list.txt")
         self.assertIsNone(model.attachment(s.model.find(M(10)))[0])
+
+    def test_what_can_be_edited(self):
+        s = self.s
+        s.log_in()
+        self.history(ALICE)
+        what, text = model.editable(s.model.find(M(13)))        # your own words
+        self.assertEqual((what, text["text"]), ("text", "Bring the book!"))
+        self.assertEqual(model.editable(s.model.find(M(10))), ("", None))       # Alice's
+        photo = {"is_outgoing": True, "content": {"@type": "messagePhoto"}}
+        self.assertEqual(model.editable(photo)[0], "caption")
+        sticker = {"is_outgoing": True, "content": {"@type": "messageSticker"}}
+        self.assertEqual(model.editable(sticker), ("", None))
 
     def test_send_reply_edit_delete(self):
         s = self.s
@@ -135,21 +175,16 @@ class Flow(unittest.TestCase):
         self.assertIn("sent", kinds)
         sent = [e for e in s.events if e[0] == "sent"][0][3]
         words = s.model.message_words(s.model.find(sent["id"]))
-        self.assertIn("You, ", words)
-        self.assertIn("See you there. In reply to Alice Example: Hi Sam!", words)
-        self.assertNotIn("Sending", words)
-        # Only your own text messages can be edited.
-        self.assertEqual(model.editable_text(s.model.find(sent["id"])), "See you there")
-        self.assertIsNone(model.editable_text(s.model.find(M(10))))
+        self.assertIn("Replying to Alice Example. See you there. Sent ", words)
         s.ask({"@type": "editMessageText", "chat_id": ALICE, "message_id": sent["id"],
                "input_message_content": {"@type": "inputMessageText",
-                                         "text": {"@type": "formattedText", "text": "See you at six"}}})
+                                         "text": {"@type": "formattedText", "text": "See you at five"}}})
         words = s.model.message_words(s.model.find(sent["id"]))
-        self.assertIn("See you at six", words)
-        self.assertIn("Edited", words)
+        self.assertIn("See you at five. Edited", words)
         # An edit of someone else's message is refused by Telegram.
         self.assertEqual(s.ask({"@type": "editMessageText", "chat_id": ALICE, "message_id": M(10),
-                                "input_message_content": {}})["@type"], "error")
+                                "input_message_content": {"@type": "inputMessageText", "text": {
+                                    "@type": "formattedText", "text": "No"}}})["@type"], "error")
         s.events = []
         s.ask({"@type": "deleteMessages", "chat_id": ALICE, "message_ids": [M(11)], "revoke": True})
         self.assertIn(("deleted", ALICE, [M(11)]), s.events)
@@ -160,12 +195,12 @@ class Flow(unittest.TestCase):
         s.log_in()
         self.history(ALICE)
         s.events = []
-        s.td.standin.inject({"@type": "standinNewMessage", "chat_id": CLUB, "id": M(43),
-                             "sender": 2, "text": "Who brings snacks?"})
-        s.td.standin.inject({"@type": "standinNewMessage", "chat_id": BOB, "id": M(32),
-                             "sender": 3, "text": "Quiet one"})
-        s.td.standin.inject({"@type": "standinNewMessage", "chat_id": ALICE, "id": M(16),
-                             "sender": 2, "text": "Here now"})
+        s.td.standin.inject({"@type": "standinNewMessage", "chat_id": CLUB, "id": M(143),
+                             "sender": ALICE, "text": "Who brings snacks?"})
+        s.td.standin.inject({"@type": "standinNewMessage", "chat_id": BOB, "id": M(1132),
+                             "sender": BOB, "text": "Quiet one"})
+        s.td.standin.inject({"@type": "standinNewMessage", "chat_id": ALICE, "id": M(1133),
+                             "sender": ALICE, "text": "Here now"})
         s.pump()
         new = [e[1] for e in s.events if e[0] == "new"]
         self.assertEqual([x["chat_id"] for x in new], [CLUB, BOB, ALICE])
@@ -178,11 +213,12 @@ class Flow(unittest.TestCase):
         self.assertEqual(s.model.notice(alice, "private"), (True, True))
         self.assertEqual(s.model.notice_words(club), "Book Club, from Alice Example: Who brings snacks?")
         self.assertEqual(s.model.notice_words(alice), "Message from Alice Example: Here now")
-        # The open chat has it; the club's row moved to the top, with its count.
-        self.assertIsNotNone(s.model.find(M(16)))
-        self.assertIsNone(s.model.find(M(43)))
-        self.assertEqual(s.model.listed()[0], ALICE)
-        self.assertTrue(s.model.chat_words(CLUB).startswith("Book Club, 2 unread, pinned. Alice Example: Who"))
+        # The open chat has it; its row is the first under the pinned one.
+        self.assertIsNotNone(s.model.find(M(1133)))
+        self.assertIsNone(s.model.find(M(143)))
+        self.assertEqual(s.model.listed()[:2], [CLUB, ALICE])
+        self.assertTrue(s.model.chat_words(CLUB).startswith(
+            "Book Club, group, pinned, 2 new messages, 1 mention. Alice Example: Who"))
 
     def test_edit_and_delete_from_elsewhere(self):
         s = self.s
@@ -196,12 +232,12 @@ class Flow(unittest.TestCase):
                             "edit_date": 5})
         self.assertIn(("changed", ALICE, M(10)), s.events)
         words = s.model.message_words(s.model.find(M(10)))
-        self.assertTrue(words.endswith("Hi Sam, changed. Edited"), words)
+        self.assertIn("Hi Sam, changed. Edited. Received ", words)
         s.client.on_update({"@type": "updateDeleteMessages", "chat_id": ALICE,
                             "message_ids": [M(12)], "is_permanent": True, "from_cache": False})
         self.assertIsNone(s.model.find(M(12)))
         # The reply to it now says it replied to an earlier message.
-        self.assertIn("In reply to an earlier message", s.model.message_words(s.model.find(M(13))))
+        self.assertIn("Replying to an earlier message", s.model.message_words(s.model.find(M(13))))
         # Messages only dropped from TDLib's cache are not gone.
         s.client.on_update({"@type": "updateDeleteMessages", "chat_id": ALICE,
                             "message_ids": [M(10)], "is_permanent": False, "from_cache": True})
@@ -284,7 +320,7 @@ class Config(unittest.TestCase):
         p.put(2, 77)
         self.assertEqual(config.Positions(p.path).get(2), 77)
         with open(p.path) as f:
-            self.assertEqual(f.read(), '{"2": 77}')
+            self.assertEqual(json.load(f), {"2": 77})
 
 
 GOOD = {"api_id": 4242, "api_hash": "abcdef0123456789abcdef0123456789"}

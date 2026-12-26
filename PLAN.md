@@ -79,4 +79,15 @@ the window: these open in the browser or need Telegram's own app.
 ## How far it is
 
 - Step 1: done with 1.3.0 (December 25, 2026). Tested on Fedora 44 and 45,
-  and heard with Orca on the desktop of Fedora 45.
+  and heard with Orca on the desktop of Fedora 45. It does not update by
+  itself yet: that needs a place for the packages on sonalinux.com
+  (packaging/fedora/publish.sh is ready for it).
+- Steps 2 to 5: written, in version 2.0.0, except several accounts. All that
+  the window does was compared with the source of TDLib 1.8.72: what counts as
+  read, which messages you are told of, topics, comments, deleting. The
+  stand-in in tests/ behaves like it, and tests/test_model.py has the rules.
+- Step 6: not started. Calls need tgcalls or ntgcalls beside TDLib.
+- From Unigram, and not here: recording video messages, drawing on photos,
+  making stickers, themes and other looks, QR code login, stories, calls,
+  several accounts, video chats, gifts and paid things, mini apps, topics
+  of a bot's chat, business tools.

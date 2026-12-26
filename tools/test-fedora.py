@@ -278,8 +278,8 @@ def main():
             say("building the RPM")
             m.run("sudo dnf -y -q install rpm-build rpmlint dnf5-plugins >/dev/null")
             m.run("sudo dnf -y -q builddep %s/packaging/fedora/sona-telegram.spec >/dev/null" % top)
-            m.run("rpmbuild --quiet -bb " + ("--with updates " if args.updates else "") + "--define '_sourcedir %%{getenv:HOME}' --define '_rpmdir %%{getenv:HOME}/rpms' "
-                  "%s/packaging/fedora/sona-telegram.spec" % top)
+            m.run("rpmbuild --quiet -bb %s--define '_sourcedir %%{getenv:HOME}' --define '_rpmdir %%{getenv:HOME}/rpms' "
+                  "%s/packaging/fedora/sona-telegram.spec" % ("--with updates " if args.updates else "", top))
             m.run("cp rpms/noarch/*.rpm . && rpmlint --ignore-unused-rpmlintrc "
                   "-r %s/packaging/fedora/rpmlintrc sona-telegram-*.noarch.rpm" % top)
             rpm = os.path.basename(m.read("ls sona-telegram-%s-*.noarch.rpm" % version))
@@ -302,7 +302,7 @@ def main():
             "Fedora's real TDLib": "python3 -u tests/real_tdlib.py",
         }
         if not args.skip_window:
-            m.run("sudo dnf -y -q install xorg-x11-server-Xvfb openbox xdotool dbus-daemon dejavu-sans-fonts "
+            m.run("sudo dnf -y -q install xorg-x11-server-Xvfb openbox xdotool xclip dbus-daemon dejavu-sans-fonts "
                   ">/dev/null")
             checks["the window, by keyboard"] = "python3 -u tests/ui_test.py tests/standin_td.py"
             checks["the installed program, with the real TDLib"] = "python3 -u tests/first_start.py"

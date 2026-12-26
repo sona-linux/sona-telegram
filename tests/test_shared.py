@@ -8,9 +8,7 @@ import unittest
 import helpers
 from sona_telegram import model, shared
 from sona_telegram.keys import action
-
-ALICE, BOB, CLUB, NEWS = 2, 3, -100, -1000200
-M = lambda n: n << 20  # noqa: E731
+from standin_world import ALICE, BOB, CLUB, M, NEWS
 
 
 class Session(unittest.TestCase):
@@ -46,7 +44,8 @@ class Counts(Session):
         self.assertEqual((news["file"], news["video"], news["gif"], news["video_note"], news["poll"]),
                          (25, 1, 1, 1, 1))
         self.assertEqual(news["photo_video"], 1)
-        self.assertEqual(self.count(BOB, "photo"), 0)
+        self.assertEqual(self.count(ALICE, "photo"), 0)
+        self.assertEqual(self.count(BOB, "photo"), 3)
 
     def test_kind_rows(self):
         self.assertEqual(shared.kind_words("file", 25), "Files, 25")
@@ -109,6 +108,28 @@ class Paging(Session):
         self.assertEqual(self.s.ask(pinned.next_query())["@type"], "error")
 
 
+    def test_words_in_a_secret_chat(self):
+        # Telegram does not have what is in it: TDLib itself looks.
+        media = shared.MediaList(-7, "file", "plan", secret=True)
+        q = media.next_query()
+        self.assertEqual((q["@type"], q["chat_id"], q["query"], q["offset"]), ("searchSecretMessages", -7, "plan", ""))
+        media.add({"messages": [{"chat_id": -7, "id": 9}], "next_offset": "9"})
+        self.assertEqual((media.next_query()["offset"], media.done), ("9", False))
+        media.add({"messages": [], "next_offset": ""})
+        self.assertTrue(media.done)
+        # Without words, it is as in every chat.
+        self.assertEqual(shared.MediaList(-7, "file", secret=True).next_query()["@type"], "searchChatMessages")
+
+    def test_what_is_deleted(self):
+        media = shared.MediaList(NEWS, "file")
+        self.load_all(media)
+        last = media.items[-1]
+        self.assertFalse(media.forget(CLUB, [last["id"]]), "that number, in another chat")
+        self.assertTrue(media.forget(NEWS, [last["id"]]))
+        self.assertIsNone(media.find(NEWS, last["id"]))
+        self.assertEqual(len(media.items), 24)
+
+
 class Words(Session):
     def items(self, chat, kind, all_chats=False):
         media = shared.MediaList(0 if all_chats else chat, kind)
@@ -156,7 +177,7 @@ class Words(Session):
         (pinned,) = self.items(CLUB, "pinned")
         self.assertTrue(pinned.startswith("Photo, from Alice Example"), pinned)
         (mention,) = self.items(CLUB, "mention")
-        self.assertRegex(mention, r"^@sam can you bring chairs\?, from Bob Example, ")
+        self.assertRegex(mention, r"^@sam_tester can you bring chairs\?, from Bob Example, ")
         (chat_photo,) = self.items(CLUB, "chat_photo")
         self.assertRegex(chat_photo, r"^Alice Example changed the group photo, ")
         (video,) = self.items(NEWS, "video")
@@ -172,7 +193,8 @@ class Words(Session):
         photos = shared.MediaList(CLUB, "chat_photo")
         self.load_all(photos)
         f, name = model.attachment(photos.items[0])
-        self.assertEqual((f["id"], name), (514, "chat-photo-%d.jpg" % M(39)))
+        self.assertEqual(name, "chat-photo-%d.jpg" % M(39))
+        self.assertEqual(f["@type"], "file")
         self.assertFalse(shared.can_play(photos.items[0]))
 
 
@@ -240,7 +262,7 @@ class Info(Session):
 
 class Keys(unittest.TestCase):
     def test_screens_from_the_chats_and_a_chat(self):
-        for place in ("chats", "filter", "messages", "composer", "search", "chat",
+        for place in ("chats", "messages", "buttons", "chat_search", "right",
                       "media_types", "media_items", "media_search", "media", "info", "members"):
             self.assertEqual(action(place, "m", ctrl=True), "shared_media", place)
             self.assertEqual(action(place, "i", ctrl=True), "chat_info", place)
@@ -258,6 +280,8 @@ class Keys(unittest.TestCase):
         self.assertEqual(action("media_items", "Return"), "media_activate")
         self.assertEqual(action("media_items", "space"), "media_activate")
         self.assertEqual(action("media_items", "F2"), "media_repeat")
+        self.assertEqual(action("media_items", "Delete"), "media_delete")
+        self.assertIsNone(action("media_search", "Delete"))
         self.assertEqual(action("media_items", "Down"), "media_maybe_more")
         self.assertEqual(action("media_items", "Page_Down"), "media_maybe_more")
         self.assertEqual(action("media_items", "a"), "media_type_letter")
@@ -284,13 +308,13 @@ class Keys(unittest.TestCase):
         self.assertEqual(action("members", "Tab"), "tab_out")
         self.assertIsNone(action("members", "a"))
 
-    def test_old_keys_stay(self):
-        self.assertEqual(action("messages", "o", ctrl=True), "open_attachment")
-        self.assertEqual(action("messages", "s", ctrl=True), "save_attachment")
-        self.assertEqual(action("messages", "r"), "reply")
-        self.assertEqual(action("chats", "Return"), "open_chat")
-        self.assertIsNone(action("messages", "l", ctrl=True))
-        self.assertIsNone(action("messages", "g", ctrl=True))
+    def test_letters_of_the_buttons_stay_free(self):
+        # Alt and a letter presses a button here; the window's own such
+        # keys wait. Alt and a number still goes places.
+        for place in ("media_types", "media_items", "media", "info", "members"):
+            for key in ("k", "f", "a", "o", "p", "s", "l", "g", "n", "m", "d", "t", "e", "c", "r"):
+                self.assertIsNone(action(place, key, alt=True), (place, key))
+            self.assertEqual(action(place, "1", alt=True), "to_chats", place)
 
     def test_no_control_alt_keys(self):
         for place in ("media_types", "media_items", "media_search", "media", "info", "members"):

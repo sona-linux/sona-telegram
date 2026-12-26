@@ -74,9 +74,17 @@ class Pipe:
         self.proc = None
         self.lines = queue.Queue()
         self.generation = 0
+        self.real = None
 
     def execute(self, query):
-        return {"@type": "ok"}
+        """What needs no account and no network (reading Markdown, telling
+        a phone number's country) the real library does, when it is there."""
+        if self.real is None:
+            try:
+                self.real = TdJson()
+            except OSError:
+                self.real = False
+        return self.real.execute(query) if self.real else {"@type": "ok"}
 
     def new_client(self):
         self.stop()

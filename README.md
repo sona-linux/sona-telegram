@@ -1,11 +1,11 @@
 Sona Telegram
 =============
 
-Telegram, made for screen readers. A plain window with a list of chats
-and a list of messages, that Linda, Orca and other screen readers read
-well, and that tells you about new messages even when its window is
-closed. Made for Sona (https://github.com/sona-linux/sona), and works
-on any Linux with GTK 3.
+Telegram, made for screen readers. Its window is laid out like Unigram,
+the Telegram program for Windows that many blind people use, and has its
+keys. Linda, Orca and other screen readers read it well, and it tells
+you about new messages even when its window is closed. Made for Sona
+(https://github.com/sona-linux/sona), and works on any Linux with GTK 3.
 
 All of Telegram's own work (the network, the encryption, the database)
 is done by TDLib, Telegram's own library. Sona Telegram only shows what
@@ -96,169 +96,218 @@ Logging in
 Type your phone number with its country code, then the code Telegram
 sends you, then your two-step verification password if you have one.
 Each is a box of its own, with its name read out. A mistake is said in
-plain words. Telegram, then Log out, in the menu (F10) logs this
-computer out again.
+plain words. A code can also be sent again, and a new password can be
+made with a code from your recovery email.
 
 
-Keys
-----
+The window
+----------
 
-In the list of chats:
+It is laid out like Unigram, the Telegram program for Windows, and has
+its keys, and those of UnigramPlus, the add-on many blind people use
+with it. Who knows them is at home here.
 
-- Up and Down arrows: your chats. Each says its name, the number of
-  unread messages, whether it is pinned or muted, and the last message.
-- Enter: open the chat.
-- Control+F: search the chats by name. Escape clears the search.
-- Control+M: the selected chat's shared media. Control+I: its info.
+On the left, from the top: the main menu button, the Search box, New
+message, the chat folders, your chats, and Chats and Settings at the
+bottom. On the right: the open chat, with its name (Enter there opens
+its info), its buttons, the pinned message, the messages, and below them
+Attach, the message box, Emoji, and Send or Record. When the window is
+narrow, one side is shown at a time.
 
-In a chat, the messages are in a list, the newest at the bottom. Each
-reads "who, when: what", then what it replies to, where it was forwarded
-from, whether it was edited, its reactions, and its attachments, in words.
+Tab goes through these in that order. A list, a row of buttons and a row
+of tabs is one stop each; the arrow keys go through it.
 
-- Up and Down arrows: read. Up on the first message loads older ones.
-- Control+End: the newest message.
-- F2: say the selected message again.
-- R: reply to it. E: edit your own message. Delete: delete it, after a
-  question (for everyone, or only for you).
-- Space or Enter on a voice message: play it. Escape stops it.
-- Control+O: open the attachment. Control+S: save it in Downloads.
-- Control+R: record a voice message. Control+R again sends it, Escape
-  throws it away. What is going on is shown, and said.
-- Control+N or Alt+M: the message box. Enter sends, Shift+Enter starts
-  a new line. Escape stops a reply or an edit, and then leaves the box.
-- Control+F: search the chat. Enter finds; F3 goes to the next older
-  match, Shift+F3 to the next newer one.
-- Control+M: the chat's shared media. Control+I: its info.
-- Escape: back to the chats.
-
-Everywhere: F1 for help, F10 for the menu (Shared media, Chat info,
-Settings, Log out, Quit), Control+Q to quit.
-
-Every one of these has a button too (see Buttons, below), for the mouse,
-a touch screen, or someone helping you.
-
-None of these keys is used by Linda, Orca or the Sona desktop inside a
-window. The message list has the plain role "list", so Linda leaves its
-letter keys (R, E) to it, instead of searching the list by first letter.
-The list of shared media has that role too, so a typed letter starts a
-search there.
+The menu key, or Shift+F10, opens a menu on a chat, a message, a folder
+or a member, with everything you can do with it. Everything that has a
+key also has a button or a place in a menu, and says its key there.
+F1 lists all keys.
 
 
-Shared media
-------------
+Keys everywhere
+---------------
 
-Control+M, in the list of chats or in a chat, shows everything shared in
-that chat by kind, the way Telegram's own apps do in a chat's info.
-
-First comes the list of kinds (Alt+K): Photos, Videos, Photos and
-videos, Files, Links, Music, Voice messages, Video messages, GIFs,
-Polls, Mentions, Pinned messages and Chat photos. Each says how many
-there are; kinds with none are left out.
-
-Enter or Tab goes to what was shared. Each item says what it is first,
-then who sent it and when: a file its name and size, a link its title
-and address, music its title, performer and length, a voice message who
-sent it, when, and how long it is. More are loaded as you go down, and
-the end of the list is said.
-
-- Enter: open it, or play it. Voice messages and music play in the
-  window; Escape stops them.
-- Control+O: open it with the usual program. Control+S: save it in
-  Downloads. Control+L: copy a link.
-- Control+G: go to the message in its chat.
-- F2: say the item again.
-- Typing a letter, Control+F or Alt+F: the Search box (Find). What you
-  type there finds the items with those words. Enter or Down goes back
-  to the list; Escape clears the search.
-- Alt+A, Search all chats: the same kinds from all your chats. Each item
-  then also says which chat it is in. (Mentions and Pinned messages are
-  only for one chat: Telegram does not search those across chats.)
-- Alt+I, Chat info. Escape or Alt+B: back to where you were.
-
-Under the list of kinds is a button for each kind, and the one shown
-says it is pressed. Tab comes to them once: the Left and Right arrows go
-from one to the next, and Enter or Space shows that kind. Beside the
-Search box is Clear search. Under what was shared are buttons for the
-selected item: Open, Play (Stop playing while it plays), Save, Copy
-link, Go to the message, Say again, and More, which loads more.
-
-Sona Telegram asks TDLib for these with getChatMessageCount,
-searchChatMessages and searchMessages, a page of 50 at a time.
+- F1, or Alt+H: help. F10, or Alt+M: the main menu.
+- Control+E: search your chats, people and messages.
+- Control+N: write to somebody, or make a group or a channel.
+- Alt+1: the chats. Alt+2: the last message. Alt+3: the first unread
+  message. Alt+4: the chat folders. Alt+5: the chat's name. Alt+6: the
+  topics of a group; in Saved Messages, what you saved from each chat.
+- Alt+D: the message box, and back to the messages.
+- Alt+T: say which chat is open, and whether they are there.
+- Alt+Down and Alt+Up: the next chat, and the one before it.
+  Control+Tab: the chat you were in before.
+- Control+1 to Control+8: a chat folder. Control+9: the archive.
+  Control+0: Saved Messages.
+- Alt+Left and Alt+Right: back to where you were, and forward again.
+- Alt+P: pause what plays, and go on. Alt+S: faster. Alt+E: stop it.
+- Control+comma: the settings. Control+J: your downloads. Control+L:
+  lock the window, when it has a passcode.
+- Escape: stops what is going on, or goes one step back.
+- Control+W: close the window; new messages are still said. Control+Q:
+  quit.
 
 
-Chat info
+The chats
 ---------
 
-Control+I, in the list of chats, in a chat or in Shared media, says what
-the chat is: its name, whether it is a private chat, a group or a
-channel, what it is about, its public or invite link, a person's phone
-number when you can see it, and how many members or subscribers it has.
+Each chat says its name, whether it is pinned or muted, how many new
+messages it has, and the last one. Archived chats come first.
 
-- Alt+L or Control+L: copy the link.
-- Alt+M or Control+M: its shared media.
-- The list of members (or of a channel's subscribers), when Telegram
-  lets you see them: each says the name, and whether they are the owner,
-  an admin, a bot, or online. More are loaded as you go down. When the
-  admins hid the members, or only admins may see them, you hear that
-  instead.
-- Enter on a member, or the button Open a chat with this member
-  (Alt+O): your private chat with them. More members (Alt+R) loads more.
-- Escape or Alt+B: back to where you were.
+- Enter: open it. It opens at the first unread message, or where you
+  were.
+- Delete: delete the chat, or leave the group, after a question.
+- Control+Space: choose several chats; buttons under them mute, archive,
+  read or delete them all.
+- The menu key: pin, mute, archive, folders, mark as read or unread,
+  block, clear the history, and more.
 
 
-Buttons
+The messages
+------------
+
+A message says who sent it, what it answers, where it was forwarded
+from, what it says, when it was sent, whether it was edited or seen, and
+its reactions. Photos, files, voice messages, polls and all other kinds
+are said in words.
+
+- Up and Down arrows: read. Older ones are loaded as you go up.
+- Typing: what you type goes into the message box.
+- Enter: reply. Backspace: edit your own message. Delete: delete it,
+  after a question.
+- Space: play a voice message or music, and pause it; open a photo or a
+  file; vote in a poll.
+- Alt+F: forward it. Control+C: copy its words. Control+S: save its
+  file in your Downloads folder.
+- Left arrow: say the message it replies to; twice goes to it.
+- Alt+W: when it was sent, who has seen it, and its reactions.
+- Alt+C: its words in a window, to read them line by line.
+- F2: say it again. Control+Space: choose several.
+- Control+Right and Control+Left: ten seconds on or back in what plays.
+- Control+F: search the chat. F3 goes to the next older match, Shift+F3
+  to the next newer one.
+- The menu key: react, quote a part, reply in another chat, pin, copy its
+  link, see who read or voted, translate it, write down a voice message,
+  the links and buttons in it, and more.
+
+A bot's buttons stand under its message, and are one Tab stop.
+
+
+Writing
 -------
 
-Every action has a button as well as its key. Each button's name is
-read first, then what it does and its key (its tooltip, which is also
-what a screen reader reads as its description). Alt and the underlined
-letter presses a button, as do Space and Enter on it.
+- Enter sends, Shift+Enter starts a new line. Up in the empty box edits
+  your last message. Control+Up and Control+Down choose the message you
+  reply to.
+- Control+B, Control+I, Control+U: bold, italic, underlined.
+  Control+Shift+X, M, P: crossed out, like typed code, hidden.
+  Control+Shift+period: a quote. Control+K: a link. Control+Shift+N:
+  plain again. **bold** and the like work too, as in Telegram's own
+  programs.
+- After @ come the names of members, after a colon emoji, after a slash
+  a bot's commands. Down goes through the suggestions, Tab takes one.
+- Bots that find things for you: @gif cat, @pic sunset, @wiki Texas,
+  @youtube piano. What they find comes as suggestions; Tab sends one.
+- Control+O: send files. Alt+Shift+A: everything you can send: photos,
+  files, music, a poll, a checklist, a place, a contact. Files and
+  pictures can also be pasted.
+- Control+R records a voice message, and sends it when you press it
+  again. Control+P pauses it, Control+D throws it away.
+- Send options, beside Send: without a sound, at a time you choose, or
+  when they are online.
+- Control+Shift+E, S, G: emoji, stickers, GIFs.
 
-- The list of chats: Open chat (Alt+O), Shared media (Alt+M), Chat info
-  (Alt+I).
-- A chat, after the message box: Send (Alt+S), Voice message (Alt+V).
-  For the selected message: Reply (Alt+R), Edit (Alt+E), Delete (Alt+D),
-  Play (Alt+P; it says Stop playing while it plays), Open attachment
-  (Alt+O), Save attachment (Alt+A), Say again (Alt+G). Then Older
-  messages (Alt+L), Newest message (Alt+W), Find in this chat (Alt+F),
-  Shared media, Chat info (Alt+I) and Back to chats (Alt+B).
-- While you reply, edit or record, one button beside the message box
-  stops it: Stop replying, Stop editing, or Throw away the voice
-  message.
-- The search in a chat: Find, Next older match, Next newer match and
-  Close search, beside the search box.
-- Shared media: a button for each kind; Clear search (Alt+C); Open
-  (Alt+O), Play (Alt+P), Save (Alt+S), Copy link (Alt+L), Go to the
-  message (Alt+G), Say again (Alt+N), More (Alt+M); Search all chats
-  (Alt+A), Chat info (Alt+I), Back (Alt+B).
-- Chat info: Copy the link (Alt+L), Shared media (Alt+M), Open a chat
-  with this member (Alt+O), More members (Alt+R), Back (Alt+B).
-- Help, Settings, Log out and Quit are in the menu bar (F10).
+What you wrote and did not send is kept as a draft, on all your devices.
 
-Tab goes through a page in the order its parts are on the screen. From
-a list, Tab leaves the list instead of going through its rows.
+
+Shared media and Chat info
+--------------------------
+
+Control+M, in the list of chats or in a chat, shows everything shared in
+that chat by kind, the way Telegram's own apps do in a chat's info:
+photos, videos, files, links, music, voice messages, video messages,
+GIFs, polls, mentions, pinned messages and chat photos. Each kind says
+how many there are; kinds with none are left out. Enter or Tab goes to
+what was shared; more are loaded as you go down.
+
+- Enter: open it, or play it. Control+O: open it with the usual program.
+  Control+S: save it. Control+L: copy a link. Control+G: go to the
+  message. Delete: delete it, after a question. F2: say it again.
+- The menu key, or the buttons under the list: all of these, and
+  Forward.
+- Typing a letter, or Control+F: the Search box.
+- Alt+A, Search all chats: the same kinds from all your chats.
+
+Control+I says what the chat is: its name and kind, what it is about,
+its link, a person's phone number and birthday when you may see them,
+and its members. Its buttons mute it, copy the link, add a person to
+your contacts, show the groups you share, add members, and, in a group
+you run, manage it. Enter on a member opens your chat with them; the
+menu key has their info, their admin rights, what they may do, and
+Remove.
+
+Escape goes back one step, to where you were.
+
+
+Groups, channels and people
+---------------------------
+
+Control+N has your contacts, and buttons for a new group, channel,
+secret chat or contact, and for writing to a username. The main menu has
+them too.
+
+A group with topics opens as the list of its topics. The comments of a
+channel's post open like a chat.
+
+In a group or channel you run, Manage has its name, photo and link,
+invite links, who wants to join, what members may do, the admins and
+their rights, removed people, topics, what happened lately, and the
+numbers Telegram counts.
+
+
+Settings
+--------
+
+Control+comma. Your profile; reading and playing (what is read by
+itself, how messages say who sent them, the speed of voice messages, the
+language to translate to); notifications; privacy, blocked people, the
+two-step password, a passcode for this window; storage, downloads and
+proxies; chat folders; your devices; stickers; and the keys.
+
+
+What it does not have
+---------------------
+
+- Not yet: calls and voice chats, stories, and several accounts at once.
+- Not planned: paying for things (Premium, Stars, gifts), and small
+  programs inside Telegram ("mini apps"). They need one of Telegram's
+  own programs.
 
 
 New messages
 ------------
 
-- Where you are reading, a new message is read out and marked read.
+- Where you are reading, a new message is read out. Alt+L switches that
+  off, and on again. Each message counts as read when you are on it.
+  While the window is in front, others see you online, as with every
+  Telegram program.
 - In another chat, you hear your sound pack's message sound and a spoken
   notice ("Message from Alice: ..." or "Book Club, from Bob: ..."), the
-  way Sona's notifications sound. Muted chats stay quiet.
-- Settings, Speak new messages: All chats, Only private chats, or Off.
-  Also: Play a sound for new messages.
+  way Sona's notifications sound. Muted chats and topics stay quiet, but
+  a message that mentions you is said, as in every Telegram program.
+- Your reminders are said too, and when a message that you scheduled was
+  sent. What came while the computer was off is only counted.
+- Settings, Notifications and sounds, has all of this: say new messages
+  of all chats, only of private chats, or none; a sound for them; and
+  mentions from muted groups, or not.
 - Sona's "do not disturb" (sona-notify quiet on) silences them too.
 - Sona Telegram starts when you log in (sona-telegram --background), so
   notices come while its window is closed. Closing the window keeps it
-  running; Control+Q quits. Settings, Start when you log in, switches
-  that off, for you only (on Sona, also Sona Manager, Startup Programs).
+  running; Control+Q quits. Start when you log in, on the same page of
+  the settings, switches that off, for you only (on Sona, also Sona
+  Manager, Startup Programs).
   If you never logged in to Telegram, it stops at once at login.
 - On Sona, the notices are said by your screen reader. On another Linux
   they are said by Speech Dispatcher (spd-say), in its own voice.
-
-Where you were in each chat is kept, and a chat opens at its first
-unread message.
 
 
 Privacy
@@ -287,15 +336,16 @@ Building and testing
 
 The tests never connect to Telegram, nor to sonalinux.com: Sona's API ID
 comes from a stand-in server on 127.0.0.1. They use a stand-in for TDLib
-(tests/standin_td.py) that answers the same JSON with a made-up account
-and chats. The window test (tests/ui_test.py) runs on a private hidden
-display, with its own folders, D-Bus and stand-ins for speech and sound,
-and checks the login, the chats, a chat's messages, sending, replying,
-editing, deleting, voice messages, attachments, shared media of every
-kind (counts, pages, search, all chats, open, save, play, copy, go to
-the message), chat info and members, new message notices, the Tab order
-and the names a screen reader reads. It presses every button too, and
-checks that each does what its key does.
+(tests/standin_td.py) with a made-up account and chats. It reads every
+request, and checks it against Telegram's own description of what there
+is to ask (tests/td_api.tl.gz); its own answers are checked the same way.
+
+The window tests (tests/ui_*.py) use the program by keyboard, each on a
+private hidden display of its own, with its own folders and D-Bus, and
+stand-ins for speech and sound. They check what has the keyboard, what is
+said, and what Telegram is asked for. tests/ui_test.py runs them all,
+side by side; ONLY=chats,writing runs just these, and PARTS=drafts, given
+to one test, only that part of it.
 
 Without Nix: Python 3, PyGObject, GTK 3, GStreamer (base and good
 plugins) and TDLib's libtdjson (1.8.70 or newer). Run

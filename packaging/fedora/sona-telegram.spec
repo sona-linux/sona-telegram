@@ -10,7 +10,7 @@
 %bcond_with updates
 
 Name:           sona-telegram
-Version:        1.3.0
+Version:        2.0.0
 Release:        1
 Summary:        Telegram, made for screen readers
 License:        GPL-3.0-or-later
@@ -28,15 +28,20 @@ BuildRequires:  gtk3
 BuildRequires:  python3-gobject
 BuildRequires:  tdlib >= 1.8.70
 
+Requires:       adwaita-icon-theme
 Requires:       gstreamer1-plugins-base
 Requires:       gstreamer1-plugins-good
 Requires:       gtk3
 Requires:       hicolor-icon-theme
 Requires:       python3-gobject
+Requires:       shared-mime-info
 Requires:       tdlib >= 1.8.70
 Requires:       xdg-utils
 # Speaking of new messages while the window is closed (spd-say).
 Requires:       speech-dispatcher-utils
+# Music in the M4A format, and other sounds that GStreamer's own parts
+# don't know.
+Recommends:     gstreamer1-plugin-libav
 # The sound of a new message (canberra-gtk-play), and where Downloads is.
 Recommends:     libcanberra-gtk3
 Recommends:     sound-theme-freedesktop
@@ -93,5 +98,11 @@ HOME=$PWD/test-home NO_AT_BRIDGE=1 %{python3} -m unittest discover -s tests
 %endif
 
 %changelog
+* Fri Dec 25 2026 The Sona team <packages@sonalinux.com> - 2.0.0-1
+- The window is laid out like Unigram, with its keys, and has most of what
+  Unigram can do.
+- New messages and what counts as read go by Telegram's own rules: mentions,
+  muted topics, reminders, what came while the computer was off.
+
 * Fri Dec 25 2026 The Sona team <packages@sonalinux.com> - 1.3.0-1
 - First package for Fedora.

@@ -2,7 +2,7 @@
 # publish.sh: puts a finished Fedora package on https://sonalinux.com/fedora/,
 # from where people install it, and where their updates come from.
 #
-#   packaging/fedora/publish.sh sona-telegram-1.3.0-1.noarch.rpm
+#   packaging/fedora/publish.sh sona-telegram-2.0.0-1.noarch.rpm
 #   packaging/fedora/publish.sh --dry-run FILE    everything here, nothing sent
 #
 # The package is the one tools/test-fedora.py built and tested (--rpm-out).
