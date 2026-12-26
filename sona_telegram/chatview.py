@@ -71,7 +71,8 @@ class ChatView:
         self.options_button = icon_button("view-more-symbolic", "Actions menu", self.header_menu)
         head.pack_start(self.back_button, False, False, 0)
         head.pack_start(self.title_button, True, True, 0)
-        for b in (self.topics_button, self.call_button, self.video_button, self.search_button, self.options_button):
+        for b in (self.topics_button, self.call_button, self.video_button, self.voice_top(), self.search_button,
+                  self.options_button):
             head.pack_start(b, False, False, 0)
         for b in (self.topics_button, self.call_button, self.video_button):
             b.set_no_show_all(True)
@@ -83,6 +84,7 @@ class ChatView:
         self.bar_shown = None
         self.action_bar = Gtk.Box(spacing=6)
         self.action_bar.set_no_show_all(True)
+        self.bars.pack_start(self.voice_bar(), False, False, 0)
         self.bars.pack_start(self.pinned_button, False, False, 0)
         self.bars.pack_start(self.action_bar, False, False, 0)
         box.pack_start(self.bars, False, False, 0)
@@ -210,11 +212,13 @@ class ChatView:
         self.newest_button.set_label("Newest message" + (", %d unread" % unread if unread else ""))
 
     def update_bars(self):
-        """What is above the messages: what is pinned, and what Telegram
-        asks about a chat (add to contacts, report spam, join requests)."""
+        """What is above the messages: its voice chat, what is pinned, and
+        what Telegram asks about a chat (add to contacts, report spam, join
+        requests)."""
         chat_id = self.current_chat
         if not chat_id:
             return
+        self.update_voice()
         words, entries = self.bar_words(chat_id)
         shown = (chat_id, words, [text for text, _do in entries])
         if shown != self.bar_shown:

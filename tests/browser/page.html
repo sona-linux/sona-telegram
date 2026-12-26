@@ -31,8 +31,10 @@ function begin(options) {
   const stream = tone(options.hz);
   pc = new RTCPeerConnection({iceServers: [], bundlePolicy: "max-bundle"});
   pc.addTrack(stream.getAudioTracks()[0], stream);
-  const picture = green();
-  pc.addTrack(picture.getVideoTracks()[0], picture);
+  if (options.picture) {
+    const picture = green();
+    pc.addTrack(picture.getVideoTracks()[0], picture);
+  }
   pc.onicecandidate = e => say({what: "candidate", line: e.candidate ? e.candidate.candidate : ""});
   pc.onconnectionstatechange = () => say({what: "state", state: pc.connectionState});
   pc.ondatachannel = e => use(e.channel);
@@ -64,8 +66,8 @@ async function stats() {
   return out;
 }
 const does = {
-  begin, async offer() {
-    use(pc.createDataChannel("data"));
+  begin, async offer(m) {
+    if (!m.plain) use(pc.createDataChannel("data"));
     const o = await pc.createOffer(); await pc.setLocalDescription(o); return pc.localDescription.sdp;
   },
   async answer(m) {
@@ -77,6 +79,10 @@ const does = {
   async answered(m) { await pc.setRemoteDescription({type: "answer", sdp: m.sdp}); },
   async candidate(m) { await pc.addIceCandidate({candidate: m.line, sdpMid: null, sdpMLineIndex: 0}); },
   send(m) { channel.send(m.words); },
+  async sends(m) {      // the microphone off or on, as Telegram's programs do it in a group
+    const s = pc.getSenders()[0], p = s.getParameters();
+    p.encodings.forEach(e => { e.active = m.on; }); await s.setParameters(p);
+  },
   listen, look, stats, version() { return navigator.userAgent; },
   close() { pc.close(); }
 };

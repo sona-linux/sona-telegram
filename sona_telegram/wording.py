@@ -122,14 +122,15 @@ def date_words(day, today):
 
 
 def time_words(stamp, now=None):
-    """3:05 PM today, "yesterday 3:05 PM", "December 20, 3:05 PM", and the
-    year too when it is not this year."""
+    """3:05 PM today, "yesterday 3:05 PM", "tomorrow 3:05 PM", "December 20,
+    3:05 PM", and the year too when it is not this year."""
     t = datetime.datetime.fromtimestamp(int(stamp or 0))
     now = now or datetime.datetime.now()
     if t.date() == now.date():
         return clock(t)
-    if t.date() == now.date() - datetime.timedelta(days=1):
-        return "yesterday " + clock(t)
+    for days, name in ((-1, "yesterday "), (1, "tomorrow ")):
+        if t.date() == now.date() + datetime.timedelta(days=days):
+            return name + clock(t)
     return "%s, %s" % (date_words(t.date(), now.date()), clock(t))
 
 
@@ -214,11 +215,16 @@ def with_caption(what, content, revealed=False):
     return "%s: %s" % (what, caption) if caption else what
 
 
+def names_words(people, most=0):
+    """ "Alice, Bob and Carol". When there are more than most, the others
+    are only counted."""
+    if most and len(people) > most:
+        people = people[:most - 1] + ["%d others" % (len(people) - most + 1)]
+    return ", ".join(people[:-1]) + " and " + people[-1] if len(people) > 1 else "".join(people)
+
+
 def user_list(ids, names):
-    people = [names.user(i) for i in ids]
-    if len(people) <= 1:
-        return "".join(people)
-    return ", ".join(people[:-1]) + " and " + people[-1]
+    return names_words([names.user(i) for i in ids])
 
 
 def emoji_name(emoji):
@@ -401,7 +407,7 @@ def service_words(content, names, sender=""):
         "messageChatJoinByLink": "joined by a link", "messageChatJoinByRequest": "joined",
         "messageChatChangePhoto": "changed the group photo", "messageChatDeletePhoto": "removed the group photo",
         "messagePinMessage": "pinned a message", "messageContactRegistered": "joined Telegram",
-        "messageScreenshotTaken": "took a screenshot", "messageVideoChatStarted": "started a video chat",
+        "messageScreenshotTaken": "took a screenshot", "messageVideoChatStarted": "started a voice chat",
         "messageForumTopicCreated": "made the topic " + content.get("name", ""),
         "messageForumTopicEdited": ("renamed the topic to " + content.get("name", "")) if content.get("name")
         else "changed the topic's icon",
@@ -431,11 +437,11 @@ def service_words(content, names, sender=""):
     if kind in ("messageBasicGroupChatCreate", "messageSupergroupChatCreate"):
         return "made the group " + title
     if kind == "messageVideoChatScheduled":
-        return "planned a video chat for " + time_words(content.get("start_date"))
+        return "planned a voice chat for " + time_words(content.get("start_date"))
     if kind == "messageVideoChatEnded":
-        return "ended the video chat, " + duration_words(content.get("duration"))
+        return "ended the voice chat, " + duration_words(content.get("duration"))
     if kind == "messageInviteVideoChatParticipants":
-        return "invited %s to the video chat" % user_list(content.get("user_ids", []), names)
+        return "invited %s to the voice chat" % user_list(content.get("user_ids", []), names)
     if kind == "messageGroupCall":
         return "missed a group call" if content.get("was_missed") else "group call"
     if kind == "messageForumTopicIsClosedToggled":
@@ -490,6 +496,8 @@ def said_words(message, names, sender="", revealed=False):
     content = message.get("content") or {}
     words = call_words(content, message.get("is_outgoing")) if content.get("@type") == "messageCall" else \
         content_words(content, names, sender, revealed)
+    if message.get("is_channel_post") and "VideoChat" in content.get("@type", ""):
+        words = words.replace("voice chat", "live stream")      # what a channel calls it
     goes = {"messageSelfDestructTypeImmediately": "One-time ", "messageSelfDestructTypeTimer": "Self-destructing "}.get(
         (message.get("self_destruct_type") or {}).get("@type"), "")
     gone = content.get("@type") in EXPIRED
@@ -608,7 +616,7 @@ def message_words(message, names, find=lambda _id: None, now=None, seen=None, se
     who = sender_words(message, names)
     content = message.get("content") or {}
     if media_words(content, names) is None:
-        return sentences(["%s %s" % (who, content_words(content, names, who)),
+        return sentences(["%s %s" % (who, said_words(message, names, who)),
                           time_words(message.get("date"), now) if when else "", reaction_words(message)])
     info = message.get("interaction_info") or {}
     replies = ((info.get("reply_info") or {}).get("reply_count") or 0)
@@ -893,6 +901,7 @@ ERRORS = (
     ("TRANSCRIPTION_FAILED", "It could not make out the words."),
     ("MSG_VOICE_TOO_LONG", "The voice message is too long for that."),
     ("PEER_FLOOD", "Telegram does not let you write to more people you don't know, for now."),
+    ("PUBLIC_CHANNEL_MISSING", "Only public groups and channels have such a link."),
 )
 
 

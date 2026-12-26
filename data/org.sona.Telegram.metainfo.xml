@@ -21,9 +21,9 @@
       and a menu on everything.
     </p>
     <p>
-      It makes calls, plays and records voice messages, sends photos, files,
-      polls and stickers, runs groups and channels, and has all the settings
-      of your account.
+      It makes calls, takes part in the voice chats of groups, plays and
+      records voice messages, sends photos, files, polls and stickers, runs
+      groups and channels, and has all the settings of your account.
     </p>
     <p>It uses the Telegram API. It is not made by Telegram.</p>
   </description>
@@ -39,6 +39,19 @@
     <content_attribute id="social-audio">intense</content_attribute>
   </content_rating>
   <releases>
+    <release version="2.4.0" date="2026-12-26">
+      <description>
+        <p>
+          Voice chats: talk with many people at once in a group, or in the
+          live stream of a channel. The button Join the voice chat, above the
+          messages, takes you in, with your microphone off. A list says who is
+          there and whether their microphone is on; you make each person
+          louder or quieter, raise your hand, and read and write messages
+          there. In a group that you run, you start voice chats, plan them,
+          and let people speak.
+        </p>
+      </description>
+    </release>
     <release version="2.3.0" date="2026-12-26">
       <description>
         <p>

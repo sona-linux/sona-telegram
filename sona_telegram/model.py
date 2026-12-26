@@ -199,6 +199,11 @@ class Model:
         if result.get("@type") == "users":
             self.contacts = result.get("user_ids") or []
 
+    def sender(self, sender):
+        """The name of a MessageSender: a person, or a chat."""
+        sender = sender or {}
+        return self.user(sender["user_id"]) if sender.get("user_id") else self.chat(sender.get("chat_id"))
+
     def my_name(self):
         u = self.users.get(self.me) or {}
         return " ".join(x for x in (u.get("first_name"), u.get("last_name")) if x) or "yourself"
@@ -282,6 +287,15 @@ class Model:
     def my_status(self, chat_id):
         """What you are in a group or channel (a chatMemberStatus)."""
         return self.group_of(chat_id).get("status") or {}
+
+    def voice_chat(self, chat_id):
+        """The number of the voice chat that a group has now, or has
+        planned; or 0."""
+        return ((self.chats.get(chat_id) or {}).get("video_chat") or {}).get("group_call_id") or 0
+
+    def voice_words(self, chat_id):
+        """What it is called there."""
+        return "live stream" if self.kind(chat_id) == "channel" else "voice chat"
 
     def rights_in(self, chat_id):
         """All that says what you may do in a chat, to see that it changed."""
@@ -472,6 +486,8 @@ class Model:
         if (self.is_private(chat_id) and self.user_of(chat_id) != self.me and not self.is_bot(chat_id)
                 and (record.get("status") or {}).get("@type") == "userStatusOnline"):
             out.append("online")
+        if ((self.chats.get(chat_id) or {}).get("video_chat") or {}).get("has_participants"):
+            out.append(self.voice_words(chat_id) + " now")
         return out
 
     def chat_words(self, chat_id, key=MAIN, now=None):

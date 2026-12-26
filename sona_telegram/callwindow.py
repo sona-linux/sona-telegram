@@ -30,16 +30,16 @@ def devices():
     return dict(engine().devices() or {}, camera=[(name, name) for name, _opens in engine().cameras()])
 
 
-def device_menu(calls):
-    """The microphones, speakers and cameras, to choose one from."""
-    found, settings = devices(), calls.app.settings
+def device_menu(app, *more):
+    """The microphones and speakers, to choose one from; more: "camera"."""
+    found, settings = devices(), app.settings
 
     def choices(what):
         there = found.get(what) or []
         now = settings[what] if settings[what] in dict(there) else ""
-        return [menus.Check(words, name == now, lambda n=name: calls.use(what, n), radio=True)
+        return [menus.Check(words, name == now, lambda n=name: app.use_sound(what, n), radio=True)
                 for name, words in [("", "The usual one")] + there]
-    return [("Microphone", choices("microphone")), ("Speaker", choices("speaker")), ("Camera", choices("camera"))]
+    return [(what.capitalize(), choices(what)) for what in ("microphone", "speaker") + more]
 
 
 class CallWindow(Dialogs, Gtk.Window):
@@ -95,7 +95,7 @@ class CallWindow(Dialogs, Gtk.Window):
     # ----- what it shows -----
     def update(self):
         """After something about the call has changed."""
-        calls, call = self.calls, self.call
+        calls, call, voice = self.calls, self.call, self.calls.app.voice
         rings, focus = call.state == "ringing", self.get_focus()
         title = calls.title(call)
         if self.get_title() != title:
@@ -108,12 +108,15 @@ class CallWindow(Dialogs, Gtk.Window):
         if not call.they_show:
             self.seen = None
         self.screen.set_visible(call.they_show)
+        leaves = "Then you leave the %s." % voice.what(voice.now) if voice.now is not None else ""
+        describe(self.answer_button, keys.shortcut("answer_call"), leaves)
+        describe(self.show_button, "", leaves)
         for b in (self.mute_button, self.camera_button, self.say_button, self.write_button):
             b.set_visible(not rings)
-        self.mute_button.set_label("Unmute" if call.muted else "Mute")
+        self.mute_button.set_label(calls.mute_words(call))
         describe(self.mute_button, keys.shortcut("mute_call"),
                  "They don't hear you now." if call.muted else "Then they don't hear you.")
-        self.end_button.set_label("Decline" if rings else "Hang up")
+        self.end_button.set_label(calls.end_words(call))
         self.chats_button.set_label("Stop the ringing" if rings else "Go to the chats")
         describe(self.chats_button, "Escape", "This window goes, and you can still take the call in the window with "
                  "your chats." if rings else "The call goes on.")
@@ -179,6 +182,7 @@ class CallWindow(Dialogs, Gtk.Window):
     def on_key(self, _window, event):
         name, ctrl, shift, alt = key_parts(event)
         now, rings = time.monotonic(), self.call.state == "ringing"
+        self.calls.app.used()
         if not (event.is_modifier or ctrl or alt or name in ("F1", "F2")) and now < self.deaf_until:
             self.deaf_until = max(self.deaf_until, now + PAUSE)
             return True
@@ -214,7 +218,7 @@ class CallWindow(Dialogs, Gtk.Window):
         self.announce(self.emoji_words())
 
     def sound(self):
-        menus.popup(device_menu(self.calls), self.sound_button)
+        menus.popup(device_menu(self.calls.app, "camera"), self.sound_button)
 
     def write(self):
         """The chat with them, to send them something while you talk."""

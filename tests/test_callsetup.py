@@ -54,6 +54,19 @@ class MessagesTest(unittest.TestCase):
                       b"\xff\xfe", b"[" * 100000, gzip.compress(b'"' + b"a" * (2 * callsetup.LONGEST) + b'"')):
             self.assertIsNone(callsetup.unpack(words), words[:20])
 
+    def test_what_comes_in(self):
+        def packet(first, second, ssrc=5):
+            return bytes([first, second]) + bytes(6) + ssrc.to_bytes(4, "big")
+        for good in (packet(0x80, 111), packet(0x90, 111 | 0x80), packet(0xBF, 111),    # sound, with this or that
+                     packet(0x80, 200), packet(0x81, 201, 7), packet(0x80, 207),        # how it arrives
+                     packet(0, 1), packet(22, 254), packet(23, 100), b"", b"\x80\x64"):   # STUN, DTLS
+            self.assertTrue(callsetup.expected(good, 7), good)
+        for bad in (packet(0x80, 100), packet(0x80, 126), packet(0x80, 96 | 0x80), packet(0x80, 0),
+                    packet(0x80, 111, 7)):
+            self.assertFalse(callsetup.expected(bad, 7), bad)
+        for kind, ssrc, good in ((96, 5, True), (100 | 0x80, 5, True), (100, 6, False), (13, 5, False), (111, 7, False)):
+            self.assertEqual(callsetup.expected(packet(0x80, kind, ssrc), 7, (5, 8)), good, (kind, ssrc))
+
     def test_muted(self):
         for on in (True, False):
             self.assertEqual(telegram_reader.read(callsetup.pack(callsetup.media_state(on))), ("MediaState", on))
@@ -161,9 +174,9 @@ class AgreementTest(unittest.TestCase):
              "rtpExtensions": [{"id": 1, "uri": "urn:ietf:params:rtp-hdrext:ssrc-audio-level"}]}]})
         kind, (exchange, contents) = telegram_reader.read(callsetup.pack(self.line[0][1]))
         self.assertEqual((kind, exchange), ("NegotiateChannels", 77))
-        self.assertEqual(contents, [(5, [(96, "VP8", 90000, 0)]), (4000000000, [(109, "opus", 48000, 2)])])
-        self.assertEqual(self.called.their_picture, 5)
-        self.assertEqual((self.called.theirs, self.called.their_opus), (4000000000, 109))
+        # It sends with the number from our answer, and that is the one we take.
+        self.assertEqual(contents, [(5, [(96, "VP8", 90000, 0)]), (4000000000, [(111, "opus", 48000, 2)])])
+        self.assertEqual((self.called.their_picture, self.called.theirs), (5, 4000000000))
         # After the answer it says what it sends itself.
         self.assertEqual(self.line[1][1]["contents"][0]["ssrc"], "2222")
         self.assertEqual(len(self.line), 2)

@@ -11,8 +11,7 @@ import time
 import gi
 
 gi.require_version("Gtk", "3.0")
-gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+from gi.repository import GLib, Gtk  # noqa: E402
 
 from . import config, emoji, entities, keys, languages, menus, notices, wording  # noqa: E402
 from .model import attachment, editable  # noqa: E402
@@ -80,6 +79,7 @@ class Actions:
                     if focus is not None and focus.is_ancestor(r)), None)
         service = m is None or wording.is_service(m)
         plays = m is not None and can_play(m)
+        voice = self.voice_of(m)
         for b, on in (
                 (self.reply_button, not service and self.write_row.get_visible()),
                 (self.forward_button, not service and can.get("can_be_forwarded", True)),
@@ -91,10 +91,13 @@ class Actions:
                 (self.play_button, plays or self.app.player.playing),
                 (self.open_button, m is not None and (not plays or has_picture(m)) and bool(self.opens(m))),
                 (self.save_button, m is not None and bool(attachment(m)[0]) and m.get("can_be_saved", True)),
-                (self.call_again_button, is_call(m)),
+                (self.call_again_button, is_call(m) or voice),
                 (self.more_button, m is not None)):
             if b.get_visible() != bool(on):
                 b.set_visible(bool(on))
+        words = voice[0] if voice else "Call them"
+        if not self.only_count(self.call_again_button, words):
+            self.call_again_button.set_label(words)
         words = self.opens(m) if m is not None else ""
         self.open_button.set_label({"vote": "Vote", "link": "Open the link", "map": "Show on a map",
                                     "contact": "Write to them", "story": "Show the story"}.get(words, "Open"))
@@ -188,7 +191,8 @@ class Actions:
         return [
             not service and not secret and ("React...", self.react_clicked),
             (can.get("can_get_viewers") or can.get("can_get_read_date")) and ("Seen by...", lambda: self.seen_by(m)),
-            is_call(m) and ("Call them", lambda: self.call_chat(m["chat_id"]), keys.shortcut("call")), None,
+            is_call(m) and ("Call them", lambda: self.call_chat(m["chat_id"]), keys.shortcut("call")),
+            self.voice_of(m), None,
             not service and writes and ("Reply", self.key_reply, keys.shortcut("reply")),
             text and writes and not secret and can.get("can_be_replied", True) and (
                 "Quote part of it...", lambda: self.quote_part(m)),
@@ -402,8 +406,7 @@ class Actions:
         self.announce(wording.sentences(parts))
 
     def sender_name(self, sender):
-        sender = sender or {}
-        return self.model.user(sender["user_id"]) if sender.get("user_id") else self.model.chat(sender.get("chat_id"))
+        return self.model.sender(sender)
 
     def seen_words(self, m, can):
         if can.get("can_get_viewers"):
@@ -441,12 +444,6 @@ class Actions:
         self.copy(text)
         self.announce("Copied." if len(found) == 1 else "%s copied." % wording.plural(len(found), "message"))
         self.stop_choosing_messages(quiet=True)
-
-    def copy(self, text):
-        clip = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
-        clip.set_text(text, -1)
-        clip.store()
-        notices.test_log("COPIED", text)
 
     def copy_message_link(self, m):
         def got(result):

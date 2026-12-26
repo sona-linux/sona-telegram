@@ -115,7 +115,7 @@ def closed(r):
     """Closing the window: it keeps running, and notices still come."""
     r.requested("setOption", lambda q: q["name"] == "online" and q["value"] == {
         "@type": "optionValueBoolean", "value": True}, "in front: others see you online")
-    subprocess.run([sys.executable, os.path.join(driver.HERE, "x11_close.py"), r.focus()], env=r.env, check=True)
+    r.close_window()
     r.expect("SPEAK Sona Telegram keeps running", "closing says it keeps running")
     r.requested("setOption", lambda q: q["name"] == "online" and not q["value"].get("value"),
                 "closed: not online any more")
@@ -142,8 +142,7 @@ def closed(r):
 def in_background(r):
     """The login entry: it keeps running with no window, and new messages
     are spoken."""
-    r.app = r.program("--background")
-    time.sleep(2)
+    r.in_background()
     if r.app.poll() is not None:
         fail("--background stopped although you are logged in")
     print("ok: --background keeps running while you are logged in")
@@ -205,8 +204,7 @@ def from_elsewhere(r):
     r.expect("PAGE main", "works")
     r.key("ctrl+q")
     r.app.wait(driver.TIMEOUT)
-    r.app = r.program("--background")
-    time.sleep(2)
+    r.in_background()
     r.inject({"@type": "standinLogOut"})
     r.expect("SPEAK Telegram logged this computer out. Log in again to use it here.", "in the background: spoken")
     r.app.wait(driver.TIMEOUT)

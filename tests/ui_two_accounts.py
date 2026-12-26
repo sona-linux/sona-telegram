@@ -159,8 +159,7 @@ def again(r):
     r.app.wait(driver.TIMEOUT)
     r.requested("close", of(1), "both are closed")
     r.requested("close", of(2), "one like the other")
-    r.app = r.program("--background")
-    time.sleep(2)
+    r.in_background(1, 2)
     r.new(ALICE, 1711, "Good night")
     r.expect("SPEAK For Sam Tester. Message from Alice Example: Good night", "in the background: of the first account")
     r.whose = 2

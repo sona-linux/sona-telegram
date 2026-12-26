@@ -121,6 +121,9 @@ class Links:
         elif kind == "Story":
             self.ask({"@type": "searchPublicChat", "username": link.get("story_poster_username", "")},
                      lambda chat: self.open_story(chat["id"], link.get("story_id")))
+        elif kind == "VideoChat":
+            self.open_username(link.get("chat_username", ""),
+                               lambda c: self.go_voice(c, link.get("invite_hash", "")))
         elif kind == "SavedMessages":
             self.key_saved_messages()
         elif kind == "ContactsPage":

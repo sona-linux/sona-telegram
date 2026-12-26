@@ -53,6 +53,9 @@ def phone_of(number):
     return PHONE if number == 1 else "1555555020%d" % number
 
 
+LATER = object()        # what a request gets whose answer comes later
+
+
 def user_id(uid):
     return {"@type": "messageSenderUser", "user_id": uid}
 

@@ -9,6 +9,7 @@ it.
 """
 
 import base64
+import importlib
 import importlib.util
 import json
 import os
@@ -25,13 +26,12 @@ TELL_AFTER = 600        # milliseconds after its window has closed, how a call e
 IN_FRONT_AFTER = 800    # ... and after which a window that is not in front is told of
 
 
-def engine():
-    """The sound of calls, which is only loaded for one; or a stand-in, for
-    the tests."""
+def engine(name="callengine"):
+    """The sound of calls, which is only loaded for one (that of voice chats
+    is voiceengine); or a stand-in, for the tests."""
     path = os.environ.get("SONA_TELEGRAM_CALL_STANDIN")
     if not path:
-        from . import callengine
-        return callengine
+        return importlib.import_module("." + name, __package__)
     if engine.standin is None:
         spec = importlib.util.spec_from_file_location("standin_engine", path)
         engine.standin = importlib.util.module_from_spec(spec)
@@ -101,6 +101,22 @@ class Calls:
             "talking": wording.big(wording.duration_words(call.seconds())) + ".",
             "trouble": "The connection is gone. Trying to get it back."}[call.state]
 
+    def row_words(self, call):
+        """The row for it in the window with the chats."""
+        return self.title(call) + (", your microphone is off" if call.muted else "")
+
+    @staticmethod
+    def mute_words(call):
+        return "Unmute" if call.muted else "Mute"
+
+    @staticmethod
+    def end_words(call):
+        return "Decline" if call.state == "ringing" else "Hang up"
+
+    @staticmethod
+    def what(_call):
+        return "call"
+
     def all_words(self, call):
         """Everything about it, for who asks."""
         words = [self.title(call), self.state_words(call)]
@@ -115,10 +131,12 @@ class Calls:
         return wording.sentences(words).rstrip(".") + "."
 
     # ----- what you do -----
-    def lacking(self):
+    @staticmethod
+    def lacking(what="Calls"):
         """What this computer lacks for calls, in words, or nothing."""
         lacks = engine().missing()
-        return "Calls need parts of GStreamer that this computer does not have: %s." % ", ".join(lacks) if lacks else ""
+        return "%s need parts of GStreamer that this computer does not have: %s." % (
+            what, ", ".join(lacks)) if lacks else ""
 
     def call(self, account, user_id, video=False):
         """You call somebody. video: with your camera on."""
@@ -148,10 +166,12 @@ class Calls:
                                answer)
 
     def answer(self, shows=False):
-        """You take the call that rings here. shows: with your camera on."""
+        """You take the call that rings here, and leave a voice chat. shows:
+        with your camera on."""
         call = self.now
         call.shows = shows and self.may_show()
         self.sounds.stop()
+        self.app.voice.stop()
         self.becomes("connecting")
         call.account.client.request({"@type": "acceptCall", "call_id": call.number, "protocol": PROTOCOL}, lambda r: (
             r.get("@type") == "error" and self.failed(call, r)))
@@ -192,7 +212,6 @@ class Calls:
 
     def use(self, what, name):
         """Another "microphone", "speaker" or "camera", from now on."""
-        self.app.settings[what] = name
         if self.now is not None and self.now.engine is not None:
             self.now.engine.use(what, name)
 

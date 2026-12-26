@@ -424,7 +424,7 @@ def lately(r):
         ("IsAllHistoryAvailableToggled", {"is_all_history_available": False}, "hid the old messages from new members"),
         ("HasProtectedContentToggled", {"has_protected_content": True}, "switched off forwarding and saving"),
         ("IsForumToggled", {"is_forum": True}, "switched topics on"),
-        ("VideoChatCreated", {"group_call_id": 1}, "started a live talk")]
+        ("VideoChatCreated", {"group_call_id": 1}, "started a voice chat")]
     r.world_is("events", [
         {"@type": "chatEvent", "id": str(900 - n), "date": world.NOW - 60 * n, "member_id": person(ALICE),
          "action": dict({"@type": "chatEvent" + kind}, **more)} for n, (kind, more, _words) in enumerate(happened)])

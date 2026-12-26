@@ -90,6 +90,14 @@ class Account:
             self.app.calls.update(self, update["call"])
         elif kind == "updateNewCallSignalingData":
             self.app.calls.signal(self, update["call_id"], update["data"])
+        elif kind == "updateGroupCall":
+            self.app.voice.update(self, update["group_call"])
+        elif kind == "updateGroupCallParticipant":
+            self.app.voice.person(self, update["group_call_id"], update["participant"])
+        elif kind == "updateNewGroupCallMessage":
+            self.app.voice.message(self, update["group_call_id"], update["message"])
+        elif kind == "updateGroupCallMessageSendFailed":
+            self.app.voice.not_sent(self, update["group_call_id"], update["message_id"], update["error"])
         events = self.model.apply(update)
         for event in events:
             if event[0] == "auth":
@@ -135,7 +143,8 @@ class Account:
             if self.away_timer:
                 GLib.source_remove(self.away_timer)
             self.forget()
-            self.app.calls.account_gone(self)
+            for part in self.app.talks:
+                part.account_gone(self)
             self.app.closed(self)
 
     def same_way(self):

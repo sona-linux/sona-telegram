@@ -85,7 +85,7 @@ Voice calls, in three steps, each a version of its own:
    the speaker to use, the four emoji by name, how long it lasts, and hanging
    up. Tested by keyboard, on Fedora, and heard with Orca and with Linda.
 3. Voice chats of groups: joining, muting yourself, raising a hand, who is
-   there and who speaks.
+   there and who speaks; and running one.
 
 What was found out for it (December 25, 2026):
 
@@ -130,6 +130,39 @@ What was found out for it (December 25, 2026):
 - Programs that announce only 4.0.0, like Telegram in a web browser, can't be
   called with this. Telegram says so when you try.
 
+And for voice chats (December 26, 2026; TDLib's GroupCallManager.cpp, and
+GroupInstanceCustomImpl.cpp of tgcalls):
+
+- One line goes to Telegram's server, which hands on the sound of everybody,
+  each with a number of its own (SSRC); TDLib says whose it is. We say ufrag,
+  pwd, ssrc and fingerprint in JSON (joinVideoChat), and it answers with the
+  same and its addresses. The server is ICE-lite and begins the encryption.
+- webrtcbin takes all of them on one audio line, a pad for each number, though
+  only one was agreed on. While the microphone is off nothing is sent, and each
+  packet says how loud it is, as the server chooses by that whom to hand on.
+- The answer {"stream": true} means that there are no single voices, but one
+  stream in parts of a second: with many listeners (Telegram says from about 30
+  on in channels, and from about 1000 in groups), or when somebody sends with
+  another program ("rtmp"). getGroupCallStreams and getGroupCallStreamSegment
+  fetch the parts: Ogg Opus, or MP4 for the latter.
+- TDLib tells of the people one after the other when you come in, and says
+  loaded_all_participants only after loadGroupCallParticipants found no more.
+- GStreamer's receiver stops for good when anything behind it fails, and still
+  calls itself connected: then nobody is heard any more. So only sound that was
+  agreed on gets in (packet() in callaudio.py; Telegram's own program does the
+  same). Who leaves is silent at once, but taken apart only when nothing more
+  came from them for five seconds. Each voice asks the mixer for a place of its
+  own. And an error from inside webrtcbin counts as a lost connection.
+- libnice hands on lists of packets since 0.1.23 (November 2025), and single ones
+  before that.
+- When Python holds on to a pad of webrtcbin, there is a circle through C that
+  nobody takes apart: threads and open files stay behind. So stop() lets go of
+  everything (test_nothing_is_left).
+- When the server disappears without a word, that is noticed after about 30
+  seconds.
+- Group calls that belong to no chat are encrypted between their members
+  (joinGroupCall, encryptGroupCallData): something of its own.
+
 ## Not planned
 
 Paying for things (Premium, Stars, gifts, the wallet), and mini apps inside
@@ -172,8 +205,15 @@ the window: these open in the browser or need Telegram's own app.
   tested: with one of Telegram's own programs, and through its real relays.
   Pictures in calls are VP8, from the camera; tested between two of our own
   and with Chromium in both roles, not with a camera and a person.
-  The voice chats of groups are not started.
+  Voice chats of groups, and live streams of channels, are there with version
+  2.4.0, the third step. voiceengine.py is the sound, voicesetup.py what we and
+  the server tell each other, voicechat.py what becomes of it, voicewindow.py
+  and voicepages.py what you see. Tested with three of our own and with
+  Chromium's WebRTC, through a stand-in for Telegram's server
+  (tests/standin_sfu.py), with Linda in a hidden Sona, and with Orca on the
+  desktop of Fedora 45. Not tested: with Telegram's real server. Left out of
+  them: pictures, and those that come as one stream, which are next.
 - From Unigram, and not here: recording video messages, drawing on photos,
-  making stickers, themes and other looks, QR code login,
-  the voice chats of groups, gifts and paid things, mini apps, topics of a
-  bot's chat, business tools.
+  making stickers, themes and other looks, QR code login, pictures in
+  voice chats, group calls without a group, gifts and paid things, mini
+  apps, topics of a bot's chat, business tools.

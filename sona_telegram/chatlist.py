@@ -485,6 +485,7 @@ class ChatList:
             self.may_call(chat_id, True) and ("Call", lambda: self.call_chat(chat_id), keys.shortcut("call")),
             self.may_video_call(chat_id) and ("Video call", lambda: self.call_chat(chat_id, True),
                                               keys.shortcut("video_call")),
+            self.voice_entry(chat_id),
             ("Shared media", lambda: self.open_media(chat_id), keys.shortcut("shared_media")),
             ("Chat info", lambda: self.open_info(chat_id), keys.shortcut("chat_info")),
             *self.ways_to_stories(chat_id), None,

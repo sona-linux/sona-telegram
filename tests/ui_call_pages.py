@@ -56,7 +56,7 @@ def places(r):
     r.choose("Call")
     calls_out(r, ALICE, 1)
     r.on("list item|Alice Example", "from its menu in the list of chats, and back there")
-    for name, words in (("Book Club", "Only a person can be called, not a group."),
+    for name, words in (("Book Club", "There is no voice chat in Book Club now."),
                         ("Quiz Bot", "You can't call a bot.")):
         r.to_chat(name)
         if "Call" in r.entries():

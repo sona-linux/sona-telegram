@@ -150,7 +150,7 @@ class Telegram:
         self.exchange = 0
         self.pending, self.lines, self.said, self.states = [], [], [], []
         self.browser = Browser(chromium, self.heed)
-        self.browser.ask("begin", 40, hz=THEIRS)
+        self.browser.ask("begin", 40, hz=THEIRS, picture=True)
 
     def tell(self, m):
         with self.lock:

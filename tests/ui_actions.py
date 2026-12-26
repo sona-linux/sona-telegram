@@ -136,8 +136,8 @@ def talk(r):
     r.requested("getRepliedMessage", lambda q: q["chat_id"] == TALK and q["message_id"] == M(260),
                 "Left on a reply to something old asks for it")
     r.expect("SAY Alice Example: Talk number 1. ", "and says it")
-    r.key("Left")
-    r.expect("FOCUS list item|Alice Example: Talk number 1.", "Left again goes there")
+    r.twice("Left")
+    r.expect("FOCUS list item|Alice Example: Talk number 1.", "Left twice goes there")
     r.choose("Copy its link")
     r.requested("getMessageLink", lambda q: q["message_id"] == M(100), "a link to a message")
     r.expect("COPIED https://t.me/c/201/100", "copied")

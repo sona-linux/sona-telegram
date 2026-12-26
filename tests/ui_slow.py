@@ -28,8 +28,9 @@ def number(r):
 
 def top(r):
     """Home, and the number of the first message that is loaded. The first
-    row can be the line of a day, and a few messages have no number."""
-    r.key("Home")
+    row can be the line of a day, and a few messages have no number. Home
+    twice: on a busy computer the first one can still be on its way."""
+    r.key("Home", "Home")
     steps = 0 if re.search(r"\d [AP]M", r.last_focus()) else -1
     while not number(r) and steps < 9:
         r.key("Down")
@@ -56,6 +57,7 @@ def older_and_newer(r):
     r.wait_for(lambda: number(r) == 1, "the first day of the chat")
     r.slow("getChatHistory")
     r.key("End")
+    r.wait_for(lambda: number(r) > 1, "End: the last one that is there")
     last = number(r)
     r.key("Down")
     r.never("Talk number %d." % (last + 1), 0.5)
@@ -115,15 +117,15 @@ def gone_messages(r):
     r.expect("About that one", "a reply to a message that is gone", kind="SAY")
     r.key("alt+2", "Left")
     r.expect("SAY The message it replies to is not there any more.", "Left says so")
-    r.key("Left")
-    r.expect("SAY That message is not in the chat any more.", "Left again too")
+    r.twice("Left")
+    r.expect("SAY That message is not in the chat any more.", "Left twice too")
     r.wait_for(lambda: number(r) in (20, 22), "at the message beside where it was")
     r.new(TALK, 1101, "Like in the club", ALICE, reply_to={"@type": "messageReplyToMessage", "chat_id": CLUB,
                                                           "message_id": M(37)})
     r.expect("Like in the club", "a reply to a message of another chat", kind="SAY")
     r.key("alt+2")
     r.expect("Like in the club", "at it", kind="FOCUS")
-    r.key("Left", "Left")
+    r.twice("Left")
     r.expect("FOCUS list|Book Club", "Left twice opens that chat")
     r.expect("FOCUS list item|", "at the message")
     r.new(CLUB, 1102, "Well said", ALICE, reply_to={
