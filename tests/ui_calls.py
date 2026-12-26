@@ -154,7 +154,7 @@ def taking(r):
     r.they("ends", reason="HungUp", duration=125)
     r.expect("ENGINE stop", "they hang up")
     r.expect("SAY Alice Example hung up. The call took ", "said")
-    r.on("list item|Alice Example, ", "the keyboard is where it was")
+    r.on("list item|Alice Example", "the keyboard is where it was")
     r.never("SPEAK", 1)
 
 
@@ -167,7 +167,7 @@ def not_taking(r):
     r.never("SAY", 0.8)
     comes(r)
     r.key("Escape")
-    r.on("list item|Alice Example, ", "Escape puts the window away")
+    r.on("list item|Alice Example", "Escape puts the window away")
     r.never("CALL over", 0.3)
     print("ok: and the call is still there")
     r.press_to("Tab", "button|Answer|Shortcut: Alt+Y.", 30, "Tab comes to the row for it")
@@ -277,9 +277,36 @@ def going_wrong(r):
     r.expect("SAY These are your own notes.", "nor yourself")
 
 
+def too_early(r):
+    """What comes in another order than one would think."""
+    r.open_chat("Alice Example")
+    r.slow("createCall")
+    r.key("alt+shift+c")
+    r.expect("CALL Calling Alice Example", "you call")
+    r.on("button|Hang up|", "the window of the call", "Calling Alice Example")
+    hang_up(r)
+    r.expect("CALL SOUND ended", "with a short sound")
+    if r.asked("discardCall", lambda q: q["call_id"] == 0):
+        driver.fail("a call without a number was ended")
+    before = len(r.asked("discardCall"))
+    r.slow("createCall", False)
+    r.requested("discardCall", lambda q: len(r.asked("discardCall")) == before + 1,
+                "you hung up before Telegram had the call: it hears that as soon as it has")
+    r.never("CALL ", 0.5)
+    r.key("alt+shift+c")
+    r.they("rings")
+    r.expect("CALL SOUND calling", "it rings there")
+    r.their_engine("state connected", r.asked("discardCall")[-1]["call_id"] + 1)
+    r.never("CALL talking", 0.4)
+    r.they("answers")
+    r.expect("ENGINE start", "they take it")
+    r.expect("CALL talking", "what their program said too early is heard then")
+    hang_up(r)
+
+
 def run(r):
     r.open()
-    driver.through(r, calling, taking, not_taking, missing, going_wrong)
+    driver.through(r, calling, taking, not_taking, missing, going_wrong, too_early)
 
 
 if __name__ == "__main__":

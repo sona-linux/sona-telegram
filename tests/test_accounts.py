@@ -249,7 +249,7 @@ class Several(Folders):
 
     def test_quitting(self):
         a = self.program(1, 2)
-        a.recorder = a.player = SimpleNamespace(cancel=lambda: None, stop=lambda: None)
+        a.recorder = a.player = a.calls = SimpleNamespace(cancel=lambda: None, stop=lambda: None)
         a.window.leave_chat = lambda: None
         a.accounts[1].adding = True
         with mock.patch.object(app.GLib, "timeout_add_seconds", lambda *_a: 0):
@@ -260,6 +260,20 @@ class Several(Folders):
         a.closed(a.accounts[1])
         self.assertEqual(a.said, ["quit"])
         self.assertEqual(config.accounts_here(), [1], "the one that you did not log in to is gone")
+
+    def test_quitting_in_a_call(self):
+        """That you hang up has a moment to go out."""
+        a, later = self.program(1), []
+        a.recorder = a.player = SimpleNamespace(cancel=lambda: None, stop=lambda: None)
+        a.calls = SimpleNamespace(stop=lambda: True)
+        a.window.leave_chat = a.window.hide = lambda: None
+        self.assertFalse(a.account.online)
+        with mock.patch.object(app.GLib, "timeout_add", lambda _ms, do: later.append(do)), \
+                mock.patch.object(app.GLib, "timeout_add_seconds", lambda *_a: 0):
+            a.quit_all()
+            self.assertEqual(a.asked, [])
+            later[0]()
+        self.assertEqual(a.asked, [(1, "close")])
 
     def test_whose_message_it_is(self):
         a = self.program(1, 2)

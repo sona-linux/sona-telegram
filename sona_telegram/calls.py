@@ -62,6 +62,8 @@ class Call:
         self.muted = self.their_muted = False
         self.emoji = []             # both sides see the same four
         self.window = None
+        self.words = ""             # how it ended, until that is said
+        self.here = False           # whether you were in Sona Telegram when it ended
 
     def seconds(self):
         return int(time.monotonic() - self.since) if self.since else 0
@@ -344,7 +346,8 @@ class Calls:
         """The call is over; words: how, said when the keyboard is back
         where it was."""
         call, self.now = self.now, None
-        call.length = call.seconds()
+        call.length, call.words = call.seconds(), words
+        call.here = any(w is not None and w.is_active() for w in (self.app.window, call.window))
         self.keep(call)
         notices.test_log("CALL", "over")
         if call.engine is not None:
@@ -356,8 +359,14 @@ class Calls:
         if call.window is not None:
             call.window.destroy()
         self.changed()
+        GLib.timeout_add(TELL_AFTER, self.say_end, call)
+
+    @staticmethod
+    def say_end(call):
+        words, call.words = call.words, ""
         if words:
-            GLib.timeout_add(TELL_AFTER, lambda: call.account.tell(words) and False)
+            call.account.tell(words)
+        return False
 
     @staticmethod
     def length_words(call):
@@ -400,9 +409,10 @@ class Calls:
         self.end(words)
 
     def rate(self, call):
-        """Now and then Telegram wants to know how a call was."""
-        if call.length and self.app.window is not None:
-            self.app.window.rate_call(call)
+        """Now and then Telegram wants to know how a call was. That is no
+        reason to take you out of another program."""
+        if call.length and call.here and self.app.window is not None:
+            GLib.idle_add(self.app.window.rate_call, call)
 
     def account_gone(self, account):
         """It is logged out: with it goes its call."""

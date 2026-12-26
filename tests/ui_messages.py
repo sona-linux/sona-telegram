@@ -48,7 +48,7 @@ def opening(r):
                "button|Attach|", "text|Message", "button|Emoji, stickers and GIFs|", "button|Record a voice message|",
                "button|Send options|", "button|Open menu", "text|Search", "button|New message", "page tab|All chats",
                "list item|Alice Example", "button|Open chat", "button|Chat options", "page tab|Chats",
-               "button|Back to chats|", "button|Alice Example, last seen ", "button|Search this chat|",
+               "button|Back to chats|", "button|Alice Example, last seen ", "button|Call|", "button|Search this chat|",
                "button|More options|", "list item|" + LIST]
     r.tab_order(forward)
 

@@ -39,7 +39,7 @@ class CallWindow(Dialogs, Gtk.Window):
     def __init__(self, calls, call):
         super().__init__(application=calls.app)
         self.calls, self.call = calls, call
-        self.deaf_until = 0.0
+        self.deaf_until = self.mute_deaf_until = 0.0
         self.set_icon_name("sona-telegram")
         self.set_default_size(480, -1)
         self.set_position(Gtk.WindowPosition.CENTER)
@@ -144,6 +144,9 @@ class CallWindow(Dialogs, Gtk.Window):
         if not (event.is_modifier or ctrl or alt or name in ("F1", "F2")) and now < self.deaf_until:
             self.deaf_until = max(self.deaf_until, now + PAUSE)
             return True
+        if self.get_focus() is self.mute_button and now < self.mute_deaf_until and not (ctrl or alt) and (
+                name in ("Return", "KP_Enter", "space")):
+            return True
         does = {"alt+y": rings and self.answer, "alt+a": not rings and self.calls.mute, "alt+n": self.end,
                 "alt+t": self.say, "F2": self.say, "F1": self.help, "alt+h": self.help, "ctrl+w": self.end,
                 "Escape": self.leave}.get(keys.chord(name, ctrl, shift, alt))
@@ -152,14 +155,10 @@ class CallWindow(Dialogs, Gtk.Window):
         does()
         return True
 
-    def typing_may_go_on(self):
-        """The button under the keyboard is another one now: a key that was
-        still meant for the one before does nothing."""
-        self.deaf_until = time.monotonic() + PAUSE
-
     # ----- the buttons -----
     def answer(self):
-        self.typing_may_go_on()
+        # Mute has the keyboard now: a second Enter was not meant for that.
+        self.mute_deaf_until = time.monotonic() + PAUSE
         self.calls.answer()
 
     def end(self):

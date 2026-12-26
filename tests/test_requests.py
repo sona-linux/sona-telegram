@@ -58,6 +58,8 @@ def later(tree):
 def requests():
     """(file, line, request) for every request in the program."""
     for path in sorted(glob.glob(os.path.join(HERE, "..", "sona_telegram", "*.py"))):
+        if os.path.basename(path) == "callsetup.py":
+            continue            # what it says goes to the other program in a call, not to TDLib
         with open(path, encoding="utf-8") as f:
             tree = ast.parse(f.read())
         more = later(tree)

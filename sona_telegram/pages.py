@@ -52,6 +52,7 @@ class PageList(Gtk.Box):
         self.list.connect("row-activated", lambda _l, r: self.open_row and self.open_row(r.key))
         self.list.connect("key-press-event", self.pressed)
         self.list.connect("focus-in-event", self.empty_said)
+        self.list.connect("focus", self.tab_in)
         self.list.connect("row-selected", self.near_end)
         if entries or buttons:
             menus.on_menu_key(self.list, self.row_menu)
@@ -156,6 +157,14 @@ class PageList(Gtk.Box):
         role "list", Linda leaves the letters to the window."""
         self.type_into = entry
         self.list.get_accessible().set_role(Atk.Role.LIST)
+
+    def tab_in(self, lst, _direction):
+        """GTK's Tab passes by an empty list: then nobody would hear that
+        there is nothing."""
+        if lst.get_children() or lst.is_focus():
+            return False
+        lst.grab_focus()
+        return True
 
     def empty_said(self, *_):
         if not self.list.get_children():

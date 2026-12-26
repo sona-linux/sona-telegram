@@ -182,8 +182,26 @@ class Messages(unittest.TestCase):
         self.assertEqual(self.words(sticker), "Alice Example: Sticker \U0001F600. Received 3:05 PM")
         call = message({"@type": "messageCall", "discard_reason": {"@type": "callDiscardReasonMissed"}})
         self.assertEqual(self.words(call), "Alice Example: Missed call. Received 3:05 PM")
+        self.assertEqual(wording.notice_words({"title": "Alice Example"}, True, call, N),
+                         "Missed call from Alice Example.")
         place = message({"@type": "messageVenue", "venue": {"title": "Library", "address": "Main Street 1"}})
         self.assertEqual(self.words(place), "Alice Example: Place: Library, Main Street 1. Received 3:05 PM")
+
+    def test_calls(self):
+        def call(reason, mine=False, **more):
+            return message(dict({"@type": "messageCall", "discard_reason": {
+                "@type": "callDiscardReason" + reason}}, **more), is_outgoing=mine, chat_id=-100)
+        for m, words, missed in (
+                (call("Missed"), "missed call", True), (call("Missed", True), "you called: not answered", False),
+                (call("Declined"), "call, declined", False), (call("Declined", True), "you called: declined", False),
+                (call("HungUp", duration=125), "call, 2 minutes 5 seconds", False),
+                (call("Disconnected", True, duration=60), "you called: 1 minute", False),
+                (call("HungUp", True), "you called: connected", False),
+                (call("Missed", is_video=True), "missed video call", True),
+                (call("HungUp", True, is_video=True, duration=3), "video call, 3 seconds", False)):
+            self.assertRegex(wording.call_row_words(m, N), "^Book Club, %s, December 22, .*3:05 PM$" % words)
+            self.assertEqual(wording.missed_call(m), missed)
+        self.assertFalse(wording.missed_call(message({"@type": "messageText", "text": {"text": "Missed call"}})))
 
     def test_polls_and_checklists(self):
         poll = {"question": {"text": "Pizza?"}, "total_voter_count": 4, "options": [

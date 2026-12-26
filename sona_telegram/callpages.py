@@ -53,6 +53,9 @@ class CallPages:
         self.call_mute.set_visible(not rings)
         self.call_mute.set_label("Unmute" if call.muted else "Mute")
         self.call_end.set_label("Decline" if rings else "Hang up")
+        if not self.call_row.get_visible():     # another call: Tab comes to its first button
+            self.call_buttons.stop_at(None)
+            self.call_buttons.settle()
         self.call_row.show()
         if inside and self.get_focus() is None:
             self.call_buttons.focus()
@@ -139,15 +142,17 @@ class CallPages:
     def rate_call(self, call):
         """Telegram wants to know how a call was; you need not say it."""
         if not self.is_visible() or self.locked:
-            return
+            return False
+        words, call.words = call.words, ""      # how it ended is said here, if it was not yet
         got = self.form("How was the call with %s?" % self.app.calls.who(call), [
             ("choice", "rating", "The sound was", "5", RATINGS),
             ("text", "comment", "What was wrong, if anything", "")], "_Send",
-            about="Telegram asks this now and then. It helps them to make calls better.")
+            about=(words + " Telegram asks this now and then. It helps them to make calls better.").strip())
         if got is not None:
             call.account.client.request({
                 "@type": "sendCallRating", "call_id": {"@type": "inputCallDiscarded", "call_id": call.number},
                 "rating": int(got["rating"]), "comment": got["comment"].strip(), "problems": []}, lambda _r: None)
+        return False
 
     # ----- the calls so far -----
     def open_calls(self, missed=False):
@@ -195,7 +200,6 @@ class CallPages:
                              lambda _r: self.open_calls(missed), done="Deleted.")
 
             def fill(box):
-                self.add_check(box, "Only missed calls", missed, self.open_calls)
                 lists[:] = [PageList(
                     self, "Calls", rows(found), open_row=lambda key: self.call_chat(key[0]), more=more,
                     buttons=(("Call", lambda key: self.call_chat(key[0]), "Enter"),
@@ -203,6 +207,7 @@ class CallPages:
                              ("Delete...", forget)),
                     empty="You missed no calls." if missed else "There are no calls yet.")]
                 box.pack_start(lists[0], True, True, 0)
+                self.add_check(box, "Only missed calls", missed, self.open_calls)
                 self.add_button(box, "Call somebody...", self.call_somebody)
                 self.add_button(box, "Settings for calls", lambda: self.open_settings("calls"))
                 if found:
@@ -237,7 +242,7 @@ class CallPages:
         def fill(box):
             lacks = self.app.calls.lacking()
             if lacks:
-                self.add_words(box, lacks)
+                self.add_text(box, "Calls do not work here yet", lacks, 60)
             self.add_check(box, "Take calls on this computer", self.model.options.get("can_accept_calls", True), take,
                            "When this is off, only your other devices ring.")
             for name, question in rules:
