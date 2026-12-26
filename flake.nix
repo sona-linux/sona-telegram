@@ -22,11 +22,14 @@
           touch $out
         '';
         # Calls, in a network of their own: two of our sound engines, straight
-        # and through a stand-in for Telegram's relays; and one of them with
-        # Chromium, whose WebRTC is the one in Telegram's own programs.
+        # and through a stand-in for Telegram's relays; one of them with
+        # Chromium, whose WebRTC is the one in Telegram's own programs; and
+        # one in the program's window, with a friend at the other side.
         calls = package.overrideAttrs (old: {
           pname = "sona-telegram-calls-test";
-          nativeBuildInputs = old.nativeBuildInputs ++ [ pkgs.util-linux pkgs.iproute2 ];
+          nativeBuildInputs = old.nativeBuildInputs ++ [ pkgs.util-linux pkgs.iproute2 ]
+            ++ [ pkgs.xorg-server pkgs.openbox pkgs.dbus pkgs.xdotool package ];
+          LIBX11 = "${pkgs.libx11}/lib/libX11.so.6";
           FONTCONFIG_FILE = pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; };
           # (Chromium's own closed box does not work inside this one.)
           CHROMIUM_FLAGS = "--no-sandbox --disable-dev-shm-usage";
@@ -39,6 +42,7 @@
               ip link set calls up
               python3 -m unittest -v tests/test_callengine.py
               python3 tests/browser/call_test.py ${pkgs.chromium}/bin/chromium
+              ONLY=call_real python3 tests/ui_test.py tests/standin_td.py
             '
           '';
           installPhase = "touch $out";

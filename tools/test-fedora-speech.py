@@ -598,7 +598,7 @@ def calls(m, w, version):
                     "data": base64.b64encode(words.encode()).decode()})
     w.step("somebody calls, with the chats in front", lambda: they("comes"),
            [("alice", "example"), ("calling", "is calling you"), ("answer",)], longest=15)
-    w.step("Alt+Y takes the call", lambda: m.key("alt+y"), [("mute", "call with")])
+    w.step("Alt+Y takes the call", lambda: m.key("alt+y"), [("mute", "call with", "hear you")])
     their_sound("state connected", 1)
     time.sleep(3)
     w.step("F2: how it is", lambda: m.key("F2"), [("alice", "example"), ("microphone is on", "microphone")])
@@ -615,7 +615,7 @@ def calls(m, w, version):
     time.sleep(8)
     w.step("somebody calls while you are in another program", lambda: they("comes"),
            [("alice", "example"), ("calling",)], longest=15)
-    w.step("Alt+Y there", lambda: m.key("alt+y"), [("mute", "call with", "call")])
+    w.step("Alt+Y there", lambda: m.key("alt+y"), [("mute", "call with", "hear you")])
     p.log()
     m.key("alt+n")
     time.sleep(3)

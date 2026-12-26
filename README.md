@@ -172,6 +172,8 @@ Keys everywhere
 - Control+Shift+1 to Control+Shift+6: another of your accounts.
 - Alt+Left and Alt+Right: back to where you were, and forward again.
 - Alt+P: pause what plays, and go on. Alt+S: faster. Alt+E: stop it.
+- Alt+Shift+C: call the person of this chat. Alt+Y, Alt+N and Alt+A are
+  for a call that goes on; see Calls.
 - Control+comma: the settings. Control+J: your downloads. Control+L:
   lock the window, when it has a passcode.
 - Escape: stops what is going on, or goes one step back.
@@ -216,6 +218,46 @@ can see that.
 - Stories you don't want to see can be hidden, in the menu of the chat.
   Settings, Notifications and sounds, New stories of people: be told of
   each new one, or not. It is off, as in Telegram's own programs.
+
+
+Calls
+-----
+
+Call, beside the name of a person in your chat with them, calls them. So
+do the menu of a chat, Chat info, your contacts, and Alt+Shift+C. You
+hear a tone while it rings there. A window shows the call, with a button
+for everything; F1 there says its keys.
+
+When somebody calls you, it rings, and that window comes to the front and
+says who it is, whatever program you are in. Answer has the keyboard. For
+the first second, and as long as you go on typing something else, its
+keys do nothing, so that you don't take a call by accident.
+
+- Alt+Y: take the call. Alt+N: don't take it, or hang up.
+- Alt+A: your microphone off, or on again.
+- F2, or Alt+T: who it is, how long you talk already, and whether the
+  microphones are on.
+- Escape: to your chats, and the call goes on. They have a row for it at
+  the top, and the same keys work there. While it rings, Escape stops the
+  ringing and puts the window away.
+- Microphone and speaker: which ones are used, also in the middle of the
+  call.
+- Write to them: opens your chat, to send something while you talk.
+- Emoji to compare: four small pictures, by name. When the other person
+  has the same four, nobody else can listen, not even Telegram.
+
+Calls, in the main menu, has all your calls so far. Settings, Calls, says
+who may call you, whether this computer rings at all (all your devices
+with Telegram do), and has the ring, the microphone, the speaker, and
+taking out echo and noise.
+
+You talk without a picture: you can take somebody's video call, and hear
+each other. The sound is encrypted from your computer to theirs. It goes
+the straight way between the two when Telegram and the settings of both
+of you allow that, else through Telegram's servers, which can't listen.
+The other side can find out your internet address by the straight way;
+Direct connection, in the same settings, switches it off. Calls don't go
+through a proxy.
 
 
 The messages
@@ -325,16 +367,16 @@ Settings
 
 Control+comma. Your profile; your accounts; reading and playing (what is
 read by itself, how messages say who sent them, the speed of voice
-messages, the language to translate to); notifications; privacy, blocked
-people, the two-step password, a passcode for this window; storage,
-downloads and proxies; chat folders; your devices; stickers; and the
-keys.
+messages, the language to translate to); notifications; calls; privacy,
+blocked people, the two-step password, a passcode for this window;
+storage, downloads and proxies; chat folders; your devices; stickers; and
+the keys.
 
 
 What it does not have
 ---------------------
 
-- Not yet: calls and voice chats.
+- Not yet: video in calls, and the voice chats of groups.
 - Of stories: a video can't be posted from here, and live streams need
   one of Telegram's own programs.
 - Not planned: paying for things (Premium, Stars, gifts), and small
@@ -410,7 +452,8 @@ side by side; ONLY=chats,writing runs just these, and PARTS=drafts, given
 to one test, only that part of it.
 
 Without Nix: Python 3, PyGObject, GTK 3, GStreamer (base and good
-plugins) and TDLib's libtdjson (1.8.70 or newer). Run
+plugins; for calls also the bad ones, and libnice's plugin) and TDLib's
+libtdjson (1.8.70 or newer). Run
 `python3 -m sona_telegram`. SONA_TELEGRAM_TDJSON names a libtdjson in
 another place.
 

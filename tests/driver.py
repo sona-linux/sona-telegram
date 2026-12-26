@@ -112,7 +112,7 @@ class Run:
     def environment(self):
         env = {}
         for k in ("PATH", "LANG", "LC_ALL", "FONTCONFIG_FILE", "TZ", "TZDIR", "GI_TYPELIB_PATH",
-                  "XDG_DATA_DIRS", "GDK_PIXBUF_MODULE_FILE", "PYTHONPATH",
+                  "XDG_DATA_DIRS", "GDK_PIXBUF_MODULE_FILE", "PYTHONPATH", "GST_PLUGIN_SYSTEM_PATH_1_0",
                   "SONA_TELEGRAM_TDJSON", "SONA_TELEGRAM_TL", "LIBX11"):
             if k in os.environ:
                 env[k] = os.environ[k]
