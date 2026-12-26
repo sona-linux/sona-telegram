@@ -372,7 +372,7 @@ def small_group(r):
     r.key("Return")
     r.expect("SAY Carol Sample could not be added.", "who could not be added is said")
     r.expect("FOCUS list|Walkers", "it is open")
-    r.tab_to("button|More options", back=True)
+    r.tab_to("button|Actions menu", back=True)
     r.choose("Manage the group...", key="space")
     r.expect("TITLE Manage Walkers", "running it")
     folder = os.path.join(r.tmp, "home", "Pictures")

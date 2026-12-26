@@ -571,8 +571,8 @@ class Run:
         self.key("space")
 
     def options(self, *names):
-        """An entry of More options, the button by the chat's name."""
-        self.tab_to("button|More options", back=True)
+        """An entry of Actions menu, the button by the chat's name."""
+        self.tab_to("button|Actions menu", back=True)
         self.choose(*names, key="space")
 
     def sure(self, name):
