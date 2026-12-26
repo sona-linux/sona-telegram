@@ -4,7 +4,7 @@ with Orca, by keyboard, and what is heard written down.
 
     python3 tools/test-fedora-speech.py --rpm sona-telegram-2.0.0-1.noarch.rpm
                                         [--release 45] [--iso FILE] [--keep]
-                                        [--parts login,chats,pages,away,accounts]
+                                        [--parts login,chats,pages,away,accounts,calls]
 
 To listen again and again without starting the machine every time:
 
@@ -23,7 +23,7 @@ Nothing appears on this computer's screen, and nothing sounds. Then:
   4. The same with the stand-in Telegram (tests/standin_td.py): logging
      in, the chats, reading and writing messages, a new message, menus,
      folders, the search, the settings, closing the window and hearing a
-     message after that, and a second account.
+     message after that, a second account, and calls.
 
 At every step the keys are typed on the machine's own keyboard, its sound
 card is recorded (QEMU's wavcapture), and whisper turns the recording into
@@ -36,6 +36,7 @@ dictation, or whisper's small.en, downloaded once.
 """
 
 import argparse
+import base64
 import hashlib
 import importlib.util
 import json
@@ -449,6 +450,7 @@ class MadeUp:
         tests = "/home/liveuser/sona-telegram-%s/tests" % version
         self.environment = " ".join("--setenv=" + x for x in (
             "SONA_TELEGRAM_TD_STANDIN=%s/standin_td.py" % tests,
+            "SONA_TELEGRAM_CALL_STANDIN=%s/standin_engine.py" % tests,
             "SONA_TELEGRAM_API=%s/made-up-api.json" % tests,
             "SONA_TELEGRAM_TEST_LOG=" + self.said, "STANDIN_INJECT=" + self.inbox,
             "STANDIN_LOG=/home/liveuser/%s-requests.log" % name,
@@ -581,6 +583,46 @@ def accounts(m, w, version):
     p.log()
 
 
+def calls(m, w, version):
+    """Somebody calls, and you call. The sound of a call is made up here:
+    it is the words around it that count."""
+    p = MadeUp(m, version, "calls")
+    p.launch()
+    p.log_in()
+
+    def they(what, **more):
+        p.inject(**dict({"@type": "standinCall", "what": what}, **more))
+
+    def their_sound(words, call):
+        p.inject(**{"@type": "updateNewCallSignalingData", "call_id": call,
+                    "data": base64.b64encode(words.encode()).decode()})
+    w.step("somebody calls, with the chats in front", lambda: they("comes"),
+           [("alice", "example"), ("calling", "is calling you"), ("answer",)], longest=15)
+    w.step("Alt+Y takes the call", lambda: m.key("alt+y"), [("mute", "call with")])
+    their_sound("state connected", 1)
+    time.sleep(3)
+    w.step("F2: how it is", lambda: m.key("F2"), [("alice", "example"), ("microphone is on", "microphone")])
+    w.step("Alt+A: the microphone is off", lambda: m.key("alt+a"), [("microphone off", "microphone of")])
+    w.step("Escape: the chats", lambda: m.key("Escape"), [("book club", "chats", "telegram")])
+    w.step("Alt+N hangs up", lambda: m.key("alt+n"), [("the call took", "call took")])
+    w.step("Alt+Shift+C calls the person of this chat", lambda: (m.key("Down"), time.sleep(3), m.key("alt+shift+c")),
+           [("calling", "hang up")])
+    they("rings")
+    time.sleep(3)
+    w.step("nobody answers there", lambda: they("ends", reason="Missed"), [("did not answer", "answer")])
+    # And while you are in another program.
+    m.run(m.person("systemd-run --user --quiet --collect nautilus --new-window"))
+    time.sleep(8)
+    w.step("somebody calls while you are in another program", lambda: they("comes"),
+           [("alice", "example"), ("calling",)], longest=15)
+    w.step("Alt+Y there", lambda: m.key("alt+y"), [("mute", "call with", "call")])
+    p.log()
+    m.key("alt+n")
+    time.sleep(3)
+    m.run("pkill -u liveuser -x nautilus", check=False)
+    p.log()
+
+
 def away(m, w, version):
     """With the window closed; it goes on from chats()."""
     p = MadeUp(m, version, "chats", keep=True)
@@ -596,7 +638,7 @@ def away(m, w, version):
 
 
 PARTS = {"orca": orca_on, "first": first_start, "login": login, "chats": chats, "pages": pages, "away": away,
-         "accounts": accounts}
+         "accounts": accounts, "calls": calls}
 
 
 def prepare(m, rpm):
