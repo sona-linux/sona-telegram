@@ -107,7 +107,6 @@ class Run:
         self.problems = os.path.join(self.tmp, "problems.log")
         self.errors = os.path.join(self.tmp, "errors.log")
         self.inject_file = os.path.join(self.tmp, "inject.json")
-        self.injected = 0       # lines in it
         self.room_file = os.path.join(self.tmp, "room.txt")
         self.seen = 0
         self.app = None
@@ -490,9 +489,10 @@ class Run:
         self.stall()
         with open(self.inject_file, "a", encoding="utf-8") as f:
             f.write("".join(json.dumps(dict({"@account": self.whose}, **obj)) + "\n" for obj in objects))
-        self.injected += len(objects)
+        with open(self.inject_file, encoding="utf-8") as f:
+            here = len(f.readlines())       # (friend.py and people.py write there too)
         deadline = time.time() + TIMEOUT
-        while time.time() < deadline and not all(n >= self.injected for n in self.taken()):
+        while time.time() < deadline and not all(n >= here for n in self.taken()):
             time.sleep(0.02)
         self.done()
 

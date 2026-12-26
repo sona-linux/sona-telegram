@@ -20,7 +20,9 @@ the test: what they do comes as a line of its own,
     begins      the planned one starts
     ends        for everybody
 
-The sound of it, and with it the connection, is standin_engine.py's Room.
+The sound of it, and with it the connection, is standin_engine.py's Room; or
+its Stream. With STANDIN_PEOPLE, a stream is a real one too: whose microphone
+is on hums a tone in it (standin_stream.py).
 """
 
 import json
@@ -51,6 +53,7 @@ class VoiceChats:
         self.at_the_door = None     # the request that waits for its answer
         self.first_people = 100     # so many are told of when you come in, the others when they are asked for
         self.stream_keys = {}       # chat: the how manyth key for a program that sends there
+        self.studios = {}           # number of a voice chat: who makes the parts of its stream
 
     # ----- telling -----
     @staticmethod
@@ -145,8 +148,12 @@ class VoiceChats:
         self.tell_there(v)
         return v
 
+    def mine(self, chat_id):
+        """What you are there."""
+        return next((m["status"] for m in self.members[chat_id] if m["member_id"].get("user_id") == ME), {})
+
     def may_run(self, chat_id):
-        mine = next((m["status"] for m in self.members[chat_id] if m["member_id"].get("user_id") == ME), {})
+        mine = self.mine(chat_id)
         return mine["@type"] == "chatMemberStatusCreator" or bool((mine.get("rights") or {}).get(HELPS[0]))
 
     def note_voice(self, v, content, sender, minutes=0):
@@ -167,7 +174,7 @@ class VoiceChats:
         me = key_of(q.get("participant_id") or user_id(ME))
         if me != ME and me not in self.speakers.get(v["chat"], ()):
             raise self.error(400, "Can't access sender chat")
-        if real:
+        if real and not v["is_rtmp_stream"] and "as_stream" not in v:
             self.at_the_door = q
             return world.LATER
         told = self.let_in(v, me, q, ANSWER)
@@ -186,7 +193,8 @@ class VoiceChats:
 
     def let_in(self, v, me, q, answer):
         how, old = q["join_parameters"], self.there[v["id"]].pop(v["me"], None)
-        barred = v["mute_new_participants"] and not v["can_be_managed"] and not q.get("invite_hash")
+        barred = v["mute_new_participants"] and not v["can_be_managed"] and not q.get("invite_hash") and (
+            old is None or old["mic"] == "not allowed")
         v.update(is_joined=True, need_rejoin=False, me=me)
         self.there[v["id"]][me] = dict(
             old or self.person(me), who=me, sound=how["audio_source_id"],
@@ -231,6 +239,29 @@ class VoiceChats:
         c = self.chat(q["chat_id"])
         c["video_chat"] = dict(c["video_chat"], default_participant_id=q["default_participant_id"])
         self.send("updateChatVideoChat", chat_id=q["chat_id"], video_chat=c["video_chat"])
+
+    # ----- the stream -----
+    def do_getGroupCallStreams(self, q):
+        """(Telegram answers this only for a film.)"""
+        if not self.voice(q, joined=True)["is_rtmp_stream"]:
+            raise self.error(400, "Group call can't be streamed")
+        return self.from_studio(q)
+
+    def do_getGroupCallStreamSegment(self, q):
+        return self.from_studio(q)
+
+    def from_studio(self, q):
+        v = self.voice(q, joined=True)
+        if v["id"] not in self.studios:
+            import standin_stream
+            self.studios[v["id"]] = standin_stream.Studio(film=v["is_rtmp_stream"])
+        studio = self.studios[v["id"]]
+        studio.voices = {p["sound"] % (1 << 32): 440 + 110 * i for i, p in enumerate(self.there[v["id"]].values())
+                         if p["mic"] == "on" and p["who"] != v["me"]}
+        told = studio.reply(q)
+        if told["@type"] == "error":
+            raise self.error(told["code"], told["message"])
+        return told
 
     # ----- the people -----
     def do_setGroupCallParticipantIsSpeaking(self, q):
@@ -321,7 +352,7 @@ class VoiceChats:
                 "stream_key": "%d:key%d" % (-q["chat_id"], self.stream_keys.setdefault(q["chat_id"], 1))}
 
     def do_replaceVideoChatRtmpUrl(self, q):
-        if self.member(q["chat_id"], ME)["status"]["@type"] != "chatMemberStatusCreator":
+        if self.mine(q["chat_id"])["@type"] != "chatMemberStatusCreator":
             raise self.error(400, "Not enough rights in the chat")
         self.stream_keys[q["chat_id"]] = self.stream_keys.get(q["chat_id"], 1) + 1
         return self.do_getVideoChatRtmpUrl(q)

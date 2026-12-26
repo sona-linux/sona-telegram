@@ -123,6 +123,8 @@ class VoiceWindow(Stops, Dialogs, Gtk.Window):
         speaks = voice.mute_words(chat)
         if self.mute_button.get_label() != speaks:
             self.mute_button.set_label(speaks)
+        if not speaks and self.mute_button.is_focus():
+            self.say_button.grab_focus()
         self.mute_button.set_visible(bool(speaks))
         describe(self.mute_button, keys.shortcut("mute_call"), voice.mine_words(chat) + ".")
         if person is not None:

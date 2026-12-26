@@ -22,6 +22,7 @@ gi.require_version("Gst", "1.0")
 from gi.repository import GLib, Gst  # noqa: E402
 
 import standin_stream  # noqa: E402
+import stream_files as files  # noqa: E402
 from sona_telegram import voiceengine, voicestream  # noqa: E402
 from test_voiceengine import EAR, RATE, loud  # noqa: E402
 
@@ -43,6 +44,7 @@ class StreamTest(unittest.TestCase):
     def listen(self, voices, **more):
         self.studio = standin_stream.Studio(**more)
         self.addCleanup(self.studio.stop)
+        self.addCleanup(self.assertEqual, self.studio.problems, [])
         self.studio.voices = voices
         self.stream = voicestream.Stream(self.studio.request, 5, lambda *what: self.told.append(what),
                                          film=bool(more.get("film")))
@@ -249,10 +251,10 @@ class StreamTest(unittest.TestCase):
             if which == 3:
                 return data[:len(data) // 2]
             if which == 4:
-                return standin_stream.ogg(standin_stream.opus_head(8), standin_stream.opus_tags(
-                    TG_META=standin_stream.tg_meta(8, [(0, 0, ALICE)])), [b"\xff" * 40] * 50)
+                return files.ogg(files.opus_head(8), files.opus_tags(TG_META=files.tg_meta(8, [(0, 0, ALICE)])),
+                                 [b"\xff" * 40] * 50)
             if which == 5:
-                return standin_stream.ogg(standin_stream.opus_head(8), standin_stream.opus_tags(TG_META="%%%"), [])
+                return files.ogg(files.opus_head(8), files.opus_tags(TG_META="%%%"), [])
             return data
         self.studio.part = part
         self.until(lambda: len(given) > 8, "it stands still", 15)

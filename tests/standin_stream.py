@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """A stand-in for Telegram's stream server, for voice chats to which many
-listen: a second of sound after the other, each in a file (streamparts.py).
+listen: a second of sound after the other, each in a file (stream_files.py).
 
     studio = Studio()
     studio.voices[1234] = 440               # this SSRC speaks from now on, as a tone
@@ -12,7 +12,6 @@ another program: a picture, and the first tone in studio.voices.
 
 import base64
 import math
-import struct
 import time
 from array import array
 
@@ -21,62 +20,13 @@ import gi
 gi.require_version("Gst", "1.0")
 from gi.repository import Gio, GLib, Gst  # noqa: E402
 
-RATE = 48000
+import tl  # noqa: E402
+from stream_files import RATE, film_head, ogg, opus_head, opus_tags, tg_meta  # noqa: E402
+
+Gst.init(None)
+SCHEMA = tl.read()
 KEPT = 30000            # so many milliseconds a part can be fetched
 AAC = 1024              # samples in a packet
-
-
-def ogg_sum(data):
-    """The checksum of a page."""
-    out = 0
-    for byte in data:
-        out ^= byte << 24
-        for _i in range(8):
-            out = (out << 1 ^ 0x04C11DB7 if out >> 31 else out << 1) & 0xFFFFFFFF
-    return out
-
-
-def ogg_page(packets, number, granule=0, flags=0):
-    sizes = b"".join(b"\xff" * (len(p) // 255) + bytes([len(p) % 255]) for p in packets)
-    head = struct.pack("<4sBBqIII", b"OggS", 0, flags, granule, 7, number, 0) + bytes([len(sizes)]) + sizes
-    page = head + b"".join(packets)
-    return page[:22] + struct.pack("<I", ogg_sum(page)) + page[26:]
-
-
-def ogg(head, tags, packets, samples=960):
-    """An Ogg file with Opus."""
-    out, some, done = [ogg_page([head], 0, flags=2), ogg_page([tags], 1)], [], 0
-    for i, packet in enumerate(packets):
-        some.append(packet)
-        done += samples
-        if len(some) == 20 or i == len(packets) - 1:
-            out.append(ogg_page(some, len(out), done, 4 if i == len(packets) - 1 else 0))
-            some = []
-    return b"".join(out)
-
-
-def opus_head(channels):
-    return b"OpusHead" + bytes([1, channels]) + struct.pack("<HIh", 312, RATE, 0) + bytes(
-        [255, channels, 0]) + bytes(range(channels))
-
-
-def opus_tags(**named):
-    out = b"OpusTags" + struct.pack("<I", 7) + b"standin" + struct.pack("<I", len(named))
-    for name, words in named.items():
-        words = ("%s=%s" % (name, words)).encode()
-        out += struct.pack("<I", len(words)) + words
-    return out
-
-
-def tg_meta(channels, owners):
-    """owners: (hundredth of a second, channel, ssrc)"""
-    numbers = [channels, len(owners)] + [n - (1 << 32) if n >> 31 else n for one in owners for n in one]
-    return base64.b64encode(struct.pack("<%di" % len(numbers), *numbers)).decode()
-
-
-def telegram_words(words):
-    begin = bytes([len(words)]) if len(words) < 254 else b"\xfe" + len(words).to_bytes(3, "little")
-    return begin + words + bytes(-len(begin + words) % 4)
 
 
 def tone(hertz, volume=0.2):
@@ -120,6 +70,7 @@ class Studio:
         self.turns = False                  # everybody gets another channel each second
         self.nobodys = 0                    # a tone on a channel that is nobody's
         self.parts, self.tones, self.asked = {}, {}, []
+        self.problems = []                  # requests that TDLib does not know
         self.wrong = lambda part: ""        # an error in place of a part
         self.away = False                   # no answer at all
         self.sends = True
@@ -184,12 +135,12 @@ class Studio:
         pipe.set_state(Gst.State.NULL)
         if not into.is_closed():
             into.close()
-        return struct.pack("<I", 0xA12E810D) + telegram_words(b"mp4") + struct.pack("<iii", 1, 1, 0) + telegram_words(
-            b"unified") + struct.pack("<ii", 0, 0) + into.steal_as_bytes().get_data()
+        return film_head() + into.steal_as_bytes().get_data()
 
     # ----- TDLib's part -----
     def request(self, query, answer):
         self.asked.append(query)
+        self.problems += SCHEMA.request_problems(query)
         if not self.away:
             GLib.timeout_add(self.delay, lambda: answer(self.reply(query)) and False)
 

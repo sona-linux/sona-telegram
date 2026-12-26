@@ -127,6 +127,11 @@ class Voice:
         """Whether somebody sends with another program."""
         return bool(self.told(chat).get("is_rtmp_stream"))
 
+    def no_microphone(self, chat):
+        """Nobody can speak in a film. And it can be that you may speak, but
+        Telegram sends the stream all the same."""
+        return self.film(chat) or chat.stream and chat.asked_in and chat.may_speak()
+
     def title(self, chat):
         """What its window is called."""
         if self.app.closed_to_others():
@@ -158,7 +163,7 @@ class Voice:
 
     def mine_words(self, chat):
         """Your microphone; or that you may not speak."""
-        if self.film(chat):
+        if self.no_microphone(chat):
             return "You only listen"
         if chat.may_speak():
             return "Your microphone is %s" % ("off" if chat.muted else "on")
@@ -174,7 +179,7 @@ class Voice:
 
     def mute_words(self, chat):
         """The button for your microphone, or your hand; or nothing."""
-        if self.film(chat):
+        if self.no_microphone(chat):
             return ""
         if chat.may_speak():
             return "Unmute" if chat.muted else "Mute"
@@ -358,13 +363,14 @@ class Voice:
         if first:
             self.sounds.play("connected")
             self.app.tell(wording.sentences(["You are in", self.state_words(chat, speakers=False),
-                                             self.mine_words(chat), not self.film(chat) and self.key_words(chat)]))
+                                             self.mine_words(chat) + ".", self.key_words(chat)]))
         else:
             self.app.tell("The connection is back.")
 
-    @staticmethod
-    def key_words(chat):
+    def key_words(self, chat):
         """What the key for your microphone does now."""
+        if self.no_microphone(chat):
+            return ""
         does = "raises your hand" if not chat.may_speak() else "switches it on" if chat.muted else "switches it off"
         return "%s %s." % (keys.shortcut("mute_call"), does)
 
@@ -398,7 +404,7 @@ class Voice:
             up = not me.get("is_hand_raised")
             self.ask("toggleGroupCallParticipantIsHandRaised", participant_id=me["participant_id"], is_hand_raised=up,
                      done="Your hand is up. An admin can let you speak." if up else "Your hand is down.")
-        elif chat.stream:
+        elif self.no_microphone(chat):
             self.app.tell("You can only listen at the moment.")
         else:
             self.set_mute(chat, not chat.muted)
