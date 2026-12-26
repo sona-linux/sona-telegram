@@ -130,6 +130,8 @@ class Calls:
         if lacks:
             self.app.tell(lacks)
             return
+        if video and not self.may_show():
+            return
         call = self.now = Call(account, user_id, True, video=video)
         call.shows = video
         self.begin()
@@ -148,7 +150,7 @@ class Calls:
     def answer(self, shows=False):
         """You take the call that rings here. shows: with your camera on."""
         call = self.now
-        call.shows = shows
+        call.shows = shows and self.may_show()
         self.sounds.stop()
         self.becomes("connecting")
         call.account.client.request({"@type": "acceptCall", "call_id": call.number, "protocol": PROTOCOL}, lambda r: (
@@ -170,11 +172,17 @@ class Calls:
         self.changed()
         self.app.tell("Microphone off." if call.muted else "Microphone on.")
 
+    def may_show(self):
+        """Whether this computer can send a picture; if not, that is said."""
+        if engine().sees():
+            return True
+        self.app.tell("Pictures need parts of GStreamer that this computer does not have.")
+        return False
+
     def show_camera(self):
         """Your camera on, or off again."""
         call = self.now
-        if not call.shows and not engine().sees():
-            self.app.tell("Pictures need parts of GStreamer that this computer does not have.")
+        if not call.shows and not self.may_show():
             return
         call.shows = not call.shows
         if call.engine is not None:

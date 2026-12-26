@@ -109,6 +109,8 @@ def sees():
 
 def cameras():
     """The cameras of this computer, as [(name, what opens it)]."""
+    if not sees():
+        return []
     monitor, out = Gst.DeviceMonitor.new(), {}
     monitor.add_filter("Video/Source", Gst.Caps.from_string("video/x-raw;image/jpeg"))
     if monitor.start():
