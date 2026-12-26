@@ -47,7 +47,8 @@ class Person:
         self.server, self.name, self.told, self.sound = server, name, [], b""
         os.environ["SONA_TELEGRAM_CALL_SOURCE"] = source or (
             "audiotestsrc is-live=true freq=%d volume=0.2" % TONES[name])
-        self.room = voiceengine.Room(self.ready, lambda *what: self.told.append(what), **more)
+        # What takes out echo and noise is made for voices, not for tones.
+        self.room = voiceengine.Room(self.ready, lambda *what: self.told.append(what), **dict({"clean": False}, **more))
         self.ssrc = self.room.ssrc
         self.room.start()
         found = self.room.pipe.get_by_name("ear")
@@ -265,8 +266,8 @@ class VoiceTest(unittest.TestCase):
         self.assertEqual(packet[0] & 0x10, 0x10, "there is nothing beside the sound")
         self.assertEqual(packet[12:14], b"\xbe\xde")
         self.assertEqual(packet[16] >> 4, 1)
-        # A tone at 0.2 is 17 decibels under the loudest; taking out noise changes it a little.
-        self.assertLess(abs((packet[17] & 0x7F) - 17), 9)
+        # A tone at 0.2 is 17 decibels under the loudest.
+        self.assertLess(abs((packet[17] & 0x7F) - 17), 3)
 
     def test_not_telegrams_server(self):
         """With another certificate than Telegram told us: not a word goes

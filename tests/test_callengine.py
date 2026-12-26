@@ -9,13 +9,18 @@ them with a network of their own (checks.calls)."""
 
 import fcntl
 import gc
+import math
 import os
+import random
 import socket
 import struct
 import sys
+import threading
 import time
 import unittest
 import weakref
+from array import array
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -25,7 +30,7 @@ import gi  # noqa: E402
 gi.require_version("Gst", "1.0")
 from gi.repository import GLib, Gst  # noqa: E402
 
-from sona_telegram import callengine, callsetup  # noqa: E402
+from sona_telegram import callaudio, callengine, callsetup  # noqa: E402
 from standin_relay import Relay  # noqa: E402
 
 TONE = "audiotestsrc is-live=true freq=440 volume=0.5"
@@ -90,6 +95,8 @@ class CallTest(unittest.TestCase):
 
     def call(self, keys=None, sources=(TONE, TONE), tune=None, stop_later=True, **more):
         """tune(kind, part): what is set on the parts of GStreamer."""
+        # The same tone from both sides is an echo. So it would be taken out.
+        more.setdefault("clean", False)
         keys = keys or [os.urandom(256)] * 2
         self.caller = Side(self, keys[0], True, **more)
         self.called = Side(self, keys[1], False, **more)
@@ -313,6 +320,157 @@ class CallTest(unittest.TestCase):
         end = time.monotonic() + 0.5
         self.until(lambda: time.monotonic() > end, "")
         self.assertEqual(self.caller.heard, heard, "it still said something")
+
+    def test_an_echo(self):
+        """Robert's microphone hears what comes out of his loudspeaker. But
+        Alice does not hear herself, also when it comes out late, as it
+        does with a box that is connected by Bluetooth. Robert she hears."""
+        mouth = "appsrc name=mouth is-live=true format=time caps=" + callaudio.SOUND % 1
+        # (The filter lets nothing through at first; so it takes some seconds until that is sure.)
+        for late, clean, seconds in (100, False, 3), (100, True, 5), (700, True, 8):
+            with self.subTest(late=late, clean=clean):
+                self.call(sources=(mouth, mouth), clean=clean)
+                alice, robert = self.caller, self.called
+                robert.engine.late = lambda late=late: late         # that the sound system tells
+                room, there = Room(robert.engine, late), Room(alice.engine)
+                self.addCleanup(room.leave)
+                self.addCleanup(there.leave)
+                self.until(lambda: "connected" in alice.states() and "connected" in robert.states(), "no call")
+                there.speaks = True
+                loud, end = [], time.monotonic() + seconds
+
+                def listen(loud=loud, end=end):
+                    loud.append(alice.loudness > -40)
+                    return time.monotonic() > end
+                self.until(listen, "time stands still")
+                if clean:
+                    self.assertLess(sum(loud) / len(loud), 0.05, "Alice hears herself")
+                else:
+                    self.assertGreater(sum(loud) / len(loud), 0.3, "there is no echo in this room")
+                there.speaks, room.speaks = False, True
+                self.until(lambda: alice.loudness > LOUD, "Alice does not hear Robert")
+                for side in (alice, robert):
+                    side.engine.stop()
+
+
+def voice(seconds, chance):
+    """Something like speech: syllables, each with a pitch that goes up or
+    down, and with two tones that make it a vowel."""
+    out = array("h")
+    while len(out) < 48000 * seconds:
+        pitch, change = chance.uniform(100, 180), chance.uniform(-40, 40)
+        filters = [[2 * math.exp(-math.pi * 90 / 48000) * math.cos(2 * math.pi * f / 48000),
+                    -math.exp(-2 * math.pi * 90 / 48000), 0.0, 0.0]
+                   for f in (chance.uniform(300, 800), chance.uniform(900, 2300))]
+        length, phase = chance.randrange(6000, 14000), 0.0
+        for i in range(length):
+            phase += (pitch + change * i / length) / 48000
+            push = 1500.0 * min(1, i / 1500, (length - i) / 3000) if phase >= 1 else 0.0
+            phase %= 1
+            total = 0.0
+            for f in filters:
+                f[2], f[3] = push + f[0] * f[2] + f[1] * f[3], f[2]
+                total += f[2]
+            out.append(int(max(-30000, min(30000, total))))
+        out.extend(bytes(chance.randrange(1000, 5000)))
+    return out
+
+
+class Room:
+    """Where somebody makes a call. late: so many milliseconds after its
+    time does the sound come out of the loudspeaker; None: they have
+    headphones."""
+
+    PIECE = 480                 # samples: 10 milliseconds
+    ECHOES = ((150, 0.3), (600, 0.15), (1500, 0.08))        # so many samples later, and so loud
+
+    def __init__(self, engine, late=None):
+        self.engine, self.late, self.speaks, self.gone = engine, late, False, False
+        self.air = array("h", bytes(2 * 48000 * 60))        # what the loudspeaker played
+        self.words = voice(4, random.Random(late or 1))
+        if late is not None:
+            engine.pipe.get_by_name("mix").get_static_pad("src").add_probe(Gst.PadProbeType.BUFFER, self.plays)
+        threading.Thread(target=self.speak, daemon=True).start()
+
+    def leave(self):
+        self.gone = True
+
+    def plays(self, _pad, info):
+        piece, about = info.get_buffer(), Gst.Query.new_latency()
+        if self.engine.pipe is not None and self.engine.pipe.query(about):
+            at = (piece.pts + about.parse_latency()[1]) * 48 // 10 ** 6 + 48 * self.late
+            sound = array("h", piece.extract_dup(0, piece.get_size()))
+            if at + len(sound) <= len(self.air):
+                self.air[at:at + len(sound)] = sound
+        return Gst.PadProbeReturn.OK
+
+    def heard(self, at):
+        """What gets into the microphone."""
+        out = [0] * self.PIECE
+        if self.speaks:
+            out = [self.words[(at + i) % len(self.words)] for i in range(self.PIECE)]
+        for later, loud in self.ECHOES if self.late is not None else ():
+            echo = self.air[max(0, at - later):max(0, at - later) + self.PIECE]
+            out = [a + loud * b for a, b in zip(out, echo)]
+        return array("h", [int(max(-32768, min(32767, a))) for a in out]).tobytes()
+
+    def speak(self):
+        mouth, count = self.engine.pipe.get_by_name("mouth"), None
+        while not self.gone and self.engine.pipe is not None:
+            now = self.engine.pipe.get_current_running_time()
+            if now != Gst.CLOCK_TIME_NONE:
+                now = now * 48 // 10 ** 6 // self.PIECE
+                for number in range(now if count is None else count, now):
+                    piece = Gst.Buffer.new_wrapped(self.heard(number * self.PIECE))
+                    piece.pts, piece.duration = number * 10 * Gst.MSECOND, 10 * Gst.MSECOND
+                    mouth.emit("push-buffer", piece)
+                count = now
+            time.sleep(0.004)
+
+
+class WaitingTest(unittest.TestCase):
+    """There has to be some sound waiting for the speaker, always."""
+
+    def setUp(self):
+        self.speaker = callaudio.Speaker(lambda *what: None)
+        self.level, self.played, self.waits = 0, 0, mock.Mock()
+        self.waits.get_property = lambda _name: self.level * Gst.MSECOND
+        self.speaker.waits, self.speaker.out = self.waits, mock.Mock()
+        self.speaker.out.get_property = lambda _name: mock.Mock(get_value=lambda _what: self.played)
+
+    def look(self, *levels, plays=True):
+        """So much is waiting at the next looks; and then: so many
+        milliseconds later is everything heard."""
+        for self.level in levels:
+            self.played += 25 if plays else 0
+            self.assertTrue(self.speaker.enough())
+        if self.speaker.out.set_property.called:
+            self.speaker.out.set_property.assert_called_with("ts-offset", self.speaker.given * Gst.MSECOND)
+        return self.speaker.given
+
+    def test_all_is_well(self):
+        self.assertEqual(self.look(*[50, 70, 0, 60, 0, 0, 40, 80] * 20), 0)
+        self.speaker.out.set_property.assert_not_called()
+
+    def test_it_comes_too_late(self):
+        """Then it gets more time, and still more when that is no help; but
+        not without an end."""
+        self.assertEqual([self.look(0) for _i in range(9)], [0, 0, 40, 40, 40, 120, 120, 120, 280])
+        self.assertEqual(self.look(*[0] * 100), 40 + 80 + 160 + 320 + 640)
+        self.assertEqual(self.look(30, 0, 0, 0), 1240 + 40)
+
+    def test_too_much_waits(self):
+        """A little of that is seen after ten seconds, much of it at once."""
+        self.assertEqual(self.look(*[100] * 39), 0)
+        self.assertEqual(self.look(100), -60)
+        self.assertEqual(self.look(*[40] * 100), -60)
+        self.assertEqual(self.look(5000, 5000, 5000, 5000), -60 - 4960)
+
+    def test_nothing_is_played(self):
+        """The speaker is not open yet, or it was unplugged."""
+        self.assertEqual(self.look(*[0] * 50, plays=False), 0)
+        self.speaker.out = None
+        self.assertTrue(self.speaker.enough())
 
 
 if __name__ == "__main__":

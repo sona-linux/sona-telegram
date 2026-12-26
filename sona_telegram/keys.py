@@ -425,7 +425,7 @@ For the first second, and while you go on typing something else, the keys do not
 HELP_VOICE = """Sona Telegram, a voice chat.
 Alt+A: your microphone on, or off again. Where you may not speak, it raises your hand, or takes it down.
 Alt+N: leave. So does Control+W, or closing this window.
-F2, or Alt+T: say how many people are there, who speaks now, and whether your microphone is on.
+F2, or Alt+T: say how many people are there, who speaks now, and whether you can be heard.
 Escape: to your chats; the voice chat goes on. The row at the top there brings you back.
 Alt+D: to the box for a message to everybody here, and back to the people.
 F10, or Alt+M: what else there is: inviting people, its link, what you want to hear of. For those who run it also its title, who may speak and write, recording it, and ending it for everybody.

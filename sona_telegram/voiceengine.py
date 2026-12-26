@@ -112,18 +112,28 @@ class Voices(Speaker):
         super().message(bus, msg)
         about = msg.get_structure() if msg.type == Gst.MessageType.ELEMENT else None
         name = msg.src.get_name() if about is not None and about.get_name() == "level" else ""
-        if not name.startswith("heard-"):
+        if not name.startswith("heard-") or self.stopped:
             return
-        ssrc = int(name[6:])
-        voice = dict(self.everybody()).get(ssrc) or self.gone.get(ssrc)
-        if voice is None:
-            return
-        voice.came = time.monotonic()
-        if max(about.get_value("peak")) > LOUD and ssrc not in self.gone:
-            voice.heard = voice.came
-            if not voice.speaks:
-                voice.speaks = True
-                self.changed("speaks", (ssrc, True))
+        ssrc, loud = int(name[6:]), max(about.get_value("peak")) > LOUD
+        early = (about.get_value("running-time") - self.pipe.get_current_running_time()) // Gst.MSECOND
+        if LOOK < early < 60000:
+            # What somebody says first in a stream comes by here two seconds
+            # before it is heard.
+            GLib.timeout_add(early, self.sounds, ssrc, loud)
+        else:
+            self.sounds(ssrc, loud)
+
+    def sounds(self, ssrc, loud):
+        """There is some sound of this one now."""
+        voice = None if self.stopped else dict(self.everybody()).get(ssrc) or self.gone.get(ssrc)
+        if voice is not None:
+            voice.came = time.monotonic()
+            if loud and ssrc not in self.gone:
+                voice.heard = voice.came
+                if not voice.speaks:
+                    voice.speaks = True
+                    self.changed("speaks", (ssrc, True))
+        return False
 
     def still(self, ssrc, voice):
         if voice.speaks:

@@ -35,6 +35,14 @@ NEEDED = ("webrtcbin", "nicesrc", "nicesink", "dtlsenc", "dtlsdec", "srtpenc", "
           "rtpopuspay", "rtpopusdepay")
 SOUND = "audio/x-raw,format=S16LE,layout=interleaved,rate=48000,channels=%d"
 SILENCE = "audiotestsrc is-live=true wave=silence"
+# Something always goes to the speaker. When it is called silence, it does not go
+# there at all, and then nobody knows whether what comes next is there in time.
+# So it is a tone, much less loud than the smallest number: all of it is zero.
+NOTHING = "audiotestsrc is-live=true volume=0.00001 samplesperbuffer=480"
+# Here the sound waits for the speaker (enough() in Speaker).
+WAITS = "queue name=waits max-size-buffers=0 max-size-bytes=0 max-size-time=%d" % (10 * 10 ** 9)
+LOOKS = 250             # milliseconds between two looks at how much of it does
+IN_VAIN = 5             # so often it gets more time without any help, and then something else must be wrong
 
 
 def missing():
@@ -65,6 +73,19 @@ def devices():
     return out
 
 
+def more_time(waited, ahead):
+    """At the last looks, so many milliseconds of sound waited for the
+    speaker, and it should be about as many as ahead says. So many
+    milliseconds later everything has to be heard, or, below 0, earlier."""
+    if len(waited) >= 3 and max(waited[-3:]) < ahead / 4:
+        return ahead                    # it comes too late, or soon will
+    for looks, much in (4, 10 * ahead), (40, 2 * ahead):
+        least = min(waited[-looks:])
+        if len(waited) >= looks and least > much:
+            return ahead - least        # everything is heard later than it has to be
+    return 0
+
+
 def log(*words):
     if os.environ.get("SONA_TELEGRAM_CALL_LOG"):
         print("call:", *words, file=sys.stderr, flush=True)
@@ -76,15 +97,19 @@ class Speaker:
     main thread; "sound" with words is what is wrong with the speaker."""
 
     CHANNELS = 1                # of what the speaker plays
+    STORE = 60                  # so many milliseconds of sound the computer's sound system takes at once
+    AHEAD = 40                  # ... and so many should wait for it to take them
     ENDS = ("lost", "wrong", "stream")      # states after which there is no other
 
     def __init__(self, changed, speaker=""):
         self.changed, self.speaker = changed, speaker
-        self.pipe = self.mix = self.speaker_part = None
+        self.pipe = self.mix = self.speaker_part = self.waits = self.out = None
         self.deaf = False               # the speaker does not work
         self.state = ""
         self.stopped = False
-        self.watch = self.clock = None
+        self.watch = self.clock = self.looks = None
+        self.waited, self.handed = [], 0        # how much waited at the last looks, and how many pieces went on
+        self.given, self.in_vain = 0, 0         # what enough() gave, in milliseconds; and so often that did not help
 
     # ----- for all that comes from another thread -----
     def say(self, what, value):
@@ -106,19 +131,22 @@ class Speaker:
     # ----- the pipeline -----
     def set_up(self):
         self.pipe = Gst.Pipeline.new(None)
+        self.pipe.use_clock(Gst.SystemClock.obtain())       # not the one of a sound card, whichever is first
         self.pipe.connect("deep-element-added", self.tune)
         bus = self.pipe.get_bus()
         bus.add_signal_watch()
         self.watch = bus.connect("message", self.message)
         self.look_for_sound()
         self.loud()
+        self.looks = GLib.timeout_add(LOOKS, self.enough)
 
     def stop(self):
         if self.stopped:
             return
         self.stopped = True
-        if self.clock:
-            GLib.source_remove(self.clock)
+        for clock in (self.clock, self.looks):
+            if clock:
+                GLib.source_remove(clock)
         if self.pipe is not None:
             self.pipe.set_state(Gst.State.NULL)
             bus = self.pipe.get_bus()
@@ -126,7 +154,7 @@ class Speaker:
             bus.remove_signal_watch()
             # We hold on to its parts, and they to us. When one of us does not
             # let go, all of it stays for ever, with its threads and open files.
-            self.pipe = self.mix = self.speaker_part = None
+            self.pipe = self.mix = self.speaker_part = self.waits = self.out = None
 
     def look_for_sound(self):
         """One that is not plugged in now is not waited for. The devices
@@ -167,9 +195,9 @@ class Speaker:
         there is something to hear."""
         sound = SOUND % self.CHANNELS
         parts = ["audiomixer name=mix", sound] + self.beside() + [
-            "audioconvert", "audioresample", self.usual("pulsesink", self.speaker)]
-        chain = Gst.parse_bin_from_description(" ! ".join(parts) + " %s ! %s ! mix." % (SILENCE, sound), False)
-        self.mix = chain.get_by_name("mix")
+            "audioconvert", "audioresample", WAITS, self.usual("pulsesink", self.speaker)]
+        chain = Gst.parse_bin_from_description(" ! ".join(parts) + " %s ! %s ! mix." % (NOTHING, sound), False)
+        self.mix, self.waits = chain.get_by_name("mix"), chain.get_by_name("waits")
         self.pipe.add(chain)
         self.speaker_part = chain
 
@@ -199,10 +227,57 @@ class Speaker:
     def tune(self, _pipe, _bin, element):
         """What can only be set on parts that others make."""
         if element.get_factory() and element.get_factory().get_name() in ("pulsesink", "pulsesrc"):
-            element.set_property("buffer-time", 60000)
+            element.set_property("buffer-time", 1000 * self.STORE)
             element.set_property("latency-time", 10000)
             element.set_property("client-name", "Sona Telegram")
             element.set_property("stream-properties", Gst.Structure.new_from_string("props,media.role=phone"))
+        if element.find_property("slave-method") and element.find_property("ts-offset"):
+            # By itself it would look when the sound comes out at the end, and
+            # want it to be heard at a certain time. With headphones that
+            # need a quarter of a second for it, like many with Bluetooth, all
+            # of it would come too late then, and the sound system throws that
+            # away without a word. So how long the way is does not count here;
+            # that there is always some sound waiting does (enough()).
+            Gst.util_set_object_arg(element, "slave-method", "none")
+            element.set_property("alignment-threshold", 10 * Gst.MSECOND)
+            element.set_property("discont-wait", 0)
+            element.set_property("ts-offset", self.given * Gst.MSECOND)
+            self.out = element
+
+    def enough(self):
+        """Is there always sound waiting for the speaker? When there is none,
+        it comes too late, or soon will: the clock of a sound card is always a
+        little faster or slower than ours."""
+        if self.out is None:
+            return True
+        before, self.handed = self.handed, self.out.get_property("stats").get_value("rendered")
+        if self.handed == before:
+            return True                 # nothing is played now
+        waits = self.waits.get_property("current-level-time") // Gst.MSECOND
+        self.waited = self.waited[-39:] + [waits]
+        more = more_time(self.waited, self.AHEAD)
+        if waits >= self.AHEAD / 4:
+            self.in_vain = 0
+        if more > 0 and self.in_vain < IN_VAIN:
+            more <<= self.in_vain
+            self.in_vain += 1
+        elif more >= 0:
+            return True
+        self.given += more
+        log("everything is heard %d milliseconds later now; what waited was %s" % (self.given, self.waited))
+        self.waited = []
+        self.out.set_property("ts-offset", self.given * Gst.MSECOND)
+        return True
+
+    def late(self):
+        """So many milliseconds later than the pipeline knows does the sound
+        come out of the speaker, as far as the sound system tells."""
+        clock = self.out and self.out.provide_clock()
+        if not clock:
+            return 0                    # it is not open
+        there, here, _times, _parts = clock.get_calibration()       # the same moment, for both clocks
+        passed = self.pipe.get_pipeline_clock().get_time() - here
+        return self.given + (passed - (clock.get_internal_time() - there)) // Gst.MSECOND
 
     def message(self, _bus, msg):
         if msg.type in (Gst.MessageType.ERROR, Gst.MessageType.WARNING):
@@ -231,6 +306,7 @@ class Audio(Speaker):
     too. clean: whether echo and noise are taken out of what it hears."""
 
     LATENCY = 80                # milliseconds, for packets that come late
+    FINDS = 100                 # so many later than it was told may the echo come; the filter copes with 250
 
     def __init__(self, changed, ssrc, microphone="", speaker="", clean=True):
         super().__init__(changed, speaker)
@@ -238,6 +314,7 @@ class Audio(Speaker):
         self.microphone, self.clean = microphone, clean
         self.rtc = self.way_out = self.mine = self.microphone_part = None
         self.probe = "heard%d" % id(self)
+        self.echo_late = 0              # so many milliseconds later is the echo, as the filter was told
         self.begins = random.randrange(1 << 32)     # where the time of our packets begins
         self.muted = False
         self.theirs = None              # callsetup.Parts of the other side
@@ -301,6 +378,25 @@ class Audio(Speaker):
     def beside(self):
         """What takes out the echo has to hear it."""
         return ["webrtcechoprobe name=" + self.probe] if self.cleans() else []
+
+    def enough(self):
+        """The echo is as late as the sound that comes out of the speaker.
+        When that is much later than the pipeline says, like with a box that
+        is connected by Bluetooth, the filter would not find it by itself."""
+        super().enough()
+        late = max(0, self.late() - self.FINDS)
+        probe = self.pipe.get_by_name(self.probe) if abs(late - self.echo_late) > 30 else None
+        about = Gst.Query.new_latency()
+        if probe is not None and self.pipe.query(about):
+            log("the echo is %d milliseconds later than usual" % late)
+            self.echo_late = late
+            probe.get_static_pad("src").send_event(Gst.Event.new_latency(about.parse_latency()[1] + late * Gst.MSECOND))
+        return True
+
+    def message(self, bus, msg):
+        super().message(bus, msg)
+        if msg.type == Gst.MessageType.LATENCY:
+            self.echo_late = 0          # the pipeline has just told all of its parts something else
 
     def coded(self):
         """What the microphone's sound goes through before it is packed. A

@@ -53,7 +53,7 @@ class VoiceWindow(Stops, Dialogs, Gtk.Window):
         self.mute_button = button("Unmute", voice.mute, keys.shortcut("mute_call"))
         self.end_button = button("Leave", voice.hang_up, keys.shortcut("end_call"))
         self.say_button = button("Say how it is", self.say, "F2 or Alt+T", "How many people are there, who speaks, and "
-                                 "whether your microphone is on.")
+                                 "whether you can be heard.")
         there = max(voice.told(chat).get("participant_count") or 0, len(chat.people))
         self.people = PageList(
             self, "People", [], open_row=lambda _key: self.people.options(), entries=self.person_menu, buttons=(

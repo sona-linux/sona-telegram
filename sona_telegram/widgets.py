@@ -119,9 +119,10 @@ def describe(widget, shortcut="", about=""):
     parts = [about] if about else []
     if shortcut:
         parts.append("Shortcut: %s." % shortcut)
-    tip = " ".join(parts)
+    tip, reads = " ".join(parts), widget.get_accessible()
+    if tip != (reads.get_description() or ""):
+        reads.set_description(tip)      # Orca reads it again each time, also when it is the same
     widget.set_tooltip_text(tip or None)
-    widget.get_accessible().set_description(tip)
 
 
 def button(text, callback, shortcut="", about="", mnemonic=False):

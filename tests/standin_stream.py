@@ -7,12 +7,16 @@ listen: a second of sound after the other, each in a file (stream_files.py).
     studio.request(query, answer)           # as TDLib does it
 
 A part is there when its second is over. With film=True somebody sends with
-another program: a picture, and the first tone in studio.voices.
+another program: a picture, and the first tone in studio.voices. STANDIN_SAYS
+names a WAV file (48000, mono): that is what they say then, all of them, over
+and over.
 """
 
 import base64
 import math
+import os
 import time
+import wave
 from array import array
 
 import gi
@@ -69,7 +73,10 @@ class Studio:
         self.more = lambda part: {}         # what else is in the comments of a part, or the whole TG_META
         self.turns = False                  # everybody gets another channel each second
         self.nobodys = 0                    # a tone on a channel that is nobody's
-        self.parts, self.tones, self.asked = {}, {}, []
+        self.parts, self.tones, self.asked, self.says = {}, {}, [], array("h")
+        if os.environ.get("STANDIN_SAYS"):
+            with wave.open(os.environ["STANDIN_SAYS"]) as f:
+                self.says.frombytes(f.readframes(f.getnframes()))
         self.problems = []                  # requests that TDLib does not know
         self.wrong = lambda part: ""        # an error in place of a part
         self.away = False                   # no network: only what TDLib knows by itself is answered
@@ -90,7 +97,10 @@ class Studio:
         return int(time.time() * 1000)
 
     # ----- the parts -----
-    def tone(self, hertz):
+    def tone(self, hertz, when):
+        if self.says:
+            begin = when // 1000 * RATE % len(self.says)
+            return (self.says[begin:] + self.says * (RATE // len(self.says) + 1))[:RATE]
         if hertz not in self.tones:
             self.tones[hertz] = tone(hertz)
         return self.tones[hertz]
@@ -104,18 +114,18 @@ class Studio:
         sound, owners = array("h", bytes(2 * RATE * self.channels)), []
         for i, (ssrc, hertz) in enumerate(self.voices.items()):
             channel = (i + (when // 1000 if self.turns else 0)) % self.channels
-            sound[channel::self.channels] = self.tone(hertz)
+            sound[channel::self.channels] = self.tone(hertz, when)
             owners.append((0, channel, ssrc))
         if self.nobodys:
-            sound[self.channels - 1::self.channels] = self.tone(self.nobodys)
+            sound[self.channels - 1::self.channels] = self.tone(self.nobodys, when)
         comments = dict({"TG_META": tg_meta(self.channels, owners), "ACTIVE_MASK": "0", "ENDPOINTS": ""},
                         **self.more(when))
         return ogg(opus_head(self.channels), opus_tags(**comments), self.waves.second(sound))
 
-    def film_part(self, _when):
+    def film_part(self, when):
         sound = array("h", bytes(4 * RATE))
         for hertz in list(self.voices.values())[:1]:
-            sound[::2] = sound[1::2] = self.tone(hertz)
+            sound[::2] = sound[1::2] = self.tone(hertz, when)
         packets, into = self.waves.second(sound), Gio.MemoryOutputStream.new_resizable()
         pipe = Gst.parse_launch(
             "qtmux name=film ! giostreamsink name=out  appsrc name=in format=time ! queue ! film. "

@@ -122,6 +122,20 @@ class StreamTest(unittest.TestCase):
         self.assertEqual({(q["group_call_id"], q["scale"], q["channel_id"], q.get("video_quality"))
                           for q in segments}, {(5, 0, 0, None)})
 
+    def test_it_is_said_in_time(self):
+        """That she speaks is said when you hear it, not when the sound gets
+        here; and once."""
+        self.listen({BOB: HIS})
+        self.until(lambda: self.tones() == {HIS}, "he is not heard")
+        self.studio.voices[ALICE] = HERS
+        self.until(lambda: self.speaks(ALICE), "nobody said that she speaks")
+        self.assertNotIn(HERS, self.tones(), "that comes late")
+        said = time.monotonic()
+        self.until(lambda: HERS in self.tones(), "she is not heard")
+        self.assertLess(time.monotonic() - said, 1, "that was too early")
+        self.wait(2)
+        self.assertEqual([on for what, (n, on) in [t for t in self.told if t[0] == "speaks"] if n == ALICE], [True])
+
     def test_what_you_chose_before(self):
         """How loud somebody is for you, before they say anything."""
         stream = self.listen({ALICE: HERS, BOB: HIS})
