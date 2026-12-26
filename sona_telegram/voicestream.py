@@ -39,6 +39,10 @@ SILENT, PATIENCE = 8, 30        # so many without any answer: something is wrong
 IDLE = 10               # so many parts without a word from somebody, and they are taken apart
 PIECE = 10 * streamparts.TURN   # so many samples go to the speaker at once
 TICK = 100              # milliseconds between two looks at all of that
+# Where sound that we have goes into the pipeline. (It must not be a "live"
+# one: that says it has nothing in store, and then the mixer waits for ever for
+# somebody who says nothing, and nobody is heard any more.)
+SOURCE = "appsrc name=source format=time max-bytes=0"
 # Telegram does not know us there (any more).
 OUT = ("GROUPCALL_JOIN_MISSING", "GROUPCALL_FORBIDDEN", "GROUPCALL_INVALID")
 
@@ -315,8 +319,8 @@ class Stream(Voices):
         return begin + count * Gst.SECOND // streamparts.RATE
 
     def welcome(self, ssrc):
-        chain = self.play('appsrc name=source is-live=true format=time max-bytes=0 caps="%s"' % (SOUND % 1),
-                          "audioconvert", 'capsfilter caps="%s"' % (SOUND % self.CHANNELS), *self.loudness(ssrc))
+        chain = self.play(SOURCE + ' caps="%s"' % (SOUND % 1), "audioconvert",
+                          'capsfilter caps="%s"' % (SOUND % self.CHANNELS), *self.loudness(ssrc))
         chain.sync_state_with_parent()
         self.comes(ssrc, Heard(chain.get_by_name("source"), chain))
 
@@ -330,8 +334,8 @@ class Stream(Voices):
                     self.changed("sound", "Nothing on this computer can play the sound of this stream. It needs one more "
                                           "part of GStreamer, the one that is called libav.")
                 return begin + PART * Gst.MSECOND
-            chain = self.play("appsrc name=source is-live=true format=time max-bytes=0", name, "audioconvert",
-                              "audioresample", 'capsfilter caps="%s"' % (SOUND % self.CHANNELS))
+            chain = self.play(SOURCE, name, "audioconvert", "audioresample",
+                              'capsfilter caps="%s"' % (SOUND % self.CHANNELS))
             self.sound = Heard(chain.get_by_name("source"), chain)
         source = self.sound.source
         if source.get_property("caps") is None or not kind.is_equal(source.get_property("caps")):
