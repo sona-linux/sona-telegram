@@ -43,10 +43,10 @@ def parameters(folder):
 class Real:
     """The library, with one client that waits for a phone number."""
 
-    def __init__(self, folder):
-        self.lib = td.TdJson()
+    def __init__(self, folder, lib=None):
+        self.lib = lib or td.TdJson()
         self.lib.execute({"@type": "setLogVerbosityLevel", "new_verbosity_level": 0})
-        self.lib.new_client()
+        self.number = self.lib.new_client()
         self.folder = folder
         self.count = 0
         self.version = self.ask({"@type": "getOption", "name": "version"}).get("value", "")
@@ -56,16 +56,21 @@ class Real:
         """A request, and its answer."""
         self.count += 1
         extra = "t%d" % self.count
-        self.lib.send(dict(query, **{"@extra": extra}))
+        self.lib.send(self.number, dict(query, **{"@extra": extra}))
         deadline = time.time() + TIMEOUT
         while time.time() < deadline:
-            got = self.lib.receive(1.0)
+            got = self.heard()
             if got is None:
                 continue
             self.note(got)
             if got.get("@extra") == extra:
                 return got
         fail("TDLib never answered %s" % query["@type"])
+
+    def heard(self):
+        """What the library says next, when it says it to this client."""
+        got = self.lib.receive(1.0)
+        return got[1] if got is not None and got[0] == self.number else None
 
     def note(self, got):
         if got.get("@type") == "updateAuthorizationState":
@@ -74,7 +79,7 @@ class Real:
     def wait_for(self, state):
         deadline = time.time() + TIMEOUT
         while self.state != state and time.time() < deadline:
-            got = self.lib.receive(1.0)
+            got = self.heard()
             if got is not None:
                 self.note(got)
         if self.state != state:

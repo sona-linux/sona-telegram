@@ -21,6 +21,7 @@ gi.require_version("Atk", "1.0")
 from gi.repository import Atk, Gdk, GLib, GObject, Gtk  # noqa: E402
 
 from . import __version__, config, keys, menus, notices, wording  # noqa: E402
+from .accounts import Accounts  # noqa: E402
 from .actions import Actions  # noqa: E402
 from .chatlist import ChatList  # noqa: E402
 from .chatview import ChatView  # noqa: E402
@@ -45,7 +46,6 @@ from .writing import Writing  # noqa: E402
 CAN_ANNOUNCE = "announcement" in GObject.signal_list_names(Atk.Object)
 OUTSIDE = ("wait", "missing", "login", "locked")    # the pages without the chats
 NARROW = 780            # a window narrower than this shows one side at a time
-READY = "authorizationStateReady"
 CONNECTION_WORDS = {
     "connectionStateWaitingForNetwork": "Waiting for the network.",
     "connectionStateConnectingToProxy": "Connecting to the proxy.",
@@ -70,17 +70,22 @@ def bring_forward(window):
 
 def key_parts(event):
     name = Gdk.keyval_name(event.keyval) or ""
-    state = event.state
-    return (name, bool(state & Gdk.ModifierType.CONTROL_MASK),
-            bool(state & Gdk.ModifierType.SHIFT_MASK), bool(state & Gdk.ModifierType.MOD1_MASK))
+    ctrl, shift, alt = (bool(event.state & m) for m in (
+        Gdk.ModifierType.CONTROL_MASK, Gdk.ModifierType.SHIFT_MASK, Gdk.ModifierType.MOD1_MASK))
+    if ctrl and shift:
+        # The digit keys type other signs with Shift, on most keyboards.
+        known, plain, *_ = Gdk.Keymap.get_for_display(Gdk.Display.get_default()).translate_keyboard_state(
+            event.hardware_keycode, 0, event.group)
+        if known and 48 <= plain <= 57:
+            name = chr(plain)
+    return name, ctrl, shift, alt
 
 
 class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions, Links, Pages, People, Topics,
-             Stories, Manage, SettingsPages, SharedScreens, Login, Dialogs, Gtk.ApplicationWindow):
+             Stories, Manage, SettingsPages, SharedScreens, Accounts, Login, Dialogs, Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title=TITLE)
         self.app = app
-        self.model = app.model
         self.set_default_size(980, 640)
         self.set_icon_name("sona-telegram")
         self.step = None
@@ -92,6 +97,7 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
         self.last_used = time.monotonic()
         self.waiting_link = ""
         self.put_back = None        # see switched() in pages.py
+        self.account_list = None    # on the page with your accounts
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.outer = Gtk.Stack()
@@ -120,6 +126,11 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
         self.update_send_button()
         self.lock_button.set_visible(bool(app.settings["passcode"]))
         self.lock_timer = GLib.timeout_add_seconds(20, self.lock_when_away)
+
+    @property
+    def model(self):
+        """What is known about the account that the window shows."""
+        return self.app.model
 
     def gone(self, *_):
         GLib.source_remove(self.lock_timer)
@@ -300,7 +311,7 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
 
     def on_key(self, _window, event):
         name, ctrl, shift, alt = key_parts(event)
-        letter = chr(Gdk.keyval_to_unicode(event.keyval) or 32)
+        letter = name if name.isdigit() else chr(Gdk.keyval_to_unicode(event.keyval) or 32)
         self.key_char = letter.strip()
         self.last_used = time.monotonic()
         place = self.place()
@@ -472,7 +483,7 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
         at = self.menu_button if self.menu_button.get_mapped() else self.title_button \
             if self.title_button.get_mapped() else self.outer
         menus.popup([
-            ("My profile", lambda: self.open_settings("profile")), None,
+            ("My profile", lambda: self.open_settings("profile")), None] + self.account_entries() + [None,
             ("New message", self.key_new_chat, keys.shortcut("new_chat")),
             ("New group...", self.new_group), ("New channel...", self.new_channel),
             ("New secret chat...", self.new_secret_chat), ("Contacts", self.open_contacts),
@@ -551,10 +562,11 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
         self.logged_in()
 
     def forgot_passcode(self):
-        if self.question("Log out of Telegram on this computer?", "Nobody can look up your passcode, you neither. When "
-                         "you log out and in again, with your phone number, Sona Telegram has none any more. Your "
-                         "chats stay on Telegram.", (("_Log out", 1),)):
-            self.app.log_out()
+        several = len(self.app.accounts) > 1
+        if self.question("Log out of %s on this computer?" % ("all your accounts" if several else "Telegram"),
+                         "Nobody can look up your passcode, you neither. When you log out and in again, with your phone "
+                         "number, Sona Telegram has none any more. Your chats stay on Telegram.", (("_Log out", 1),)):
+            self.app.log_out_all()
 
     def lock_when_away(self):
         minutes = self.app.settings["lock_after"]
@@ -586,7 +598,7 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
 
     def open_link_address(self, address):
         """A tg: address that another program gave us."""
-        if (self.model.auth or {}).get("@type") == READY and not self.locked and self.app.client is not None:
+        if self.app.account.ready() and not self.locked:
             self.follow_url(address)
         else:
             self.waiting_link = address
@@ -601,7 +613,8 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
         self.show_auth(self.model.auth)
 
     def clear(self):
-        """After logging out: nothing of the account stays in the window."""
+        """After logging out, and before another account is shown: nothing of
+        this one stays in the window."""
         self.leave_chat()
         self.screens_clear()
         self.filter.set_text("")
@@ -618,10 +631,10 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
         self.folder_tabs.hide()
         self.show_left("chats")
         self.stack.set_visible_child_name("none")
-        if self.app.settings["passcode"]:
-            self.app.settings["passcode"] = ""
-        self.lock_button.hide()
-        self.locked = False
+        self.downloading = {}
+        if not self.app.settings["passcode"]:
+            self.lock_button.hide()
+            self.locked = False
 
     # ---------- what comes from Telegram ----------
     def events(self, events):
@@ -747,11 +760,11 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
     def service_notice(self, words, not_safe):
         """What Telegram wants to be shown at once. With not_safe it says
         that somebody else may have this login: then you can end it."""
+        account = self.app.account
         if not not_safe:
             self.text_dialog("Telegram says", words)
         elif self.question("Telegram says", words, (("_Log out", 1),)):
-            self.app.logging_out = True
-            self.app.client.request({"@type": "destroy"})
+            account.destroy()
         return False
 
     # ---------- in front, closing ----------
@@ -773,7 +786,9 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
         self.app.quit_all()
 
     def on_close(self, *_):
-        if (self.model.auth or {}).get("@type") != READY:
+        if self.app.account.adding:
+            self.app.stop_adding()          # it goes on with the ones that are there
+        if not self.app.account.ready():
             return False
         self.stop_recording()
         self.stop_playing()

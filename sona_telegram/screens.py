@@ -953,7 +953,7 @@ class SharedScreens:
             names = (user.get("usernames") or {}).get("active_usernames") or []
             born = SettingsPages.birthday_words(result.get("birthdate") or {})
             extra = ["Username: " + ", ".join("@" + n for n in names) if names else "",
-                     "Phone: " + wording.phone_words(phone, self.app.client.td.execute) if phone else "",
+                     "Phone: " + wording.phone_words(phone, self.app.client.execute) if phone else "",
                      "Birthday: " + born if born else "",
                      "" if self.model.is_bot(chat_id) else wording.big(wording.status_words(user.get("status"))),
                      "Blocked" if (self.model.chats.get(chat_id) or {}).get("block_list") else ""]

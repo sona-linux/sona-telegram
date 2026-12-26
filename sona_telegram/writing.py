@@ -283,7 +283,7 @@ class Writing:
         some you know nothing before you are in.)"""
         kind = result.get("@type", "")
         if kind == "chatJoinResultRequestSent":
-            self.app.asked_to_join(chat_id, name)
+            self.app.account.asked_to_join(chat_id, name)
             self.announce("The admins have to let you in. You hear when they did.")
         elif kind == "chatJoinResultDeclined":
             self.announce("You were not let in.")

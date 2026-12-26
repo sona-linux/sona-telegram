@@ -56,6 +56,8 @@ WINDOW = [
      "a chat folder, by its number"),
     ("ctrl+9", "archive", "the archived chats"),
     ("ctrl+0", "saved_messages", "Saved Messages, your own notes"),
+    ("ctrl+shift+1, ctrl+shift+2, ctrl+shift+3, ctrl+shift+4, ctrl+shift+5, ctrl+shift+6", "account_number",
+     "another of your accounts, by its number, when you have several"),
     ("ctrl+shift+Down", "next_folder", "the next chat folder"),
     ("ctrl+shift+Up", "previous_folder", "the folder before it"),
     ("ctrl+j", "downloads", "your downloads"),
@@ -249,6 +251,8 @@ def action(place, key, ctrl=False, shift=False, alt=False):
     lower = key.lower() if len(key) == 1 else key
     pressed = chord(key, ctrl, shift, alt)
     if place in OUTSIDE:
+        if place == "login" and pressed == "Escape":
+            return "stop_adding"
         return {"F1": "help", "ctrl+q": "quit", "ctrl+w": "close_window"}.get(pressed)
     # Tab leaves a list, instead of going through its rows one by one.
     if place in LISTS and lower in ("Tab", "ISO_Left_Tab", "KP_Tab") and not (ctrl or alt):
@@ -302,7 +306,9 @@ def key_words(keys):
     return " or ".join(out)
 
 
-SHORT = {"ctrl+1, ctrl+2, ctrl+3, ctrl+4, ctrl+5, ctrl+6, ctrl+7, ctrl+8": "Control+1 to Control+8"}
+SHORT = {"ctrl+1, ctrl+2, ctrl+3, ctrl+4, ctrl+5, ctrl+6, ctrl+7, ctrl+8": "Control+1 to Control+8",
+         "ctrl+shift+1, ctrl+shift+2, ctrl+shift+3, ctrl+shift+4, ctrl+shift+5, ctrl+shift+6":
+             "Control+Shift+1 to Control+Shift+6"}
 
 
 def shortcut(name, *tables):
@@ -393,4 +399,5 @@ Type your phone number with its country code, like +1 555 123 4567, and press En
 Telegram then sends you a code, in the Telegram app on another device, by text message or by a call. Type the code, and press Enter.
 If your account has a two-step verification password, type it next, and press Enter.
 Use another number goes back to the phone number. Send the code again asks for a new code.
+When you add one more account, Escape, or the Back button, goes back to the one you have.
 F1: this help. Control+Q: quit."""

@@ -26,14 +26,17 @@ class InProcess:
     def new_client(self):
         return 1
 
-    def send(self, query):
+    def send(self, number, query):
         self.standin.handle(query)
 
     def receive(self, timeout):
         try:
-            return self.out.get(timeout=timeout)
+            return 1, self.out.get(timeout=timeout)
         except queue.Empty:
             return None
+
+    def let_go(self, number):
+        pass
 
     def stop(self):
         pass
@@ -48,7 +51,9 @@ class Session:
         self.td = InProcess()
         self.model = model.Model()
         self.events = []
-        self.client = td.Client(self.td, self.update)
+        self.library = td.Library(self.td)
+        self.library.running = True         # pump() does what its thread would
+        self.client = td.Client(self.library, self.update)
         self.folder = folder
 
     def update(self, u):
@@ -62,10 +67,10 @@ class Session:
 
     def pump(self):
         while True:
-            obj = self.td.receive(0)
-            if obj is None:
+            got = self.td.receive(0)
+            if got is None:
                 return
-            self.client.handle(obj)
+            self.library.handle(*got)
 
     def ask(self, query):
         """A request, pumped; its answer."""
@@ -75,8 +80,7 @@ class Session:
         return got[0] if got else None
 
     def start(self):
-        self.td.new_client()
-        self.client.request({"@type": "getOption", "name": "version"})
+        self.client.start()
         self.pump()
 
     def log_in(self):

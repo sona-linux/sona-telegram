@@ -115,7 +115,10 @@ class Login:
         self.other_number.connect("clicked", lambda *_: self.show_step("phone", ""))
         self.forgot_button = Gtk.Button.new_with_mnemonic("_Forgot the password")
         self.forgot_button.connect("clicked", lambda *_: self.forgot_password())
-        for b in (self.next_button, self.resend_button, self.forgot_button, self.other_number):
+        self.back_button = Gtk.Button.new_with_mnemonic("_Back")
+        self.back_button.set_tooltip_text("Shortcut: Escape.")
+        self.back_button.connect("clicked", lambda *_: self.key_stop_adding())
+        for b in (self.next_button, self.resend_button, self.forgot_button, self.other_number, self.back_button):
             row.pack_start(b, False, False, 0)
         box.pack_start(row, False, False, 0)
         return box
@@ -129,6 +132,10 @@ class Login:
         self.resend_button.set_visible(step == "code")
         self.forgot_button.set_visible(step == "password")
         self.other_number.set_visible(step in ("code", "password", "recovery", "email", "email_code"))
+        adding = self.app.account.adding
+        self.back_button.set_visible(adding)
+        if adding:
+            self.back_button.set_label("_Back to " + self.app.account.before.name())
         self.login_info.set_text(info)
         self.login_error.set_text("")
         entry = self.login_rows[step][1]
@@ -158,6 +165,8 @@ class Login:
                 "@type": "emailAddressAuthenticationCode", "code": value}},
         }
         self.login_error.set_text("")
+        if self.step == "phone" and self.there_already(value):
+            return
         self.next_button.set_sensitive(False)
 
         def answer(result):
@@ -167,6 +176,17 @@ class Login:
         self.app.client.request(queries[self.step], answer)
         if self.step in ("password", "code", "email_code", "recovery"):
             entry.set_text("")
+
+    def there_already(self, phone):
+        """Whether that account is logged in here, and only has to be shown."""
+        digits = "".join(ch for ch in phone if ch.isdigit())
+        for a in self.app.others():
+            if a.ready() and digits and digits == (a.model.users.get(a.model.me) or {}).get("phone_number"):
+                if self.question("You are logged in to this account already.", a.name() + " is one of your accounts "
+                                 "here.", (("_Go to it", 1),)):
+                    self.app.stop_adding(a)
+                return True
+        return False
 
     def login_failed(self, error):
         words = error.get("@words") or ("Type something first." if error.get("@empty")
@@ -204,7 +224,7 @@ class Login:
         if kind == "authorizationStateWaitPhoneNumber":
             self.show_step("phone", "Type your phone number with its country code, and press Enter.")
         elif kind == "authorizationStateWaitCode":
-            self.show_step("code", wording.code_type_words(state.get("code_info"), self.app.client.td.execute)
+            self.show_step("code", wording.code_type_words(state.get("code_info"), self.app.client.execute)
                            + " Type the code, and press Enter.")
         elif kind == "authorizationStateWaitPassword":
             pattern = state.get("recovery_email_address_pattern")

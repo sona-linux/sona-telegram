@@ -254,13 +254,50 @@ class Pipe(unittest.TestCase):
         self.addCleanup(os.environ.pop, "SONA_TELEGRAM_TD_STANDIN")
         t = td.transport()
         self.assertIsInstance(t, td.Pipe)
-        t.new_client()
+        number = t.new_client()
         self.addCleanup(t.stop)
-        t.send({"@type": "getOption", "name": "version", "@extra": "x"})
-        first = t.receive(5)
-        self.assertEqual((first["@type"], first["@extra"]), ("optionValueString", "x"))
-        state = t.receive(5)
-        self.assertEqual(state["authorization_state"]["@type"], "authorizationStateWaitTdlibParameters")
+        t.send(number, {"@type": "getOption", "name": "version", "@extra": "x"})
+        whose, first = t.receive(5)
+        self.assertEqual((whose, first["@type"], first["@extra"]), (number, "optionValueString", "x"))
+        whose, state = t.receive(5)
+        self.assertEqual((whose, state["authorization_state"]["@type"]),
+                         (number, "authorizationStateWaitTdlibParameters"))
+
+    def test_two_accounts(self):
+        """Each client gets the answers to its own requests, also when both
+        ask at once; and one that is let go hears nothing any more."""
+        os.environ["SONA_TELEGRAM_TD_STANDIN"] = os.path.join(helpers.HERE, "standin_td.py")
+        self.addCleanup(os.environ.pop, "SONA_TELEGRAM_TD_STANDIN")
+        library = td.Library(td.transport())
+        self.addCleanup(library.stop)
+        library.running = True          # no thread: this test takes what comes
+        heard = {"one": [], "two": []}
+        clients = {name: td.Client(library, heard[name].append) for name in heard}
+        answers = {"one": [], "two": []}
+        for name, client in clients.items():
+            client.start()
+            client.request({"@type": "getOption", "name": name}, answers[name].append)
+        self.assertNotEqual(clients["one"].number, clients["two"].number)
+
+        def take(until):
+            for _ in range(50):
+                if until():
+                    return
+                got = library.td.receive(1)
+                if got:
+                    library.handle(*got)
+            self.fail("nothing came")
+        take(lambda: all(answers.values()) and all(heard.values()))
+        self.assertEqual([len(a) for a in answers.values()], [1, 1])
+        clients["one"].stop()
+        clients["two"].request({"@type": "getOption", "name": "again"}, answers["two"].append)
+        take(lambda: len(answers["two"]) == 2)
+        self.assertEqual(len(answers["one"]), 1)
+        old = clients["two"].number
+        clients["two"].start()          # anew, as after logging out
+        self.assertNotEqual(clients["two"].number, old)
+        library.handle(old, {"@type": "ok", "@extra": "q1"})        # goodbye from the old one: for nobody
+        self.assertEqual(len(answers["two"]), 2)
 
 
 class Config(unittest.TestCase):
