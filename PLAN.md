@@ -141,9 +141,10 @@ GroupInstanceCustomImpl.cpp of tgcalls):
   only one was agreed on. While the microphone is off nothing is sent, and each
   packet says how loud it is, as the server chooses by that whom to hand on.
 - The answer {"stream": true} means that there are no single voices, but one
-  stream in parts of a second: with very many listeners, or when somebody sends
-  with another program ("rtmp"). getGroupCallStreams and
-  getGroupCallStreamSegment fetch the parts: Ogg Opus, or MP4 for the latter.
+  stream in parts of a second: with many listeners (Telegram says from about 30
+  on in channels, and from about 1000 in groups), or when somebody sends with
+  another program ("rtmp"). getGroupCallStreams and getGroupCallStreamSegment
+  fetch the parts: Ogg Opus, or MP4 for the latter.
 - TDLib tells of the people one after the other when you come in, and says
   loaded_all_participants only after loadGroupCallParticipants found no more.
 - GStreamer's receiver stops for good when anything behind it fails, and still
@@ -207,8 +208,9 @@ the window: these open in the browser or need Telegram's own app.
   the server tell each other, voicechat.py what becomes of it, voicewindow.py
   and voicepages.py what you see. Tested with three of our own and with
   Chromium's WebRTC, through a stand-in for Telegram's server
-  (tests/standin_sfu.py). Not tested: with Telegram's real server. Left out of
-  them: pictures, and those that come as one stream.
+  (tests/standin_sfu.py), with Linda in a hidden Sona, and with Orca on the
+  desktop of Fedora 45. Not tested: with Telegram's real server. Left out of
+  them: pictures, and those that come as one stream, which are next.
 - From Unigram, and not here: recording video messages, drawing on photos,
   making stickers, themes and other looks, QR code login, pictures in calls
   and voice chats, group calls without a group, gifts and paid things, mini

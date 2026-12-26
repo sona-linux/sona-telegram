@@ -436,8 +436,9 @@ What it does not have
 ---------------------
 
 - Not yet: video in calls and voice chats. Live streams that somebody
-  sends with another program (mostly with a picture), and voice chats with
-  so many listeners that Telegram makes one stream of all voices. The
+  sends with another program (mostly with a picture), and those with so
+  many listeners that Telegram makes one stream of all voices: in a
+  channel from about 30 listeners on, in a group from about 1000. The
   program says so when you come to one.
 - Of stories: a video can't be posted from here, and live streams need
   one of Telegram's own programs.
