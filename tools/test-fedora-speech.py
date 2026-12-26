@@ -4,7 +4,7 @@ with Orca, by keyboard, and what is heard written down.
 
     python3 tools/test-fedora-speech.py --rpm sona-telegram-2.0.0-1.noarch.rpm
                                         [--release 45] [--iso FILE] [--keep]
-                                        [--parts login,chats,pages,away,accounts,calls,talk]
+                                        [--parts login,chats,pages,away,accounts,calls,talk,voice]
 
 To listen again and again without starting the machine every time:
 
@@ -23,8 +23,8 @@ Nothing appears on this computer's screen, and nothing sounds. Then:
   4. The same with the stand-in Telegram (tests/standin_td.py): logging
      in, the chats, reading and writing messages, a new message, menus,
      folders, the search, the settings, closing the window and hearing a
-     message after that, a second account, and calls. The last one is a call
-     with its real sound, where each side has to hear the other.
+     message after that, a second account, calls and a voice chat. The last
+     two are with real sound, where each side has to hear the other.
 
 At every step the keys are typed on the machine's own keyboard, its sound
 card is recorded (QEMU's wavcapture), and whisper turns the recording into
@@ -60,6 +60,7 @@ fedora = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(fedora)
 say, fail = fedora.say, fedora.fail
 
+ALICE, CLUB = 2, -100       # in the made-up world (tests/standin_world.py)
 LIVE = "https://dl.fedoraproject.org/pub/fedora/linux/releases/%s/Workstation/x86_64/iso/"
 DOWNLOAD = "https://download.fedoraproject.org/pub/fedora/linux/releases/%s/Workstation/x86_64/iso/"
 MODEL = "ggml-small.en-q5_1.bin"
@@ -452,7 +453,7 @@ class MadeUp:
 
     def __init__(self, m, version, name, keep=False, real_sound=False):
         """keep: it runs already, from the part before. real_sound: of
-        calls, which are made up without that."""
+        calls and voice chats, which are made up without that."""
         self.m = m
         self.inbox = "/home/liveuser/%s-inject.json" % name
         self.said = "/home/liveuser/%s-said.log" % name
@@ -461,6 +462,7 @@ class MadeUp:
         self.environment = " ".join("--setenv=" + x for x in (
             "SONA_TELEGRAM_TD_STANDIN=%s/standin_td.py" % tests,
             "SONA_TELEGRAM_CALL_STANDIN=" + ("" if real_sound else tests + "/standin_engine.py"),
+            "STANDIN_PEOPLE=" + ("yes" if real_sound else ""),
             "SONA_TELEGRAM_API=%s/made-up-api.json" % tests,
             "SONA_TELEGRAM_TEST_LOG=" + self.said, "STANDIN_INJECT=" + self.inbox,
             "STANDIN_LOG=" + self.asked,
@@ -657,25 +659,51 @@ def stays_awake(m, w, wanted, when):
             w.problems.append((when, ["awake: %s" % wanted], "awake: %s" % asked))
 
 
-def talk(m, w, version):
-    """A call with its real sound: the program's own engine, the desktop's
-    sound system, and tests/friend.py at the other side, a program of its
-    own in the same machine. Each says a sentence, over and over."""
-    theirs, mine = "This is Alice. Can you hear me?", "The weather in Texas is very nice today."
-    for name, words in (("theirs", theirs), ("mine", mine)):
+def two_voices(m):
+    """What each side says, over and over; yours goes into a microphone.
+    The machine has none: so it is one that hears what is played to
+    "mouth"."""
+    for name, words in (("theirs", "This is Alice. Can you hear me?"),
+                        ("mine", "The weather in Texas is very nice today.")):
         wav = os.path.join(m.dir, name + ".wav")
         subprocess.run(["espeak-ng", "-v", "en-us", "-s", "140", "-w", wav + ".raw.wav", words], check=True)
         subprocess.run(["sox", wav + ".raw.wav", "-r", "48000", "-c", "1", "-b", "16", wav, "pad", "0", "1.5"], check=True)
         m.copy_in(wav)
     m.run("chown liveuser: /home/liveuser/*.wav")
-    # A microphone that hears what is played to "mouth". The machine has none.
     m.run(m.person("sh -c " + shlex.quote(
+        "pactl list short sinks | grep -q mouth && exit; "
         "speaker=$(pactl get-default-sink); pactl load-module module-null-sink sink_name=mouth; "
         "pactl load-module module-remap-source master=mouth.monitor source_name=desk "
         "source_properties=device.description=Desk; pactl set-default-sink $speaker; "
         "pactl set-default-source desk; pactl info | grep Default")))
     m.run(m.person("systemd-run --user --quiet --collect --unit=mouth sh -c " + shlex.quote(
         "while :; do paplay --device=mouth /home/liveuser/mine.wav; done")))
+
+
+def the_other_side(m, p, program, more=""):
+    """tests/friend.py or tests/people.py, in the same machine."""
+    m.run(m.person("systemd-run --user --quiet --collect --unit=friend sh -c " + shlex.quote(
+        "exec python3 %s/%s.py %s %s %s --says /home/liveuser/theirs.wav --hears /home/liveuser/heard.wav "
+        "> /home/liveuser/friend.log 2>&1" % (p.tests, program, p.asked, p.inbox, more))))
+
+
+def they_heard(m, w):
+    """Ends the other side. What it heard should be what you say."""
+    m.run(m.person("systemctl --user stop friend mouth"), check=False)
+    m.run("cat /home/liveuser/friend.log; ls -la /home/liveuser/heard.wav")
+    heard = os.path.join(m.dir, "heard.wav")
+    m.copy_out("/home/liveuser/heard.wav", heard)
+    words = w.ears.words(heard)
+    say("the other side heard: " + (words or "(nothing)"))
+    if "texas" not in plain(words) and "weather" not in plain(words):
+        w.problems.append(("the other side hears what you say", ["weather in Texas"], words))
+
+
+def talk(m, w, version):
+    """A call with its real sound: the program's own engine, the desktop's
+    sound system, and tests/friend.py at the other side, a program of its
+    own in the same machine."""
+    two_voices(m)
     p = MadeUp(m, version, "talk", real_sound=True)
     p.launch()
     p.log_in()
@@ -683,22 +711,50 @@ def talk(m, w, version):
     time.sleep(12)
     m.key("alt+y")
     time.sleep(1)
-    m.run(m.person("systemd-run --user --quiet --collect --unit=friend sh -c " + shlex.quote(
-        "exec python3 %s/friend.py %s %s 1 --calls --says /home/liveuser/theirs.wav --hears /home/liveuser/heard.wav "
-        "> /home/liveuser/friend.log 2>&1" % (p.tests, p.asked, p.inbox))))
+    the_other_side(m, p, "friend", "1 --calls")
     time.sleep(12)
     w.step("you hear what the friend says", lambda: time.sleep(9), [("can you hear me", "you hear me")], longest=3)
     stays_awake(m, w, True, "in a call")
     w.step("Alt+N hangs up", lambda: m.key("alt+n"), [("the call took", "call took")], longest=15)
     stays_awake(m, w, False, "after it")
-    m.run(m.person("systemctl --user stop friend mouth"), check=False)
-    m.run("cat /home/liveuser/friend.log; ls -la /home/liveuser/heard.wav")
-    heard = os.path.join(m.dir, "heard.wav")
-    m.copy_out("/home/liveuser/heard.wav", heard)
-    words = w.ears.words(heard)
-    say("the friend heard: " + (words or "(nothing)"))
-    if "texas" not in plain(words) and "weather" not in plain(words):
-        w.problems.append(("the friend hears what you say", ["weather in Texas"], words))
+    they_heard(m, w)
+    p.log()
+
+
+def voice(m, w, version):
+    """A voice chat with its real sound: tests/people.py is Telegram's
+    server, and Alice, who is there already."""
+    two_voices(m)
+    p = MadeUp(m, version, "voice", real_sound=True)
+    p.launch()
+    p.log_in()
+    time.sleep(3)
+    p.inject(**{"@type": "standinVoice", "what": "starts", "chat_id": CLUB, "people": [ALICE]})
+    the_other_side(m, p, "people", str(CLUB))
+    time.sleep(6)
+    w.step("the group in the list says that there is a voice chat",
+           lambda: (m.key("Down"), time.sleep(3), m.key("Up")), [("voice chat now", "chat now")])
+    w.step("Alt+Shift+C: you are in, with the microphone off", lambda: m.key("alt+shift+c"),
+           [("you are in",), ("2 people", "two people"), ("microphone is off", "microphone off")], longest=25)
+    w.step("you hear what Alice says", lambda: time.sleep(9), [("can you hear me", "you hear me")], longest=3)
+    stays_awake(m, w, True, "in a voice chat")
+    w.step("Tab, Tab, Tab: the people", lambda: (m.key("Tab"), time.sleep(1), m.key("Tab"), time.sleep(1), m.key("Tab")),
+           [("microphone off", "microphone of")], longest=15)
+    # She talks all the time: from here on, only Orca is to be heard.
+    w.step("Down: Alice; the menu of her row, Mute for me", lambda: (
+        m.key("Down"), time.sleep(3), m.key("Return"), time.sleep(3), m.key("Return")),
+           [("mute for me",), ("don't hear", "do not hear")], longest=20)
+    w.step("F2: who speaks", lambda: m.key("F2"), [("alice", "example"), ("speaks now", "speaks"),
+                                                   ("microphone is off", "microphone off")], longest=15)
+    w.step("Alt+A: your microphone is on", lambda: m.key("alt+a"), [("microphone on",)], longest=12)
+    time.sleep(12)
+    w.step("nothing is said while you are on her, though she starts and stops all the time", lambda: time.sleep(8), [],
+           never=["alice", "speaks"], longest=3)
+    w.step("Alt+A: your microphone is off", lambda: m.key("alt+a"), [("microphone off", "microphone of")], longest=12)
+    w.step("Escape: the chats, and it goes on", lambda: m.key("Escape"), [("book club",)], longest=15)
+    w.step("Alt+N leaves", lambda: m.key("alt+n"), [("you left", "left the voice")], longest=15)
+    stays_awake(m, w, False, "after it")
+    they_heard(m, w)
     p.log()
 
 
@@ -717,7 +773,7 @@ def away(m, w, version):
 
 
 PARTS = {"orca": orca_on, "first": first_start, "login": login, "chats": chats, "pages": pages, "away": away,
-         "accounts": accounts, "calls": calls, "talk": talk}
+         "accounts": accounts, "calls": calls, "talk": talk, "voice": voice}
 
 
 def prepare(m, rpm):
