@@ -138,7 +138,7 @@ class Stream(Voices):
         self.end = 0                    # the pipeline's time at which there is no more sound
         self.first = 0, 0               # one of its times, and which one that is for Telegram
         self.reached = self.got = 0.0   # when Telegram answered last, and when there was a part
-        self.sends = True
+        self.sends = None if film else True     # whether there is anything to hear; that is not known yet
         self.decoder = None
         self.sound = None               # the Heard of a film
         self.cant = False               # it can't be decoded here, and that was said

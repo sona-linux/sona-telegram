@@ -58,7 +58,7 @@ class CallPages:
         self.call_words.set_text(part.row_words(now))
         # The new one first: Tab comes to it when the other one goes.
         for b, on in ((self.call_answer, True), (self.call_mute, False)) if rings else (
-                (self.call_mute, True), (self.call_answer, False)):
+                (self.call_mute, bool(part.mute_words(now))), (self.call_answer, False)):
             b.set_visible(on)
         for b, words in ((self.call_mute, part.mute_words(now)), (self.call_end, part.end_words(now)),
                          (self.call_go, "Go to the " + part.what(now))):

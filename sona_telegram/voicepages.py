@@ -10,10 +10,13 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk  # noqa: E402
 
 from . import keys, menus, shared, wording  # noqa: E402
-from .widgets import button, describe, icon_button  # noqa: E402
+from .dialogs import OK  # noqa: E402
+from .widgets import button, describe, icon_button, label  # noqa: E402
 
 AHEAD = 8               # days: how far ahead one can be planned
 LONGEST_TITLE = 64      # letters
+NEW_KEY = 2             # a button
+PROGRAM = "Server and key for the program that sends..."
 
 
 def choose_speaker(window, account, chat_id, then, again=False):
@@ -44,6 +47,45 @@ def choose_speaker(window, account, chat_id, then, again=False):
                                     "default_participant_id": speaker}, lambda _r: None)
             then(speaker)
     account.client.request({"@type": "getVideoChatAvailableParticipants", "chat_id": chat_id}, got)
+
+
+def program_words(win, account, chat_id, ok=None, then=None):
+    """What another program has to know to send a live stream to a chat. ok:
+    the button that goes on from there, to then()."""
+    def show(told):
+        if told.get("@type") == "error":
+            win.announce(wording.error_words(told))
+            return
+        d, box = win.new_dialog("For the program that sends", ok, "_Cancel" if ok else "_Close")
+        box.pack_start(label("OBS, for example, asks for these two in its settings, under Stream. Keep the key to "
+                             "yourself: who has it can send here."), False, False, 0)
+        for name, field in (("Server", "url"), ("Stream key", "stream_key")):
+            w = Gtk.Entry()
+            w.set_text(told.get(field) or "")
+            w.set_editable(False)
+            w.set_hexpand(True)
+            w.get_accessible().set_name(name)
+            line = Gtk.Box(spacing=8)
+            line.pack_start(label(name + ":", wrap=False), False, False, 0)
+            line.pack_start(w, True, True, 0)
+            line.pack_start(button("Copy the " + wording.small(name), lambda w=w, name=name: (
+                win.copy(w.get_text()), win.announce(name + " copied."))), False, False, 0)
+            box.pack_start(line, False, False, 0)
+        if (account.model.my_status(chat_id)).get("@type") == "chatMemberStatusCreator":
+            d.add_button("_Make a new key", NEW_KEY)
+        d.show_all()
+        answer = win.answer_of(d)
+        d.destroy()
+        if answer == NEW_KEY:
+            if win.question("Make a new key?", "The one from before does not work any more then.",
+                            (("_Make a new key", 1),)):
+                get("replaceVideoChatRtmpUrl")
+        elif answer == OK and then:
+            then()
+
+    def get(kind):
+        account.client.request({"@type": kind, "chat_id": chat_id}, show)
+    get("getVideoChatRtmpUrl")
 
 
 class VoicePages:
@@ -198,13 +240,9 @@ class VoicePages:
                      lambda told: self.enter_voice(chat_id, told, invite))
 
     def enter_voice(self, chat_id, told, invite=""):
-        what, account = self.model.voice_words(chat_id), self.app.account
+        account = self.app.account
         if told.get("scheduled_start_date"):
             menus.popup(self.planned_menu(chat_id, told), self.get_focus() or self.outer)
-            return
-        if told.get("is_rtmp_stream"):
-            self.announce("This %s is sent by another program, mostly with a picture. Sona Telegram can't play that "
-                          "yet." % what)
             return
         lacks = self.app.voice.lacking()
         if lacks:
@@ -216,7 +254,15 @@ class VoicePages:
         def enter(speaker):
             if self.app.going_on() is None:     # (nobody has called you meanwhile)
                 self.app.voice.begin(account, chat_id, told["id"], speaker, invite)
-        choose_speaker(self, account, chat_id, enter)
+        self.choose_place(account, chat_id, told.get("is_rtmp_stream"), enter)
+
+    def choose_place(self, account, chat_id, film, then):
+        """As whom you are there. When another program sends, nobody sees or
+        hears you anyway."""
+        if film:
+            then(None)
+        else:
+            choose_speaker(self, account, chat_id, then)
 
     def leaves_others(self, ok):
         """Before you join a voice chat, or call somebody: whether you are
@@ -240,7 +286,10 @@ class VoicePages:
             ("text", "title", "Title", "", "Not needed. Without it, it is called like the %s." % self.model.kind(
                 chat_id)),
             ("check", "later", "Plan it for later", False, "You choose the day and the time then, and everybody can "
-             "see it.")], "_Start", "You come in with your microphone off.")
+             "see it."),
+            ("check", "program", "Send with another program, like OBS", False, "Everybody hears and sees what that "
+             "program sends, and nobody can speak. Next you see what it has to know.")],
+            "_Start", "You come in with your microphone off.")
         if got is None:
             return
         when = 0
@@ -258,10 +307,16 @@ class VoicePages:
             if when:
                 self.announce("Planned for %s." % wording.time_words(when))
                 return
-            choose_speaker(self, account, chat_id, lambda speaker: self.app.going_on() is None and (
+            self.choose_place(account, chat_id, got["program"], lambda speaker: self.app.going_on() is None and (
                 self.app.voice.begin(account, chat_id, result["id"], speaker)))
-        self.ask({"@type": "createVideoChat", "chat_id": chat_id, "title": got["title"].strip()[:LONGEST_TITLE],
-                  "start_date": when, "is_rtmp_stream": False}, made)
+
+        def make():
+            self.ask({"@type": "createVideoChat", "chat_id": chat_id, "title": got["title"].strip()[:LONGEST_TITLE],
+                      "start_date": when, "is_rtmp_stream": got["program"]}, made)
+        if got["program"] and not when:
+            program_words(self, account, chat_id, "_Start", make)
+        else:
+            make()
 
     def planned_menu(self, chat_id, told):
         """What you can do about one that is planned."""
@@ -290,4 +345,5 @@ class VoicePages:
             shared.public_link(self.model.group_of(chat_id).get("usernames")) and ("Copy its link", lambda: self.ask(
                 dict(call, **{"@type": "getVideoChatInviteLink", "can_self_unmute": False}),
                 lambda r: self.copy(r.get("url") or ""), done="Link copied.")),
+            runs and told.get("is_rtmp_stream") and (PROGRAM, lambda: program_words(self, self.app.account, chat_id)),
             runs and ("Start it now", start), runs and ("Its title...", rename), runs and ("Call it off...", call_off)]
