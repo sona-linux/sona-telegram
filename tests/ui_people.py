@@ -103,7 +103,7 @@ def alone(r):
     r.tab_to("button|Make the group")
     r.key("Return")
     r.requested("createNewBasicGroupChat", lambda q: q["title"] == "Only me" and q["user_ids"] == [], "nobody has to")
-    r.expect("FOCUS list|Messages in Only me", "it is open")
+    r.expect("FOCUS list|Only me", "it is open")
 
 
 def stranger(r):
@@ -111,7 +111,7 @@ def stranger(r):
     r.key("ctrl+9")
     r.expect("FOCUS list item|Dave Stranger", "Control+9: the archive, with a stranger")
     r.key("Return")
-    r.expect("FOCUS list|Messages in Dave Stranger", "their chat")
+    r.expect("FOCUS list|Dave Stranger", "their chat")
     r.expect("FOCUS list item|", "with a message")
     r.press_to("shift+Tab", "button|Add to contacts")
     r.key("space")
@@ -125,7 +125,7 @@ def stranger(r):
 def links(r):
     """tg: and t.me links, given to the program that is running."""
     r.program("tg://resolve?domain=erin_public").wait(driver.TIMEOUT)
-    r.expect("FOCUS list|Messages in Erin Public", "a tg: link opens in the window that is there")
+    r.expect("FOCUS list|Erin Public", "a tg: link opens in the window that is there")
     r.key("alt+t")
     r.expect("SAY Erin Public", "the chat it names")
     r.program("https://t.me/+JoinMe123").wait(driver.TIMEOUT)

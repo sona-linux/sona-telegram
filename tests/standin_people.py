@@ -42,7 +42,7 @@ class People:
     def do_getUserFullInfo(self, q):
         uid = q["user_id"]
         self.do_getUser(q)
-        full = {"@type": "userFullInfo", "can_be_called": uid != world.BOT, "gift_settings": {
+        full = {"@type": "userFullInfo", "can_be_called": uid != world.BOT, "supports_video_calls": uid != world.BOT, "gift_settings": {
             "@type": "giftSettings", "accepted_gift_types": {"@type": "acceptedGiftTypes"}},
             "group_in_common_count": len(self.shared_groups(uid)) if uid != world.ME else 0,
             "bio": world.text({ALICE: "Reads a lot. Loves long novels.", world.ME: self.bio}.get(uid, "")),

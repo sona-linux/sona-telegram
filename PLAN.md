@@ -39,8 +39,8 @@ Done when a person who knows Unigram finds everything where it is there:
 - Two panes side by side, one when the window is narrow. Left, in Tab order:
   menu, Search, New message, chat folders, the chats (Archived chats first),
   Chats and Settings at the bottom. Right: the chat's name (opens its
-  profile), call, search, more; pinned message; the messages; Attach, the
-  message box, emoji, Send or Record.
+  profile), call, video call, search, actions; pinned message; the messages;
+  the message box, Attach file, emoji, Send or Record, More to send.
 - The menu key or Shift+F10 opens the menu of a chat, a message, a folder or
   a member, with Unigram's entries.
 - Unigram's keys, and UnigramPlus's.
@@ -203,6 +203,8 @@ the window: these open in the browser or need Telegram's own app.
   (tests/browser), by keyboard, and on the desktop of Fedora 45 with Orca,
   where two programs talked with real sound and both were understood. Not
   tested: with one of Telegram's own programs, and through its real relays.
+  Pictures in calls are VP8, from the camera; tested between two of our own
+  and with Chromium in both roles, not with a camera and a person.
   Voice chats of groups, and live streams of channels, are there with version
   2.4.0, the third step. voiceengine.py is the sound, voicesetup.py what we and
   the server tell each other, voicechat.py what becomes of it, voicewindow.py
@@ -212,6 +214,6 @@ the window: these open in the browser or need Telegram's own app.
   desktop of Fedora 45. Not tested: with Telegram's real server. Left out of
   them: pictures, and those that come as one stream, which are next.
 - From Unigram, and not here: recording video messages, drawing on photos,
-  making stickers, themes and other looks, QR code login, pictures in calls
-  and voice chats, group calls without a group, gifts and paid things, mini
+  making stickers, themes and other looks, QR code login, pictures in
+  voice chats, group calls without a group, gifts and paid things, mini
   apps, topics of a bot's chat, business tools.

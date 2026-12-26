@@ -371,7 +371,7 @@ class App(Gtk.Application):
 
     def use_sound(self, what, name):
         """Another "microphone" or "speaker", for calls and voice chats,
-        from now on."""
+        or "camera", from now on."""
         self.settings[what] = name
         for part in self.talks:
             part.use(what, name)

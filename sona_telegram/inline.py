@@ -103,7 +103,7 @@ class InlineBots:
 
     # ----- without knowing their names -----
     def choose_inline(self):
-        """Attach, With a bot's help: the bots you used, and well known
+        """More to send, With a bot's help: the bots you used, and well known
         ones. What is in the box already is what it looks for."""
         if not self.may_write():
             return

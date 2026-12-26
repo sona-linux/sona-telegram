@@ -85,7 +85,7 @@ def apart(r):
         "text"] == "Half a sentence"), "what you were writing is kept")
     r.requested("closeChat", of(1, lambda q: q["chat_id"] == ALICE), "and the chat is closed")
     r.open_chat("Alice Example")
-    r.on("list item|Send it to me, please. Received", "the same person there: other messages")
+    r.on("list item|Send it to me, please. ", "the same person there: other messages")
     r.key("Home", "Down")
     r.expect("FOCUS list item|Is the report ready?", "and only those")
     r.to_box()

@@ -17,7 +17,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk  # noqa: E402
 
 from . import keys, menus, shared, wording  # noqa: E402
-from .callwindow import PAUSE, sound_menu  # noqa: E402
+from .callwindow import PAUSE, device_menu  # noqa: E402
 from .dialogs import Dialogs  # noqa: E402
 from .pages import PageList  # noqa: E402
 from .voicechat import USUAL, may_speak, person_words  # noqa: E402
@@ -244,7 +244,7 @@ class VoiceWindow(Stops, Dialogs, Gtk.Window):
         self.announce(self.voice.all_words(self.chat))
 
     def sound(self):
-        menus.popup(sound_menu(self.voice.app), self.sound_button)
+        menus.popup(device_menu(self.voice.app), self.sound_button)
 
     def help(self):
         self.text_dialog("Keys", keys.HELP_VOICE)

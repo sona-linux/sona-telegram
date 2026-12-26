@@ -344,6 +344,7 @@ DEFAULTS = {
     "ring": True,               # when somebody calls
     "microphone": "",           # for calls: its name; empty: the usual one
     "speaker": "",
+    "camera": "",
     "clean_sound": True,        # echo and noise are taken out of what the microphone hears
     "voice_people": True,       # in a small voice chat: who comes and goes is said
     "voice_messages": True,     # ... and what people write there

@@ -659,8 +659,8 @@ class Run:
         self.key("space")
 
     def options(self, *names):
-        """An entry of More options, the button by the chat's name."""
-        self.tab_to("button|More options", back=True)
+        """An entry of Actions menu, the button by the chat's name."""
+        self.tab_to("button|Actions menu", back=True)
         self.choose(*names, key="space")
 
     def sure(self, name):
@@ -689,8 +689,8 @@ class Run:
         start = len(self.lines())
         self.key("Return")
         self.expect("FOCUS list item|", "opened %s, a message has the keyboard" % name)
-        wrong = [x for x in self.lines()[start:] if x.startswith("FOCUS list|Messages in ")
-                 and x.split(" in ", 1)[1] != name.split(",")[0]]
+        wrong = [x for x in self.lines()[start:] if x.startswith("FOCUS list|")
+                 and x.split("|", 1)[1] != name.split(",")[0]]
         if wrong:
             fail("another chat opened, not %s: %s" % (name, wrong))
 

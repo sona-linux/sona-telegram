@@ -73,7 +73,7 @@ def a_link_meanwhile(r):
     r.type("2468")
     r.key("Return")
     r.expect("PAGE main", "unlocked")
-    r.expect("FOCUS list|Messages in Sona News", "the link opens then")
+    r.expect("FOCUS list|Sona News", "the link opens then")
     r.expect("FOCUS list item|", "at a message")
 
 

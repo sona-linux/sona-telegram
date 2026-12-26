@@ -123,12 +123,16 @@ class Audio:
         rtc.set_property("latency", self.LATENCY)
         self.pipe.add(rtc)
         self.way_out = rtc.request_pad_simple("sink_%u")
+        self.more_places()
         rtc.connect("pad-added", self.pad_added)
         rtc.connect("notify::connection-state", lambda *_a: self.soon(self.look))
         self.look_for_sound()
         self.loud()
         self.speak(self.usual("pulsesrc", self.microphone))
         self.pipe.set_state(Gst.State.READY)
+
+    def more_places(self):
+        """What else goes through webrtcbin, before it begins."""
 
     def look(self):
         """How it is with the way to the other side."""

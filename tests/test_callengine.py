@@ -16,6 +16,7 @@ import sys
 import time
 import unittest
 import weakref
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -30,6 +31,7 @@ from standin_relay import Relay  # noqa: E402
 
 TONE = "audiotestsrc is-live=true freq=440 volume=0.5"
 EAR = "level interval=100000000 ! fakesink sync=true"
+RED = "videotestsrc is-live=true pattern=red ! video/x-raw,width=640,height=480,framerate=30/1"
 QUIET, LOUD = -60, -30          # decibels
 TAG = bytes(range(16))
 
@@ -70,6 +72,9 @@ class Side:
             self.loudness = s.get_value("rms")[0]
             self.loudest = max(self.loudest, self.loudness)
 
+    def pictures(self):
+        return [value for what, value in self.heard if what == "picture"]
+
     def states(self):
         return [value for what, value in self.heard if what == "state"]
 
@@ -78,7 +83,7 @@ class Side:
 @unittest.skipUnless(address(), "this computer has no network address")
 class CallTest(unittest.TestCase):
     def setUp(self):
-        for name, value in (("SOURCE", TONE), ("SINK", EAR)):
+        for name, value in (("SOURCE", TONE), ("SINK", EAR), ("CAMERA", RED)):
             os.environ["SONA_TELEGRAM_CALL_" + name] = value
             self.addCleanup(os.environ.pop, "SONA_TELEGRAM_CALL_" + name)
         self.lost = lambda side, packet: False      # which packets don't arrive
@@ -112,6 +117,10 @@ class CallTest(unittest.TestCase):
         GLib.source_remove(clock)
         self.assertTrue(check(), "%s. The caller: %s, the other: %s" % (what, self.caller.heard, self.called.heard))
 
+    def wait(self, seconds):
+        end = time.monotonic() + seconds
+        self.until(lambda: time.monotonic() > end, "time stands still")
+
     def connected(self):
         self.until(lambda: "connected" in self.caller.states() and "connected" in self.called.states(),
                    "they did not find each other")
@@ -136,12 +145,161 @@ class CallTest(unittest.TestCase):
         self.until(lambda: self.caller.loudness > LOUD, "it stayed off")
         self.assertEqual(self.caller.heard[-1], ("muted", False))
 
+    def red(self, side):
+        """A new picture has come to this side, and it is the other one's."""
+        side.heard = [h for h in side.heard if h[0] != "picture"]
+        side.engine.changed = lambda *what: side.heard.append(what)
+        self.until(side.pictures, "no picture came")
+        width, height, row, data = side.pictures()[-1]
+        self.assertEqual((width, height, row, len(data)), (640, 480, 2560, 2560 * 480))
+        blue, green, red = data[row * 240 + 1280:][:3]
+        self.assertTrue(red > 200 and max(blue, green) < 60, (red, green, blue))
+
+    @unittest.skipUnless(callengine.sees(), "parts of GStreamer for pictures are missing")
+    def test_pictures(self):
+        """A camera goes on in the middle of the call, then the other one;
+        off, and on again."""
+        self.call()
+        self.connected()
+        self.assertEqual(self.caller.pictures() + self.called.pictures(), [])
+        for side, other in ((self.caller, self.called), (self.called, self.caller)):
+            side.engine.show(True)
+            self.red(other)
+            self.until(lambda other=other: ("their camera", True) in other.heard, "it is not said")
+        side.engine.show(False)
+        self.assertIsNone(side.engine.camera_part, "the camera is still open")
+        self.until(lambda: other.heard[-1] == ("their camera", False) or ("their camera", False) in other.heard[-3:],
+                   "that it is off is not said")
+        side.engine.show(True)
+        self.red(other)
+        self.red(side)
+        self.assertGreater(min(self.caller.loudness, self.called.loudness), LOUD)
+        self.assertEqual(self.caller.states() + self.called.states(), ["connecting", "connected"] * 2)
+
+    @unittest.skipUnless(callengine.sees(), "parts of GStreamer for pictures are missing")
+    def test_a_camera_late_in_the_call(self):
+        """It does not make up for the time that it was off."""
+        self.call()
+        self.connected()
+        self.wait(3)
+        self.caller.engine.show(True)
+        self.red(self.called)
+        self.wait(1.5)
+        self.assertTrue(15 < len(self.called.pictures()) < 60, len(self.called.pictures()))
+
+    @unittest.skipUnless(callengine.sees(), "parts of GStreamer for pictures are missing")
+    def test_what_the_line_carries(self):
+        """All of the picture on a good line; less when packets are lost or
+        late, and all of it again."""
+        os.environ["SONA_TELEGRAM_CALL_CAMERA"] = RED.replace("640", "1920").replace("480", "1080")
+        self.call()
+        self.connected()
+        engine, sizes = self.caller.engine, []
+        self.called.engine.changed = lambda what, value: what == "picture" and sizes.append(value[:2])
+        with mock.patch.object(engine, "line"):         # what the real line says is not asked here
+            engine.show(True)
+            self.until(lambda: sizes, "no picture came")
+            for lost, trip, size in ((0, .05, (1920, 1080)), (.5, .05, (427, 240)), (0, .05, (1920, 1080)),
+                                     (0, .9, (427, 240))):
+                for _ in range(20):
+                    engine.carry(lost, trip)
+                self.until(lambda size=size: sizes[-1:] == [size], "the picture is not %s but" % (size,))
+                self.assertEqual(engine.bits, callengine.MOST if size[0] == 1920 else callengine.LEAST)
+
+    @unittest.skipUnless(callengine.sees(), "parts of GStreamer for pictures are missing")
+    def test_the_line_is_asked(self):
+        """What the other side reports comes, and once each."""
+        self.call()
+        self.connected()
+        with mock.patch.object(self.caller.engine, "carry") as carry:
+            self.caller.engine.show(True)
+            self.until(lambda: carry.call_count > 1, "no reports")
+        for (lost, trip), _names in carry.call_args_list:
+            self.assertTrue(0 <= lost < .1 and 0 <= trip < 1, (lost, trip))
+
+    @unittest.skipUnless(callengine.sees(), "parts of GStreamer for pictures are missing")
+    def test_other_numbers(self):
+        """Telegram's programs take a new number for each time the camera is
+        on, and have their own for VP8."""
+        self.call()
+        self.connected()
+        engine = self.called.engine
+        for ssrc, vp8 in ((70001, 100), (70003, 35)):
+            with self.subTest(vp8=vp8):
+                engine.show(False)
+                engine.picture_out.send_event(Gst.Event.new_stream_start("another"))
+                engine.picture_out.send_event(Gst.Event.new_caps(Gst.Caps.from_string(
+                    callengine.VP8 + ",payload=%d,ssrc=(uint)%d" % (vp8, ssrc))))
+                with mock.patch.object(callsetup, "VP8", vp8):
+                    engine.agreement.picture = ssrc
+                    engine.show(True)
+                    self.red(self.caller)
+
+    @unittest.skipUnless(callengine.sees(), "parts of GStreamer for pictures are missing")
+    def test_no_picture(self):
+        """A camera that breaks, and a program that takes no pictures: the
+        call goes on without."""
+        os.environ["SONA_TELEGRAM_CALL_CAMERA"] = RED + " ! identity error-after=20"
+        self.call()
+        self.connected()
+        self.caller.engine.show(True)
+        self.until(lambda: "no camera" in [what for what, _words in self.caller.heard], "nobody says it")
+        self.assertIsNone(self.caller.engine.camera_part)
+        self.caller.engine.agreement.sees = False
+        self.called.engine.show(True)
+        self.until(lambda: "no camera" in [what for what, _words in self.called.heard], "nobody says it")
+        self.assertIsNone(self.called.engine.camera_part, "the camera was opened for nobody")
+        self.assertGreater(min(self.caller.loudness, self.called.loudness), LOUD)
+
+    def other_packets(self, pictures):
+        """What was not agreed on comes too: a tone of a telephone, another
+        sound or picture, and what the other side sends itself."""
+        sent, inside, coders = [], [], []
+
+        def more(pad, info):
+            data = info.get_buffer().extract_dup(0, info.get_buffer().get_size())
+            if not inside and data[1] & 0x7F == callsetup.OPUS and "connected" in self.called.states():
+                inside.append(True)
+                for kind, ssrc in ((126, 8), (13, 9), (0, 10), (77, 11), (100, 12), (111, self.called.engine.ssrc)):
+                    pad.get_peer().push(Gst.Buffer.new_wrapped(
+                        data[:1] + bytes([kind]) + data[2:8] + struct.pack("!I", ssrc) + data[12:]))
+                    sent.append(kind)
+                inside.clear()
+            return Gst.PadProbeReturn.OK
+
+        def tune(kind, part):
+            if kind == "srtpenc" and not coders:        # the caller's
+                coders.append(part)
+                part.get_static_pad("rtp_sink_0").add_probe(Gst.PadProbeType.BUFFER, more)
+        self.call(tune=tune)
+        self.connected()
+        if pictures:
+            self.caller.engine.show(True)
+            self.red(self.called)
+        before = len(sent)
+        self.until(lambda: len(sent) > before + 600, "nothing was sent")
+        self.called.loudness = -700
+        self.until(lambda: self.called.loudness > LOUD, "nothing is heard any more")
+        if pictures:
+            self.red(self.called)
+        self.assertEqual(self.called.states(), ["connecting", "connected"])
+
+    def test_other_packets(self):
+        self.other_packets(False)
+
+    @unittest.skipUnless(callengine.sees(), "parts of GStreamer for pictures are missing")
+    def test_other_packets_beside_a_picture(self):
+        self.other_packets(True)
+
     def test_nothing_is_left(self):
         """What was made for a call is given back when it is over."""
         def talk():
-            """They hear each other, and hang up."""
+            """They hear each other, one is seen, and they hang up."""
             self.call(stop_later=False)
             self.connected()
+            if callengine.sees():
+                self.caller.engine.show(True)
+                self.red(self.called)
             engines = [side.engine for side in (self.caller, self.called)]
             for engine in engines:
                 engine.stop()

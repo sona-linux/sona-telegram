@@ -64,15 +64,17 @@ class ChatView:
                                     "The topics of this group.")
         self.call_button = icon_button("call-start-symbolic", "Call", lambda: self.call_chat(self.current_chat),
                                        keys.shortcut("call"))
+        self.video_button = icon_button("camera-web-symbolic", "Video call",
+                                        lambda: self.call_chat(self.current_chat, True), keys.shortcut("video_call"))
         self.search_button = icon_button("system-search-symbolic", "Search this chat", self.key_find,
                                          keys.shortcut("find"))
-        self.options_button = icon_button("view-more-symbolic", "More options", self.header_menu,
-                                          about="Everything you can do with this chat.")
+        self.options_button = icon_button("view-more-symbolic", "Actions menu", self.header_menu)
         head.pack_start(self.back_button, False, False, 0)
         head.pack_start(self.title_button, True, True, 0)
-        for b in (self.topics_button, self.call_button, self.voice_top(), self.search_button, self.options_button):
+        for b in (self.topics_button, self.call_button, self.video_button, self.voice_top(), self.search_button,
+                  self.options_button):
             head.pack_start(b, False, False, 0)
-        for b in (self.topics_button, self.call_button):
+        for b in (self.topics_button, self.call_button, self.video_button):
             b.set_no_show_all(True)
         box.pack_start(head, False, False, 0)
 
@@ -141,8 +143,7 @@ class ChatView:
                                       "Saves its photo or file in your Downloads folder."))
         self.call_again_button = put(button("Call them", lambda: self.call_chat(self.current_chat),
                                             keys.shortcut("call")))
-        self.more_button = put(button("Message options", self.message_options, "The menu key or Shift+F10",
-                                      "Everything you can do with the message."))
+        self.more_button = put(button("Message options", self.message_options, "The menu key or Shift+F10"))
         # What a bot put under the selected message.
         self.inline_buttons = Buttons("The message's own buttons")
         self.inline_buttons.set_no_show_all(True)
@@ -195,6 +196,7 @@ class ChatView:
                 "Opens the chat's info. Shortcut: %s." % keys.shortcut("chat_info"))
         self.topics_button.set_visible(self.model.is_forum(self.current_chat))
         self.call_button.set_visible(self.may_call(self.current_chat))
+        self.video_button.set_visible(self.may_video_call(self.current_chat))
         c = self.model.counts(self.current_chat)
         before = self.jump_buttons.usable()
         for b, field, what in ((self.mention_button, "unread_mention_count", "mention"),
@@ -337,7 +339,7 @@ class ChatView:
         self.search_bar.hide()
         self.target = target
         name, _status = self.title_of_chat()
-        self.message_list.get_accessible().set_name("Messages in " + name)
+        self.message_list.get_accessible().set_name(name)
         self.message_placeholder.set_text("Loading messages.")
         self.update_header()
         self.show_right("chat")

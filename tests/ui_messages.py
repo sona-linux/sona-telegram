@@ -15,8 +15,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import driver  # noqa: E402
 from standin_world import ALICE, BOB, CLUB, M  # noqa: E402
 
-VOICE = "FOCUS list item|Voice message, 7 seconds, not played. Received "
-LIST = "Forwarded from Bob Example. File: reading-list.txt, 2 kilobytes: The list for next month. Received "
+VOICE = "FOCUS list item|Voice message, 7 seconds, not played. "
+LIST = "Forwarded from Bob Example. File: reading-list.txt, 2 kilobytes: The list for next month. "
 
 
 def opening(r):
@@ -24,16 +24,16 @@ def opening(r):
     r.to_chat("Alice Example")
     r.key("Return")
     r.expect("PAGE chat", "Enter opens the chat")
-    r.expect("FOCUS list|Messages in Alice Example", "its messages, while they load")
+    r.expect("FOCUS list|Alice Example", "its messages, while they load")
     r.expect(VOICE, "the first unread message has the keyboard")
     r.requested("openChat", lambda q: q["chat_id"] == ALICE, "Telegram knows that the chat is open")
     r.requested("viewMessages", lambda q: q["chat_id"] == ALICE and M(14) in q["message_ids"], "it is marked read")
     r.key("Up")
     r.expect("FOCUS list item|Unread messages", "Up: the line before the new ones")
     r.key("Up")
-    r.expect("FOCUS list item|You, not seen: Replying to Alice Example. Bring the book! Sent ", "your own message")
+    r.expect("FOCUS list item|You: Replying to Alice Example. Bring the book! ", "your own message")
     r.key("Up")
-    r.expect("FOCUS list item|Great, see you Friday. Edited. Received ", "an edited message")
+    r.expect("FOCUS list item|Great, see you Friday. Edited. ", "an edited message")
     r.seen -= 1
     r.expect("Reactions: \U0001F44D 1, yours", "and its reactions")
     r.key("Home")
@@ -41,15 +41,15 @@ def opening(r):
     r.key("Up")
     r.expect("SAY This is the first message of the chat.", "Up: there is no older one")
     r.key("Down", "Down")
-    r.expect("FOCUS list item|You: Yes, I will be there. Sent ", "a message that they have seen")
+    r.expect("FOCUS list item|You: Yes, I will be there. ", "a message that they have seen")
     r.key("End")
     r.expect("FOCUS list item|" + LIST, "End: the newest, a file, and whose it is")
     forward = ["button|Reply|Shortcut: Enter.", "button|Newest message|Shortcut: Control+End.",
-               "button|Attach|", "text|Message", "button|Emoji, stickers and GIFs|", "button|Record a voice message|",
-               "button|Send options|", "button|Open menu", "text|Search", "button|New message", "page tab|All chats",
+               "text|Message", "button|Attach file|Attach file. Shortcut: Control+O.", "button|Emoji, stickers and GIFs|",
+               "button|Record a voice message|", "button|More to send|", "button|Send options|", "button|Open menu", "text|Search", "button|New message", "page tab|All chats",
                "list item|Alice Example", "button|Open chat", "button|Chat options", "page tab|Chats",
-               "button|Back to chats|", "button|Alice Example, last seen ", "button|Call|", "button|Search this chat|",
-               "button|More options|", "list item|" + LIST]
+               "button|Back to chats|", "button|Alice Example, last seen ", "button|Call|", "button|Video call|", "button|Search this chat|",
+               "button|Actions menu|Actions menu.", "list item|" + LIST]
     r.tab_order(forward)
 
 
@@ -99,7 +99,7 @@ def playing(r):
     r.key("Escape")
     r.expect("SAY Stopped.", "Escape stops it, and the chat stays")
     r.key("F2")
-    r.expect("SAY Voice message, 7 seconds. Received ", "F2 says the message again")
+    r.expect("SAY Voice message, 7 seconds. ", "F2 says the message again")
     with open(r.play_seconds, "w") as f:
         f.write("never")
     r.key("space")
@@ -128,7 +128,7 @@ def replying(r):
         and q["input_message_content"]["text"]["text"] == "Yes, Friday", "the reply goes to that message")
     r.expect("SAY Sent.", "sending is said")
     r.key("ctrl+End")
-    r.expect("FOCUS list item|You, not seen: Replying to Alice Example. Yes, Friday. Sent ", "Control+End: the reply")
+    r.expect("FOCUS list item|You: Replying to Alice Example. Yes, Friday. ", "Control+End: the reply")
     r.key("Left")
     r.expect("SAY Great, see you Friday. Edited.", "Left says what it replies to")
     r.twice("Left")
@@ -153,7 +153,7 @@ def replying(r):
 
 def editing(r):
     r.key("alt+2")
-    r.expect("FOCUS list item|You, not seen: Replying to Alice Example. Yes, Friday", "Alt+2: the last message")
+    r.expect("FOCUS list item|You: Replying to Alice Example. Yes, Friday", "Alt+2: the last message")
     r.key("BackSpace")
     r.expect("FOCUS text|Message, editing your message", "Backspace: editing your message")
     r.type(" at six")
@@ -173,7 +173,7 @@ def editing(r):
 
 def deleting(r):
     r.key("ctrl+End")
-    r.expect("FOCUS list item|You, not seen: Replying to Alice Example. Yes, Friday at six. Edited", "the newest")
+    r.expect("FOCUS list item|You: Replying to Alice Example. Yes, Friday at six. Edited", "the newest")
     r.key("Delete")
     r.expect("FOCUS button|Cancel", "Delete asks first, at Cancel")
     r.tab_to("button|Delete for me only")
@@ -218,7 +218,7 @@ def searching(r):
     r.type("book")
     r.key("Return")
     r.expect("SAY 2 messages found. F3 goes to the next.", "Enter finds")
-    r.expect("FOCUS list item|You, not seen: Replying to Alice Example. Bring the book!", "at the newest found")
+    r.expect("FOCUS list item|You: Replying to Alice Example. Bring the book!", "at the newest found")
     r.key("F3")
     r.expect("FOCUS list item|Hi Sam! Are you coming", "F3: the next older one")
     r.key("F3")

@@ -167,14 +167,14 @@ def answering(r):
     r.key("Escape")
     r.open_chat("Alice Example")
     r.key("ctrl+End")
-    r.expect("FOCUS list item|You, not seen: Replying to a story. Lovely", "the answer is in the chat")
+    r.expect("FOCUS list item|You: Replying to a story. Lovely", "the answer is in the chat")
     r.key("Left")
     r.expect("SAY Story from Alice Example. Photo: Our tree is up.", "Left says what the story was")
     r.twice("Left")
     r.expect("TITLE Stories from Alice Example", "twice: goes there")
     r.on(TREE, "at that story")
     r.key("Escape")
-    r.on("list item|You, not seen: Replying to a story. Lovely", "Escape: back in the chat")
+    r.on("list item|You: Replying to a story. Lovely", "Escape: back in the chat")
 
 
 def in_a_chat(r):

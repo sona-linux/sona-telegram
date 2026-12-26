@@ -22,7 +22,7 @@ def topics(r):
     r.key("Down")
     r.expect("FOCUS list item|Help, 3 new messages. Bob Example: That was it, thank you.", "one with new messages")
     r.key("Return")
-    r.expect("FOCUS list|Messages in Help", "Enter opens a topic")
+    r.expect("FOCUS list|Help", "Enter opens a topic")
     r.expect("FOCUS list item|Bob Example: My sound is gone.", "at its first new message")
     r.requested("getForumTopicHistory", lambda q: q["chat_id"] == USERS and q["forum_topic_id"] == HELP,
                 "only the messages of the topic")
@@ -54,12 +54,12 @@ def topics(r):
     r.expect("SAY Topics of Sona Users", "back to the topics")
     r.press_to("Down", "list item|Ideas, closed")
     r.key("Return")
-    r.expect("FOCUS list|Messages in Ideas", "a closed topic")
+    r.expect("FOCUS list|Ideas", "a closed topic")
     r.key("alt+6")
     r.expect("SAY Topics of Sona Users", "Alt+6: the topics")
     r.tab_to("button|All messages of the group")
     r.key("space")
-    r.expect("FOCUS list|Messages in Sona Users", "all messages of the group in one list")
+    r.expect("FOCUS list|Sona Users", "all messages of the group in one list")
     r.key("Escape")
     r.on("list item|Sona Users", "Escape: back in the chats")
 
@@ -71,7 +71,7 @@ def comments(r):
     r.seen -= 1
     r.expect("120 views. 2 comments. Reactions: \u2764 3", "with its views, comments and reactions")
     r.choose("Show the comments")
-    r.expect("FOCUS list|Messages in Comments", "its comments")
+    r.expect("FOCUS list|Comments", "its comments")
     r.requested("getMessageThreadHistory", lambda q: q["chat_id"] == TALK, "from the group behind it")
     r.expect("FOCUS list item|", "one of them has the keyboard")
     r.type("Nice post")
@@ -79,7 +79,7 @@ def comments(r):
     r.requested("sendMessage", lambda q: (q.get("topic_id") or {}).get("@type") == "messageTopicThread",
                 "a comment of your own")
     r.key("Escape")
-    r.expect("FOCUS list|Messages in Sona News", "Escape: back to the channel")
+    r.expect("FOCUS list|Sona News", "Escape: back to the channel")
     r.key("Escape")
     r.on("list item|Sona News, channel", "and to the chats")
 
@@ -100,7 +100,7 @@ def long_chat(r):
         driver.fail("Home never got to the first message")
     print("ok: Home, again and again, gets to the first message")
     r.press_to("Down", "list item|Alice Example: Talk number 1.", 2, "the first message, under the line of its day")
-    r.tab_to("button|More options", back=True)
+    r.tab_to("button|Actions menu", back=True)
     r.choose("Go to a day...", key="space")
     r.expect("FOCUS text|Day", "Go to a day")
     r.key("ctrl+a")
@@ -108,7 +108,7 @@ def long_chat(r):
     r.key("Return")
     r.expect("FOCUS list item|", "a message of that day")
     r.key("End", "End", "End", "End", "End", "End", "End", "End")
-    r.press_to("End", "list item|You, not seen: Nice post.", 6, "End gets to the newest")
+    r.press_to("End", "list item|You: Nice post.", 6, "End gets to the newest")
     r.key("Escape")
     r.on("list item|Sona News Chat", "back in the chats")
 
@@ -116,7 +116,7 @@ def long_chat(r):
 def bot(r):
     """A bot: its buttons under a message, under the box, its commands."""
     r.open_chat("Quiz Bot")
-    r.press_to("Up", "list item|What is the capital of France? Received ")
+    r.press_to("Up", "list item|What is the capital of France? ")
     r.tab_order(["button|Paris"])
     r.key("Right")
     r.expect("FOCUS button|Rome", "the message's own buttons, with the arrows")
@@ -171,8 +171,8 @@ def saved(r):
         r.expect("SAY Forwarded", "saved")
         r.settle()
     r.key("ctrl+0")
-    r.expect("FOCUS list|Messages in Saved Messages", "all Saved Messages")
-    r.tab_to("button|More options", back=True)
+    r.expect("FOCUS list|Saved Messages", "all Saved Messages")
+    r.tab_to("button|Actions menu", back=True)
     r.choose("Saved Messages by chat", key="space")
     r.expect("FOCUS list item|Saved from Alice Example. Hi Sam!", "the menu has it too: the newest first")
     r.key("Down")
@@ -184,7 +184,7 @@ def saved(r):
     r.key("Up")
     r.expect("FOCUS list item|Saved from Alice Example", "the other")
     r.key("Return")
-    r.expect("FOCUS list|Messages in Saved from Alice Example", "Enter: what you saved from there")
+    r.expect("FOCUS list|Saved from Alice Example", "Enter: what you saved from there")
     r.requested("getSavedMessagesTopicHistory", lambda q: q["saved_messages_topic_id"] == ALICE, "only that")
     r.expect("FOCUS list item|", "at the newest")
     r.press_to("Up", "Great, see you Friday")

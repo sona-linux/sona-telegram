@@ -45,7 +45,7 @@ def captions(r):
     r.key("Return")
     r.expect("SAY Sending 1 file.", "sent")
     r.key("alt+2")
-    r.expect("FOCUS list item|You, not seen: File: plan.txt, 4 bytes: The old plan. Sent ", "your file")
+    r.expect("FOCUS list item|You: File: plan.txt, 4 bytes: The old plan. ", "your file")
     r.key("BackSpace")
     r.expect("FOCUS text|Message, editing your message", "Backspace: its words, to change")
     r.key("ctrl+a")
@@ -54,7 +54,7 @@ def captions(r):
     r.requested("editMessageCaption", lambda q: q["caption"]["text"] == "The new plan", "Enter saves them")
     r.expect("SAY Saved.", "said")
     r.key("alt+2")
-    r.expect("FOCUS list item|You, not seen: File: plan.txt, 4 bytes: The new plan. Edited. Sent ", "the message has them")
+    r.expect("FOCUS list item|You: File: plan.txt, 4 bytes: The new plan. Edited. ", "the message has them")
 
 
 def editing(r):
@@ -135,7 +135,7 @@ def talk(r):
     r.key("Left")
     r.requested("getRepliedMessage", lambda q: q["chat_id"] == TALK and q["message_id"] == M(260),
                 "Left on a reply to something old asks for it")
-    r.expect("SAY Alice Example: Talk number 1. Received ", "and says it")
+    r.expect("SAY Alice Example: Talk number 1. ", "and says it")
     r.twice("Left")
     r.expect("FOCUS list item|Alice Example: Talk number 1.", "Left twice goes there")
     r.choose("Copy its link")
@@ -216,7 +216,7 @@ def all_from(r):
     r.expect("TITLE Topics of Sona Users", "a group with topics")
     r.tab_to("button|All messages of the group")
     r.key("space")
-    r.expect("FOCUS list|Messages in Sona Users", "as one chat")
+    r.expect("FOCUS list|Sona Users", "as one chat")
     r.expect("FOCUS list item|", "with the keyboard in it")
     r.press_to("End", "Bob Example: That was it", 5)
     r.choose("Who sent it", "Delete all messages from Bob Example...")

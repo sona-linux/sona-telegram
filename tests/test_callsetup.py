@@ -64,6 +64,8 @@ class MessagesTest(unittest.TestCase):
         for bad in (packet(0x80, 100), packet(0x80, 126), packet(0x80, 96 | 0x80), packet(0x80, 0),
                     packet(0x80, 111, 7)):
             self.assertFalse(callsetup.expected(bad, 7), bad)
+        for kind, ssrc, good in ((96, 5, True), (100 | 0x80, 5, True), (100, 6, False), (13, 5, False), (111, 7, False)):
+            self.assertEqual(callsetup.expected(packet(0x80, kind, ssrc), 7, (5, 8)), good, (kind, ssrc))
 
     def test_muted(self):
         for on in (True, False):
@@ -173,11 +175,48 @@ class AgreementTest(unittest.TestCase):
         kind, (exchange, contents) = telegram_reader.read(callsetup.pack(self.line[0][1]))
         self.assertEqual((kind, exchange), ("NegotiateChannels", 77))
         # It sends with the number from our answer, and that is the one we take.
-        self.assertEqual(contents, [(4000000000, [(111, "opus", 48000, 2)])])
-        self.assertEqual(self.called.theirs, 4000000000)
+        self.assertEqual(contents, [(5, [(96, "VP8", 90000, 0)]), (4000000000, [(111, "opus", 48000, 2)])])
+        self.assertEqual((self.called.their_picture, self.called.theirs), (5, 4000000000))
         # After the answer it says what it sends itself.
         self.assertEqual(self.line[1][1]["contents"][0]["ssrc"], "2222")
         self.assertEqual(len(self.line), 2)
+
+    def test_a_camera(self):
+        """It goes on, and off, and on while the other side still answers;
+        and both at the same moment."""
+        self.caller.ask()
+        self.talk()
+        for shows, other in ((self.caller, self.called), (self.called, self.caller)):
+            shows.show(True)
+            self.talk()
+            self.assertEqual((shows.agreed, shows.taken, other.their_picture), (True, True, shows.picture))
+            shows.show(False)
+            self.talk()
+            self.assertEqual((shows.agreed, shows.taken, other.their_picture), (True, False, 0))
+            shows.show(True)
+            shows.show(False)
+            shows.show(True)
+            self.talk()
+            self.assertEqual((shows.agreed, shows.taken, other.their_picture), (True, True, shows.picture))
+            shows.show(False)
+            self.talk()
+        self.caller.show(True)
+        self.called.show(True)
+        self.talk()
+        self.assertEqual((self.caller.taken, self.called.taken), (True, True))
+        self.assertEqual((self.caller.theirs, self.called.theirs), (2222, 1111))
+
+    def test_the_numbers_of_a_picture(self):
+        """Telegram's programs take them from the groups, also in an answer."""
+        groups = [{"semantics": "FID", "ssrcs": ["5", "6"]}]
+        self.called.take({"@type": "NegotiateChannels", "exchangeId": "7", "contents": [
+            {"type": "video", "ssrc": "5", "ssrcGroups": groups + [{"semantics": "FID", "ssrcs": ["x"]}, 5, {}],
+             "payloadTypes": [{"id": 101, "name": "H264"}, {"id": 100, "name": "VP8"}]}]})
+        content = self.line[0][1]["contents"][0]
+        self.assertEqual((content["ssrcGroups"], content["payloadTypes"][0]["id"]), (groups, 100))
+        self.called.sees = False
+        self.called.take({"@type": "NegotiateChannels", "exchangeId": "8", "contents": [content]})
+        self.assertEqual((self.line[-2][1]["contents"], self.called.their_picture), ([], 0))
 
     def test_what_makes_no_sense(self):
         for contents in (None, 5, "x", [], ["x"], [{"type": "audio"}], [{"type": "audio", "ssrc": "9", "payloadTypes": 5}], [{"type": "audio", "ssrc": "0"}],
