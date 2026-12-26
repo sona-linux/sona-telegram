@@ -249,18 +249,21 @@ class VoiceTest(unittest.TestCase):
     def test_nothing_is_left(self):
         """What was made for a voice chat is given back when it is over."""
         os.environ["SONA_TELEGRAM_CALL_SINK"] = "fakesink sync=true"
-        files = []
-        for _again in range(3):
-            people = [Person(self.server, name) for name in ("Alice", "Bob")]
-            for p in people:
+
+        def talk():
+            """Two hear each other, and leave."""
+            alice, bob = Person(self.server, "Alice"), Person(self.server, "Bob")
+            for p in (alice, bob):
                 p.room.mute(False)
-            self.until(lambda: people[0].speaks(people[1]) and people[1].speaks(people[0]), "they don't hear each other")
-            rooms = [weakref.ref(p.room) for p in people]
-            for p in people:
+            self.until(lambda: alice.speaks(bob) and bob.speaks(alice), "they don't hear each other")
+            for p in (alice, bob):
                 p.room.stop()
                 self.server.leave(p.name)
-            del people, p
-            self.until(lambda: gc.collect() >= 0 and not any(room() for room in rooms), "it is still there", 5)
+            return [weakref.ref(p.room) for p in (alice, bob)]
+        files = []
+        for _again in range(3):
+            rooms = talk()
+            self.until(lambda rooms=rooms: gc.collect() >= 0 and not any(room() for room in rooms), "it is still there", 5)
             self.wait(0.3)
             files.append(len(os.listdir("/proc/self/fd")))
         self.assertLess(files[2] - files[1], 5, "open files: %s" % files)

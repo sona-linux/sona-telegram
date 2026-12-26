@@ -138,15 +138,18 @@ class CallTest(unittest.TestCase):
 
     def test_nothing_is_left(self):
         """What was made for a call is given back when it is over."""
-        files = []
-        for _again in range(3):
+        def talk():
+            """They hear each other, and hang up."""
             self.call(stop_later=False)
             self.connected()
-            sides, self.caller, self.called = (self.caller, self.called), None, None
-            engines = [weakref.ref(side.engine) for side in sides]
-            for side in sides:
-                side.engine.stop()
-            del sides, side
+            engines = [side.engine for side in (self.caller, self.called)]
+            for engine in engines:
+                engine.stop()
+            self.caller = self.called = None
+            return [weakref.ref(engine) for engine in engines]
+        files = []
+        for _again in range(3):
+            engines = talk()
             end, context = time.monotonic() + 5, GLib.MainContext.default()
             while time.monotonic() < end and any(engine() for engine in engines):
                 gc.collect()
