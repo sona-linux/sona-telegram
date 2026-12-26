@@ -5,10 +5,37 @@
 import gi
 
 gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
 gi.require_version("Atk", "1.0")
-from gi.repository import Atk, Gtk  # noqa: E402
+from gi.repository import Atk, Gdk, Gtk  # noqa: E402
 
 from . import menus  # noqa: E402
+
+
+def bring_forward(window):
+    """Shows a window opened by a program running in the background, and
+    gives it the keyboard so the screen reader reads it. Without the time
+    of right now, the desktop leaves it behind what is in front."""
+    window.show()
+    try:
+        gi.require_version("GdkX11", "3.0")
+        from gi.repository import GdkX11
+        window.present_with_time(GdkX11.x11_get_server_time(window.get_window()))
+    except Exception:  # noqa: BLE001  (not X11)
+        window.present()
+
+
+def key_parts(event):
+    name = Gdk.keyval_name(event.keyval) or ""
+    ctrl, shift, alt = (bool(event.state & m) for m in (
+        Gdk.ModifierType.CONTROL_MASK, Gdk.ModifierType.SHIFT_MASK, Gdk.ModifierType.MOD1_MASK))
+    if ctrl and shift:
+        # The digit keys type other signs with Shift, on most keyboards.
+        known, plain, *_ = Gdk.Keymap.get_for_display(Gdk.Display.get_default()).translate_keyboard_state(
+            event.hardware_keycode, 0, event.group)
+        if known and 48 <= plain <= 57:
+            name = chr(plain)
+    return name, ctrl, shift, alt
 
 
 def label(text, mnemonic=False, wrap=True):

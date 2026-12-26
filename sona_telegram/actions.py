@@ -91,6 +91,7 @@ class Actions:
                 (self.play_button, plays or self.app.player.playing),
                 (self.open_button, m is not None and (not plays or has_picture(m)) and bool(self.opens(m))),
                 (self.save_button, m is not None and bool(attachment(m)[0]) and m.get("can_be_saved", True)),
+                (self.call_again_button, is_call(m)),
                 (self.more_button, m is not None)):
             if b.get_visible() != bool(on):
                 b.set_visible(bool(on))
@@ -187,7 +188,7 @@ class Actions:
         return [
             not service and not secret and ("React...", self.react_clicked),
             (can.get("can_get_viewers") or can.get("can_get_read_date")) and ("Seen by...", lambda: self.seen_by(m)),
-            None,
+            is_call(m) and ("Call them", lambda: self.call_chat(m["chat_id"]), keys.shortcut("call")), None,
             not service and writes and ("Reply", self.key_reply, keys.shortcut("reply")),
             text and writes and not secret and can.get("can_be_replied", True) and (
                 "Quote part of it...", lambda: self.quote_part(m)),
@@ -894,6 +895,11 @@ class Actions:
             elif answer == 2:
                 self.open_url(what.get("url", ""))
         self.ask(dict(q, **{"@type": "getLoginUrlInfo"}), info)
+
+
+def is_call(m):
+    """Whether it says that there was a call, with one person."""
+    return ((m or {}).get("content") or {}).get("@type") == "messageCall"
 
 
 def message_links(m):

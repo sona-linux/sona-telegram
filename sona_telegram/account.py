@@ -9,7 +9,7 @@ import time
 
 from gi.repository import GLib
 
-from . import __version__, config, td, wording
+from . import __version__, calls, config, td, wording
 from .model import ARCHIVE, MAIN, Model, list_of
 
 READY = "authorizationStateReady"
@@ -86,6 +86,10 @@ class Account:
         kind, name = update.get("@type"), self.model.my_name()
         if kind == "updateAuthorizationState" and self.has_name():
             self.last_name = name
+        elif kind == "updateCall":
+            self.app.calls.update(self, update["call"])
+        elif kind == "updateNewCallSignalingData":
+            self.app.calls.signal(self, update["call_id"], update["data"])
         events = self.model.apply(update)
         for event in events:
             if event[0] == "auth":
@@ -131,6 +135,7 @@ class Account:
             if self.away_timer:
                 GLib.source_remove(self.away_timer)
             self.forget()
+            self.app.calls.account_gone(self)
             self.app.closed(self)
 
     def same_way(self):
@@ -233,6 +238,9 @@ class Account:
             if not old and self.model.from_schedule(m):
                 self.scheduled_went(m)
             return
+        missed = wording.missed_call(m)
+        if (m.get("content") or {}).get("@type") == "messageCall" and not missed:
+            return                  # you were there: nothing new
         if not old and self.window() is not None and self.window().reading(m):
             self.window().message_arrived(m)
             return
@@ -240,18 +248,30 @@ class Account:
             self.want_topics(m)
             return
         sound, speak = self.model.notice(m, settings["speak"])
+        if missed:                  # it rang, also if the chat is muted
+            sound, speak = not self.model.is_read(m), settings["speak"] != "off"
         if not sound or not self.wanted():
             return
-        if old or self.model.connection == "connectionStateUpdating":
+        talking = self.app.calls.now is not None
+        if old or talking or self.model.connection == "connectionStateUpdating":
+            # While you talk with somebody, only the sound: how many there
+            # are is said after it.
+            if talking and not old and self.app.one_more_notice():
+                self.app.sound()
             self.away[m["chat_id"], m["id"]] = speak
             self.missed_soon()
             return
         if not self.app.one_more_notice():
             return
         self.app.sound()
-        if speak:
-            # Locked: that there is one, not what it says.
-            self.tell("A new message on Telegram." if self.app.closed_to_others() else self.model.notice_words(m))
+        if not speak:
+            return
+        # Locked: that there is one, not what it says.
+        words = "A new message on Telegram." if self.app.closed_to_others() else self.model.notice_words(m)
+        if missed:                  # when its window has gone, and the keyboard is back where it was
+            GLib.timeout_add(calls.TELL_AFTER, lambda: self.tell(words) and False)
+        else:
+            self.tell(words)
 
     def wanted(self):
         """Whether you want notices of this account: of the others than the
@@ -276,8 +296,8 @@ class Account:
         self.away_timer = GLib.timeout_add(MISSED_AFTER, self.say_missed)
 
     def say_missed(self):
-        if self.model.connection != "connectionStateReady":
-            return True             # still catching up
+        if self.model.connection != "connectionStateReady" or self.app.calls.now is not None:
+            return True             # still catching up, or in a call
         self.away_timer = 0
         away, self.away = self.away, {}
         # Not what you read on another device meanwhile.

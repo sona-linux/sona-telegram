@@ -29,6 +29,7 @@ from gi.repository import Gio, GLib, Gtk  # noqa: E402
 from . import __version__, config, links, notices, td  # noqa: E402
 from .account import Account  # noqa: E402
 from .audio import Player, Recorder  # noqa: E402
+from .calls import Calls  # noqa: E402
 
 BURST = 4               # this many notices in BURST_SECONDS, then a count instead
 BURST_SECONDS = 10
@@ -80,6 +81,7 @@ class App(Gtk.Application):
         self.downloads = config.Downloads()
         self.player = Player()
         self.recorder = Recorder()
+        self.calls = Calls(self)
         self.accounts = [Account(self, n) for n in config.accounts_here() or [1]]
         self.account = next((a for a in self.accounts if a.number == self.settings["account"]), self.accounts[0])
         self.clean_cache()
@@ -115,7 +117,8 @@ class App(Gtk.Application):
         self.start_telegram()
 
     def show_window(self):
-        from .window import Window, bring_forward
+        from .widgets import bring_forward
+        from .window import Window
         made = self.window is None
         if made:
             self.window = Window(self)
@@ -361,10 +364,12 @@ class App(Gtk.Application):
         return self.window.locked if self.window is not None else bool(self.settings["passcode"])
 
     def tell(self, text):
-        if self.window is not None and self.window.is_active():
-            self.window.announce(text)
-        else:
-            notices.speak(text)
+        call = self.calls.now
+        for window in (self.window, call and call.window):
+            if window and window.is_active():
+                window.announce(text)
+                return
+        notices.speak(text)
 
     # ----- the end -----
     def log_out_all(self):
@@ -373,6 +378,7 @@ class App(Gtk.Application):
 
     def quit_all(self):
         self.quitting = True
+        talked = self.calls.stop()
         self.recorder.cancel()
         self.player.stop()
         if self.window is not None:
@@ -387,12 +393,14 @@ class App(Gtk.Application):
             # If TDLib does not say it closed, quit all the same.
             GLib.timeout_add_seconds(3, lambda: self.quit() and False)
             return False
-        if not self.account.online:
+        if not self.account.online and not talked:
             close()
             return
         # Others should not see you online until Telegram notices that you
-        # are gone: that is told first, and has a moment to go out.
-        self.account.tell_online(False)
+        # are gone, and who talks with you hears that you hang up: that is
+        # told first, and has a moment to go out.
+        if self.account.online:
+            self.account.tell_online(False)
         if self.window is not None:
             self.window.hide()
         GLib.timeout_add(400, close)

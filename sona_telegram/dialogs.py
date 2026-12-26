@@ -7,17 +7,20 @@
 # Copyright (C) 2026 Chase and the Sona team. GPL-3.0-or-later.
 
 import datetime
+import os
 import re
 
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gdk, Gtk  # noqa: E402
+gi.require_version("Atk", "1.0")
+from gi.repository import Atk, Gdk, GObject, Gtk  # noqa: E402
 
 from . import notices, wording  # noqa: E402
 from .widgets import TextRow, choice_box, describe, focus_list, label, read_only_text, scrolled  # noqa: E402
 
 OK, CANCEL = Gtk.ResponseType.OK, Gtk.ResponseType.CANCEL
+CAN_ANNOUNCE = "announcement" in GObject.signal_list_names(Atk.Object)
 
 
 def parse_time(words):
@@ -34,7 +37,28 @@ def parse_time(words):
 
 
 class Dialogs:
-    """What the window asks (a part of window.Window)."""
+    """What a window says and asks (a part of window.Window, and of the
+    window of a call)."""
+
+    put_back = None         # see switched() in pages.py
+
+    def announce(self, text):
+        """Said by the screen reader, in its own voice."""
+        if not text:
+            return
+        notices.test_log("SAY", text)
+        if CAN_ANNOUNCE:
+            self.get_accessible().emit("announcement", text)
+        else:
+            notices.speak(text)
+
+    def on_focus(self, _window, widget):
+        if widget is not None and os.environ.get("SONA_TELEGRAM_TEST_LOG"):
+            acc = widget.get_accessible()
+            line = "%s|%s" % (acc.get_role().value_nick.replace("-", " "), acc.get_name() or "")
+            if widget.get_tooltip_text():
+                line += "|" + widget.get_tooltip_text()
+            notices.test_log("FOCUS", line)
 
     def dialog(self, d):
         d.connect("set-focus", self.on_focus)

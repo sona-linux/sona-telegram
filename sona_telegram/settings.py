@@ -24,7 +24,7 @@ from .widgets import TextRow, scrolled  # noqa: E402
 
 PAGES = [
     ("profile", "My profile"), ("accounts", "Accounts"), ("reading", "Reading and playing"),
-    ("notifications", "Notifications and sounds"),
+    ("notifications", "Notifications and sounds"), ("calls", "Calls"),
     ("privacy", "Privacy and security"), ("data", "Data and storage"), ("folders", "Chat folders"),
     ("devices", "Devices"), ("stickers", "Stickers"), ("keys", "Keys"), ("about", "About Sona Telegram"),
     ("logout", "Log out"),
@@ -44,6 +44,7 @@ PRIVACY = [
     ("AllowChatInvites", "Who can add me to groups"),
     ("AllowPrivateVoiceAndVideoNoteMessages", "Who can send me voice messages"),
     ("AllowCalls", "Who can call me"),
+    ("AllowPeerToPeerCalls", "Direct connection in calls with"),
 ]
 EVERYBODY, CONTACTS, NOBODY = "everybody", "contacts", "nobody"
 WHO = [(EVERYBODY, "Everybody"), (CONTACTS, "My contacts"), (NOBODY, "Nobody")]
@@ -132,7 +133,7 @@ class SettingsPages:
         """One page of the settings."""
         self.settings_row(name)
         {"profile": self.profile_settings, "accounts": self.accounts_settings, "reading": self.reading_settings,
-         "notifications": self.notification_settings, "privacy": self.privacy_settings,
+         "notifications": self.notification_settings, "calls": self.call_settings, "privacy": self.privacy_settings,
          "data": self.data_settings, "folders": self.folder_settings, "devices": self.device_settings,
          "stickers": self.sticker_settings, "keys": self.key_help, "about": self.about,
          "logout": self.log_out}[name]()
@@ -381,18 +382,20 @@ class SettingsPages:
                 "@type": "userPrivacySetting" + name}}, lambda r, n=name: came(n, r))
         self.app.client.request({"@type": "getAccountTtl"}, lambda r: came("ttl", r))
 
-    def show_privacy(self, got):
-        def words(name, question):
-            who, always, never = rules_words(got[name])
-            more = ", ".join(x for x in ("always %d" % len(always) if always else "",
-                                         "never %d" % len(never) if never else "") if x)
-            return "%s: %s%s..." % (question, dict(WHO)[who].lower(), " (%s)" % more if more else "")
+    @staticmethod
+    def rule_words(question, rules):
+        who, always, never = rules_words(rules)
+        more = ", ".join(x for x in ("always %d" % len(always) if always else "",
+                                     "never %d" % len(never) if never else "") if x)
+        return "%s: %s%s..." % (question, dict(WHO)[who].lower(), " (%s)" % more if more else "")
 
+    def show_privacy(self, got):
         def fill(box):
             for name, question in PRIVACY:
                 if got[name].get("@type") == "error":
                     continue
-                self.add_button(box, words(name, question), lambda n=name, q=question: self.privacy_rule(n, q, got))
+                self.add_button(box, self.rule_words(question, got[name]),
+                                lambda n=name, q=question: self.privacy_rule(n, q, got))
             self.add_button(box, "Blocked people", self.blocked_people)
             self.add_button(box, "Two-step password", self.two_step, "A password besides the code, for logging in.")
             self.add_button(box, "Passcode of this window", self.passcode_page,
@@ -430,6 +433,10 @@ class SettingsPages:
                     if chosen is not None:
                         put(chosen)
                 self.with_contacts(show)
+            if name == "AllowPeerToPeerCalls":
+                self.add_words(box, "Then the sound goes straight from one computer to the other, which can be "
+                               "better. The other side can find out your internet address by it, and so roughly "
+                               "where you are. Otherwise it goes through Telegram.")
             choices = WHO[:2] if name == "AllowFindingByPhoneNumber" else WHO
             self.add_choice(box, question, choices, who, lambda k: save(k, always, never))
             if name == "AllowFindingByPhoneNumber":

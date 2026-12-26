@@ -9,8 +9,8 @@ It reads TDLib's JSON requests on standard input, one per line, and
 writes made-up answers and updates on standard output, the way TDLib's
 td_json_client would. Its world is in standin_world.py; what it answers
 is in standin_chats.py, standin_messages.py, standin_people.py,
-standin_stories.py and standin_account.py: a method do_REQUEST for each
-request that needs more than "ok".
+standin_stories.py, standin_calls.py and standin_account.py: a method
+do_REQUEST for each request that needs more than "ok".
 
 Every request is checked against Telegram's own list of them (tl.py):
 one that does not exist, a wrong or missing field, or one that nobody
@@ -30,8 +30,9 @@ that the real TDLib could not give. The tests ask for the problems.
                          of a kind (standinAnswer), the time of a scheduled
                          message has come (standinGoesOut), somebody reacts
                          to a message or votes in a poll (standinNews),
-                         somebody posts a story (standinStory), or you log
-                         this computer out from another one (standinLogOut)
+                         somebody posts a story (standinStory) or calls you
+                         (standinCall), or you log this computer out from
+                         another one (standinLogOut)
 
 Sona Telegram starts one of these for each account. The one whose folder
 is accounts/2 is another person, Sam Work, with other chats; its requests
@@ -53,6 +54,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import standin_world as world  # noqa: E402
 import tl  # noqa: E402
 from standin_account import Account  # noqa: E402
+from standin_calls import Calls  # noqa: E402
 from standin_chats import Chats  # noqa: E402
 from standin_messages import Messages  # noqa: E402
 from standin_people import People  # noqa: E402
@@ -71,7 +73,7 @@ class TdError(Exception):
         self.code = code
 
 
-class Standin(Chats, Messages, People, Stories, Account):
+class Standin(Chats, Messages, People, Stories, Calls, Account):
     def __init__(self, out):
         self.out = out
         self.lock = threading.Lock()
@@ -91,6 +93,7 @@ class Standin(Chats, Messages, People, Stories, Account):
         self.start_messages()
         self.start_people()
         self.start_stories()
+        self.start_calls()
         self.start_account()
 
     # ----- saying things -----
@@ -290,6 +293,8 @@ class Standin(Chats, Messages, People, Stories, Account):
                 self.goes_out(obj["chat_id"], obj.get("id") or self.scheduled[obj["chat_id"]][-1]["id"])
             elif obj.get("@type") == "standinNews":
                 self.has_news(self.find(obj["chat_id"], obj["id"]), obj["what"])
+            elif obj.get("@type") == "standinCall":
+                self.their_side(obj)
             elif obj.get("@type") == "standinStory":
                 self.new_story(obj["story"])
             elif obj.get("@type") == "standinLogOut":

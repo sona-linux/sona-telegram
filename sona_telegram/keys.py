@@ -77,6 +77,10 @@ WINDOW = [
     ("alt+p, ctrl+shift+space", "play_pause", "pause what plays, and go on"),
     ("alt+s", "play_speed", "play voice messages faster, or slower again"),
     ("alt+e, ctrl+shift+w", "stop_player", "stop what plays"),
+    ("alt+shift+c", "call", "call the person whose chat you are in, or on"),
+    ("alt+y", "answer_call", "take a call"),
+    ("alt+n", "end_call", "don't take a call; or hang up"),
+    ("alt+a", "mute_call", "in a call: your microphone off, or on again"),
     ("Escape", "escape", "stops what is going on, or goes back"),
     ("ctrl+w, ctrl+F4", "close_window", "close the window; new messages are still said"),
     ("ctrl+q", "quit", "quit"),
@@ -360,7 +364,13 @@ The menu key: react to it, copy or translate its words, send it to somebody, and
 Next, under the stories, goes to the next chat with new ones.
 New story, on the page with the chats that have some, posts a photo of yours.
 
-When you close the window, Sona Telegram keeps running, so you still hear new messages. Control+Q quits it.""" % (
+CALLS
+Call, beside the name of a person at the top of their chat, calls them, and so does Alt+Shift+C. You hear a tone while it rings there, and a short high sound when they take the call.
+When somebody calls you, it rings, and a window comes that says who it is. Answer has the keyboard; Alt+Y takes the call and Alt+N does not. For the first second, and while you go on typing something else, the keys of this window do nothing, so that you don't take a call by accident.
+The window of a call has a button for everything: your microphone, hanging up, other microphones and speakers, and how the call is. F1 there says its keys. Escape goes to your chats, and the call goes on. These have a row for the call at the top.
+Calls, in the main menu, has the calls so far. The settings have a page for calls too.
+
+When you close the window, Sona Telegram keeps running, so you still hear new messages and calls. Control+Q quits it.""" % (
     lines(WINDOW), lines(CHATS), lines(SEARCH), lines(MESSAGES), lines(COMPOSER), lines(CHAT))
 
 HELP_MEDIA = """Sona Telegram, shared media.
@@ -393,6 +403,18 @@ The menu key, or Shift+F10, on a member: their info, and, in a group you run, th
 Under the members are buttons for the same: Open a chat with this member, What you can do with them, and More members, which loads more.
 Escape, or the Back button: back to where you were.
 F1: this help. Control+Q: quit."""
+
+HELP_CALL = """Sona Telegram, a call.
+Alt+Y: take the call. Alt+N: don't take it; or hang up.
+Alt+A: your microphone off, or on again.
+F2, or Alt+T: say who it is, how long you talk already, and whether the microphones are on.
+Escape: to your chats; the call goes on. While it rings, Escape stops the ringing and puts this window away. You can still take the call in the window with your chats.
+Control+W, or closing this window: hang up.
+Tab goes from one button to the next.
+Microphone and speaker: which ones are used. You can change them in the middle of the call.
+Write to them: opens your chat, to send something while you talk.
+Emoji to compare: four small pictures that both of you see. Say them to each other. When they are the same, nobody else can listen, not even Telegram.
+For the first second, and while you go on typing something else, the keys do nothing here, so that you don't take a call by accident."""
 
 HELP_LOGIN = """Sona Telegram, logging in.
 Type your phone number with its country code, like +1 555 123 4567, and press Enter.

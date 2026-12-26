@@ -271,14 +271,34 @@ def audio_name(audio):
         or audio.get("file_name") or "no name"
 
 
-def call_words(content):
+def call_words(content, mine=False):
+    """A call that is over; mine: you called."""
     what = "Video call" if content.get("is_video") else "Call"
     reason = (content.get("discard_reason") or {}).get("@type", "")
     if reason == "callDiscardReasonMissed":
-        return "Missed " + what.lower()
+        return what + ", not answered" if mine else "Missed " + what.lower()
     if reason == "callDiscardReasonDeclined":
         return what + ", declined"
     return what + (", " + duration_words(content.get("duration")) if content.get("duration") else "")
+
+
+def call_row_words(message, names):
+    """The same in the list of your calls: with whom, and when."""
+    content, mine = message.get("content") or {}, message.get("is_outgoing")
+    if content.get("@type") == "messageCall":
+        words = call_words(content, mine)
+        words = ("you called: " + small(words.partition(", ")[2] or "connected") if mine and not content.get("is_video")
+                 else small(words))
+    else:
+        words = small(content_words(content, names))
+    return ", ".join((names.chat(message.get("chat_id")), words, time_words(message.get("date"))))
+
+
+def missed_call(message):
+    """Whether it says that somebody called, and nobody answered."""
+    content = message.get("content") or {}
+    return (content.get("@type") == "messageCall" and not message.get("is_outgoing")
+            and (content.get("discard_reason") or {}).get("@type") == "callDiscardReasonMissed")
 
 
 def story_message_words(content, names):
@@ -467,10 +487,12 @@ def content_words(content, names, sender="", revealed=False):
 def said_words(message, names, sender="", revealed=False):
     """The same for a whole message: one that goes away after it was opened
     says that first."""
-    words = content_words(message.get("content"), names, sender, revealed)
+    content = message.get("content") or {}
+    words = call_words(content, message.get("is_outgoing")) if content.get("@type") == "messageCall" else \
+        content_words(content, names, sender, revealed)
     goes = {"messageSelfDestructTypeImmediately": "One-time ", "messageSelfDestructTypeTimer": "Self-destructing "}.get(
         (message.get("self_destruct_type") or {}).get("@type"), "")
-    gone = (message.get("content") or {}).get("@type") in EXPIRED
+    gone = content.get("@type") in EXPIRED
     return goes + small(words) if goes and not gone else words
 
 
@@ -766,6 +788,8 @@ def notice_words(chat_title, private, message, names, limit=300):
     said = shorten(said_words(message, names, who), limit)
     if media_words(content, names) is None:
         return "%s: %s %s" % (chat_title, who, said)
+    if missed_call(message):
+        return "%s from %s." % (said, who)
     if private:
         return "Message from %s: %s" % (who, said)
     return "%s, from %s: %s" % (chat_title, who, said)
