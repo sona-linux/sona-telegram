@@ -61,10 +61,16 @@ def number(value, most=0xFFFFFFFF):
     return value if 0 < value <= most else 0
 
 
+def listed(message, name):
+    """The objects in a list of a message; none, when it is no list."""
+    some = message.get(name)
+    return [x for x in some if isinstance(x, dict)] if isinstance(some, list) else []
+
+
 def opus_of(content):
     """How Opus is numbered in one thing that is sent; None without it."""
-    for kind in content.get("payloadTypes") or []:
-        if isinstance(kind, dict) and str(kind.get("name")).lower() == "opus":
+    for kind in listed(content, "payloadTypes"):
+        if str(kind.get("name")).lower() == "opus":
             return number(kind.get("id"), 127) or None
     return None
 
@@ -91,7 +97,7 @@ class Parts:
     @classmethod
     def told(cls, message):
         """From the other side's InitialSetup."""
-        prints = [f for f in message.get("fingerprints") or [] if isinstance(f, dict)]
+        prints = listed(message, "fingerprints")
         f = next((f for f in prints if str(f.get("hash")).lower() == "sha-256"), prints[0] if prints else {})
         return cls(message.get("ufrag"), message.get("pwd"), f.get("hash"), f.get("fingerprint"), f.get("setup"))
 
@@ -172,7 +178,7 @@ class Agreement:
     def take(self, message):
         """Their NegotiateChannels. True when their sound is new to us."""
         exchange = number(message.get("exchangeId"))
-        contents = [c for c in message.get("contents") or [] if isinstance(c, dict)]
+        contents = listed(message, "contents")
         if exchange and exchange == self.asked:
             self.asked = 0
             for c in contents:
@@ -236,8 +242,8 @@ class Candidate:
 def told_candidates(message):
     """The addresses in their message, each once, the good ones."""
     out = []
-    for c in (message.get("candidates") or [])[:100]:
-        c = Candidate(c.get("sdpString") if isinstance(c, dict) else "")
+    for c in listed(message, "candidates")[:100]:
+        c = Candidate(c.get("sdpString"))
         if c.good and c.port and c.line not in [o.line for o in out]:
             out.append(c)
     return out

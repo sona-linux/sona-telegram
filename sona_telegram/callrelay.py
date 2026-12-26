@@ -29,6 +29,8 @@ length in front, and the first one the bytes ee ee ee ee. The hello is four
 zeros after the tag there.
 """
 
+import base64
+import binascii
 import random
 import re
 import selectors
@@ -53,6 +55,15 @@ def place(name):
         return None
     server, number = int(found.group(1)), int(found.group(2))
     return (server, number) if server < 256 and 0 < number < 1 << 32 else None
+
+
+def tag_of(kind):
+    """The tag of a server, as bytes. (TDLib writes bytes in base64.)"""
+    tag = kind.get("peer_tag") or b""
+    try:
+        return tag if isinstance(tag, bytes) else base64.b64decode(tag, validate=True)
+    except (binascii.Error, ValueError):
+        return b""
 
 
 def numeric(host):
@@ -183,7 +194,7 @@ class Relays:
 
     def add(self, s, server, number):
         kind, port = s["type"], s.get("port")
-        tag = kind.get("peer_tag") or b""
+        tag = tag_of(kind)
         if len(tag) != 16 or server > 255 or not isinstance(port, int) or not 0 < port < 65536:
             return
         for host in (s.get("ip_address"), s.get("ipv6_address")):
