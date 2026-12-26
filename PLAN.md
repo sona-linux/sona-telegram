@@ -146,6 +146,19 @@ GroupInstanceCustomImpl.cpp of tgcalls):
   getGroupCallStreamSegment fetch the parts: Ogg Opus, or MP4 for the latter.
 - TDLib tells of the people one after the other when you come in, and says
   loaded_all_participants only after loadGroupCallParticipants found no more.
+- GStreamer's receiver stops for good when anything behind it fails, and still
+  calls itself connected: then nobody is heard any more. So only sound that was
+  agreed on gets in (packet() in callaudio.py; Telegram's own program does the
+  same). Who leaves is silent at once, but taken apart only when nothing more
+  came from them for five seconds. Each voice asks the mixer for a place of its
+  own. And an error from inside webrtcbin counts as a lost connection.
+- libnice hands on lists of packets since 0.1.23 (November 2025), and single ones
+  before that.
+- When Python holds on to a pad of webrtcbin, there is a circle through C that
+  nobody takes apart: threads and open files stay behind. So stop() lets go of
+  everything (test_nothing_is_left).
+- When the server disappears without a word, that is noticed after about 30
+  seconds.
 - Group calls that belong to no chat are encrypted between their members
   (joinGroupCall, encryptGroupCallData): something of its own.
 
