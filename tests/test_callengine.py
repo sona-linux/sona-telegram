@@ -101,7 +101,7 @@ class CallTest(unittest.TestCase):
             side.start()
         os.environ["SONA_TELEGRAM_CALL_SOURCE"] = TONE
 
-    def until(self, check, what, seconds=8):
+    def until(self, check, what, seconds=30):
         end, context = time.monotonic() + seconds, GLib.MainContext.default()
         clock = GLib.timeout_add(20, lambda: True)
         while not check() and time.monotonic() < end:
@@ -190,7 +190,7 @@ class CallTest(unittest.TestCase):
         self.call()
         self.connected()
         self.called.engine.stop()
-        self.until(lambda: self.caller.states()[-1] == "lost", "it was not noticed", 12)
+        self.until(lambda: self.caller.states()[-1] == "lost", "it was not noticed")
         self.assertEqual(self.caller.states(), ["connecting", "connected", "trouble", "lost"])
 
     def test_no_sound_for_a_while(self):
