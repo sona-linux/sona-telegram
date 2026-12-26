@@ -38,6 +38,7 @@ OURS, THEIRS = 440, 660         # the tones, in hertz
 RATE = 48000
 KIND = {"id": 111, "name": "opus", "clockrate": RATE, "channels": 2,
         "parameters": {"minptime": "10", "useinbandfec": "1"}}
+VP8 = {"id": 96, "name": "VP8", "clockrate": 90000}
 MORE = [(1, "urn:ietf:params:rtp-hdrext:ssrc-audio-level"),
         (2, "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time"),
         (3, "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01")]
@@ -180,6 +181,7 @@ class Telegram:
         def get(what):
             return re.search("^a=%s:(.*?)\r?$" % what, sdp, re.M).group(1)
         self.ssrc = int(get("ssrc").split()[0])
+        self.group = re.search("^m=video.*?^a=ssrc(?:-group:FID |:)([0-9 ]+)", sdp, re.M | re.S).group(1).split()
         digest, fingerprint = get("fingerprint").split()
         self.tell({"@type": "InitialSetup", "ufrag": get("ice-ufrag"), "pwd": get("ice-pwd"), "renomination": True,
                    "fingerprints": [{"hash": digest, "setup": "actpass" if self.outgoing else "passive",
@@ -198,7 +200,11 @@ class Telegram:
         if not self.exchange and not self.agreed:
             self.exchange = 77001
             self.tell({"@type": "NegotiateChannels", "exchangeId": str(self.exchange), "contents": [
-                self.content(self.ssrc, dict(KIND, feedbackTypes=[{"type": "transport-cc", "subtype": ""}]))]})
+                self.content(self.ssrc, dict(KIND, feedbackTypes=[{"type": "transport-cc", "subtype": ""}])),
+                {"type": "video", "ssrc": self.group[0], "ssrcGroups": [{"semantics": "FID", "ssrcs": self.group}],
+                 "payloadTypes": [{"id": 98, "name": "H264", "clockrate": 90000}, VP8,
+                                  {"id": 97, "name": "rtx", "clockrate": 90000, "parameters": {"apt": "96"}}],
+                 "rtpExtensions": [{"id": 13, "uri": "urn:3gpp:video-orientation"}]}]})
 
     def begin(self):
         if self.outgoing:
@@ -223,7 +229,9 @@ class Telegram:
         elif kind == "NegotiateChannels":
             exchange, contents = what
             if exchange == self.exchange:
-                check([ssrc for ssrc, _kinds in contents] == [self.ssrc], "our side takes the sound that they offer")
+                check([(ssrc, kinds[0][:2]) for ssrc, kinds in contents] == [
+                    (self.ssrc, (111, "opus")), (int(self.group[0]), (96, "VP8"))],
+                    "our side takes the sound and the picture that they offer")
                 self.exchange, self.agreed = 0, True
             elif not (self.exchange and self.outgoing):     # the one who calls goes first
                 self.exchange = 0
@@ -242,13 +250,16 @@ class Telegram:
             self.joined = True
             self.introduce(sdp)
             self.answer()
+        elif self.theirs and self.joined:       # a camera went on or off
+            self.answer()
         self.commit()
 
     def answer(self):
         exchange, contents = self.theirs
         self.theirs = None
         self.tell({"@type": "NegotiateChannels", "exchangeId": str(exchange), "contents": [
-            self.content(ssrc, KIND) for ssrc, _kinds in contents]})
+            self.content(ssrc, KIND) if kinds[0][1] == "opus" else {
+                "type": "video", "ssrc": str(ssrc), "payloadTypes": [VP8]} for ssrc, kinds in contents]})
         self.offer()
 
     def commit(self):
@@ -262,13 +273,15 @@ class Telegram:
         ufrag, pwd, prints = self.setup
         ends = ["a=ice-ufrag:" + ufrag, "a=ice-pwd:" + pwd, "a=ice-options:trickle",
                 "a=fingerprint:%s %s" % (prints[0]["hash"], prints[0]["fingerprint"]), "a=setup:" + setup]
-        out = ["v=0", "o=- 1 2 IN IP4 127.0.0.1", "s=-", "t=0 0", "a=group:BUNDLE 0 1",
+        out = ["v=0", "o=- 1 2 IN IP4 127.0.0.1", "s=-", "t=0 0", "a=group:BUNDLE 0 1 2",
                "m=audio 9 UDP/TLS/RTP/SAVPF 111", "c=IN IP4 0.0.0.0", "a=rtcp-mux", "a=rtcp-rsize", "a=sendrecv",
                "a=mid:0", "a=rtpmap:111 opus/48000/2", "a=fmtp:111 minptime=10;useinbandfec=1"] + ends
         if self.theirs:
             ssrc = self.theirs[1][0][0]
             out += ["a=ssrc:%d cname:x" % ssrc, "a=ssrc:%d msid:a b" % ssrc]
-        out += ["m=application 9 UDP/DTLS/SCTP webrtc-datachannel", "c=IN IP4 0.0.0.0", "a=mid:1", "a=sctp-port:5000",
+        out += ["m=video 9 UDP/TLS/RTP/SAVPF 96", "c=IN IP4 0.0.0.0", "a=rtcp-mux", "a=rtcp-rsize", "a=sendrecv",
+                "a=mid:1", "a=rtpmap:96 VP8/90000", "a=rtcp-fb:96 nack pli", "a=rtcp-fb:96 ccm fir"] + ends
+        out += ["m=application 9 UDP/DTLS/SCTP webrtc-datachannel", "c=IN IP4 0.0.0.0", "a=mid:2", "a=sctp-port:5000",
                 "a=max-message-size:262144"] + ends
         return "\r\n".join(out) + "\r\n"
 
@@ -286,6 +299,7 @@ def run(chromium, role):
     os.environ["SONA_TELEGRAM_CALL_SOURCE"] = "audiotestsrc is-live=true freq=%d volume=0.3" % OURS
     os.environ["SONA_TELEGRAM_CALL_SINK"] = (
         "capsfilter caps=audio/x-raw,format=S16LE,rate=%d,channels=1 ! filesink sync=true location=%s" % (RATE, heard))
+    os.environ["SONA_TELEGRAM_CALL_CAMERA"] = "videotestsrc is-live=true pattern=red ! video/x-raw,width=640,height=480"
     from gi.repository import GLib
     from sona_telegram import callengine
     check(not callengine.missing(), "GStreamer has all that a call needs")
@@ -334,7 +348,20 @@ def run(chromium, role):
         us.mute(False)
         wait(1)
         check(ask("listen")["db"] > -40, "they hear us again")
-        stats = {s["type"]: s for s in ask("stats") if s.get("nominated", True)}
+        pictures = [value for what, value in changes if what == "picture"]
+        check(len(pictures) > 20, "%d pictures of theirs have come" % len(pictures))
+        width, _height, row, data = pictures[-1]
+        blue, green, red = data[row * 100 + 4 * (width // 2):][:3]
+        check(green > 150 and max(red, blue) < 60, "they are green")
+        check(ask("look") is None, "they don't see us")
+        us.show(True)
+        wait(2.5)
+        seen = ask("look") or {}
+        check(seen.get("width") == 640 and seen["pixel"][0] > 200 and max(seen["pixel"][1:3]) < 60,
+              "the camera is on: they see red")
+        us.show(False)
+        stats = {s["type"]: s for s in ask("stats") if s.get("nominated", True)
+                 and s.get("kind") != "video"}
         check(stats["transport"]["dtlsState"] == "connected" and stats["transport"].get("srtpCipher"),
               "the sound is encrypted: " + stats["transport"].get("srtpCipher", ""))
         check(stats["transport"]["dtlsRole"] == ("server" if role == "caller" else "client"),

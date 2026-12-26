@@ -24,12 +24,20 @@ def devices():
     return DEVICES
 
 
+def sees():
+    return True
+
+
+def cameras():
+    return [("Front camera", None), ("Desk camera", None)]
+
+
 class Engine:
     def __init__(self, key, outgoing, send, changed, servers=(), p2p=True, settings=None, microphone="", speaker="",
-                 clean=True):
+                 clean=True, camera=""):
         self.send, self.changed = send, changed
-        self.words = "outgoing=%s key=%d servers=%d p2p=%s settings=%s microphone=%s speaker=%s clean=%s" % (
-            outgoing, len(key), len(servers), p2p, settings, microphone, speaker, clean)
+        self.words = "outgoing=%s key=%d servers=%d p2p=%s settings=%s microphone=%s speaker=%s clean=%s camera=%s" % (
+            outgoing, len(key), len(servers), p2p, settings, microphone, speaker, clean, camera)
 
     def log(self, words):
         notices.test_log("ENGINE", words)
@@ -41,10 +49,16 @@ class Engine:
 
     def take(self, data):
         what, _, value = data.decode().partition(" ")
-        self.changed(what, value == "yes" if what == "muted" else value)
+        what = what.replace("_", " ")
+        if what == "picture":
+            value = (2, 2, 8, b"\0\0\xff\0" * 4)
+        self.changed(what, value == "yes" if what in ("muted", "their camera") else value)
 
     def mute(self, on):
         self.log("muted" if on else "not muted")
+
+    def show(self, on):
+        self.log("camera on" if on else "camera off")
 
     def use(self, what, name):
         self.log("%s: %s" % (what, name or "the usual one"))

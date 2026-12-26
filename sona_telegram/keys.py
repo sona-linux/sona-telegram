@@ -78,9 +78,11 @@ WINDOW = [
     ("alt+s", "play_speed", "play voice messages faster, or slower again"),
     ("alt+e, ctrl+shift+w", "stop_player", "stop what plays"),
     ("alt+shift+c", "call", "call the person whose chat you are in, or on"),
+    ("alt+shift+v", "video_call", "the same, with your camera on"),
     ("alt+y", "answer_call", "take a call"),
     ("alt+n", "end_call", "don't take a call; or hang up"),
     ("alt+a", "mute_call", "in a call: your microphone off, or on again"),
+    ("alt+v", "call_camera", "in a call: your camera on, or off again"),
     ("Escape", "escape", "stops what is going on, or goes back"),
     ("ctrl+w, ctrl+F4", "close_window", "close the window; new messages are still said"),
     ("ctrl+q", "quit", "quit"),
@@ -407,11 +409,12 @@ F1: this help. Control+Q: quit."""
 HELP_CALL = """Sona Telegram, a call.
 Alt+Y: take the call. Alt+N: don't take it; or hang up.
 Alt+A: your microphone off, or on again.
-F2, or Alt+T: say who it is, how long you talk already, and whether the microphones are on.
+Alt+V: your camera on, or off again. It is only on when you say so.
+F2, or Alt+T: say who it is, how long you talk already, and whether the microphones and cameras are on.
 Escape: to your chats; the call goes on. While it rings, Escape stops the ringing and puts this window away. You can still take the call in the window with your chats.
 Control+W, or closing this window: hang up.
 Tab goes from one button to the next.
-Microphone and speaker: which ones are used. You can change them in the middle of the call. With headphones, the other person does not hear your screen reader.
+Devices: which microphone, speaker and camera are used. You can change them in the middle of the call. With headphones, the other person does not hear your screen reader.
 Write to them: opens your chat, to send something while you talk.
 Emoji to compare: four small pictures that both of you see. Say them to each other. When they are the same, nobody else can listen, not even Telegram.
 For the first second, and while you go on typing something else, the keys do nothing here, so that you don't take a call by accident."""

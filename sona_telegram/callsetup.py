@@ -7,11 +7,14 @@ each sealed with the call's key (callkeys.py):
   InitialSetup       where the encryption begins: name and password for
                      finding each other, and the fingerprint of the
                      certificate that the sound is encrypted with
-  NegotiateChannels  "this is the sound I send": its number (SSRC) and how
-                     it is packed. The other side answers with the same
-                     exchangeId, and says its own in the same way.
+  NegotiateChannels  "this is the sound, and perhaps the picture, I send":
+                     its number (SSRC) and how it is packed. The other side
+                     answers with the same exchangeId and what of it it
+                     takes, and says its own in the same way. It comes again
+                     when a camera goes on or off.
   Candidates         addresses where the sender can be reached
-  MediaState         muted, battery low; it comes over the data channel
+  MediaState         muted, camera on, battery low; it comes over the data
+                     channel
 
 This is what the versions 8.0.0 and 9.0.0 of Telegram's own call library do.
 GStreamer's webrtcbin wants to know the same things as a session description
@@ -30,6 +33,11 @@ import zlib
 VERSIONS = ["8.0.0", "9.0.0"]
 # The number Opus has in every program of Telegram.
 OPUS = 111
+# The picture is VP8: all of Telegram's programs have it, and each sends what
+# the other side takes. Its number is not the same everywhere: ours, and all
+# those that others may give it.
+VP8 = 96
+VP8S = [n for n in (*range(96, 128), *range(35, 64)) if n != OPUS]
 # A message is never this long; so many bytes are not unpacked.
 LONGEST = 1 << 20
 
@@ -70,12 +78,24 @@ def listed(message, name):
     return [x for x in some if isinstance(x, dict)] if isinstance(some, list) else []
 
 
-def opus_of(content):
-    """How Opus is numbered in one thing that is sent; None without it."""
+def number_of(content, name):
+    """How Opus or VP8 is numbered in one thing that is sent; None without
+    it."""
     for kind in listed(content, "payloadTypes"):
-        if str(kind.get("name")).lower() == "opus":
+        if str(kind.get("name")).lower() == name:
             return number(kind.get("id"), 127) or None
     return None
+
+
+def groups_of(content):
+    """The numbers that belong together in a picture, as they were told."""
+    out = []
+    for group in listed(content, "ssrcGroups")[:8]:
+        some = group.get("ssrcs")
+        some = [number(s) for s in some[:8]] if isinstance(some, list) else []
+        if some and all(some) and isinstance(group.get("semantics"), str):
+            out.append({"semantics": group["semantics"][:16], "ssrcs": [str(s) for s in some]})
+    return out
 
 
 def safe(words, letters):
@@ -150,6 +170,11 @@ def description(parts, places, ssrc=0, opus=OPUS, setup=None, turn=1):
                      "a=sendrecv", "a=rtpmap:%d OPUS/48000/2" % opus, "a=fmtp:%d minptime=10;useinbandfec=1" % opus]
             if ssrc:
                 head += ["a=ssrc:%d cname:telegram" % ssrc, "a=ssrc:%d msid:telegram sound" % ssrc]
+        elif kind == "video":
+            head += ["m=video 9 UDP/TLS/RTP/SAVPF " + " ".join(map(str, VP8S)), "c=IN IP4 0.0.0.0", "a=rtcp-mux",
+                     "a=rtcp-rsize", "a=sendrecv"]
+            for n in VP8S:
+                head += ["a=rtpmap:%d VP8/90000" % n, "a=rtcp-fb:%d nack pli" % n, "a=rtcp-fb:%d ccm fir" % n]
         else:
             head += ["m=application 9 UDP/DTLS/SCTP webrtc-datachannel", "c=IN IP4 0.0.0.0", "a=sctp-port:5000",
                      "a=max-message-size:262144"]
@@ -159,11 +184,12 @@ def description(parts, places, ssrc=0, opus=OPUS, setup=None, turn=1):
 
 
 class Agreement:
-    """Which sound goes each way. Each side says what it sends, and the
-    other one answers. When both say it at the same moment, the one who
-    calls goes first, as in Telegram's own programs."""
+    """Which sound and picture go each way. Each side says what it sends,
+    and the other one answers. When both say it at the same moment, the one
+    who calls goes first, as in Telegram's own programs. sees: whether a
+    picture can be shown here."""
 
-    def __init__(self, outgoing, send, ssrc=0):
+    def __init__(self, outgoing, send, ssrc=0, sees=True):
         self.outgoing, self.send = outgoing, send
         self.ssrc = ssrc or random.randrange(1 << 16, 1 << 31)
         self.asked = 0          # the exchange of ours that waits for its answer
@@ -171,6 +197,11 @@ class Agreement:
         self.theirs = 0         # the number of the sound that they send
         self.their_opus = OPUS
         self.our_opus = OPUS
+        self.sees = sees
+        self.shows = self.asked_shows = False       # we want to send a picture; and that was in what we asked
+        self.picture = self.ssrc + 1                # its number; the next one is for what would be sent again
+        self.taken = False      # the other side takes our picture
+        self.their_picture = 0  # the number of theirs, as long as they send one
 
     def content(self, ssrc, opus, extensions=()):
         return {"type": "audio", "ssrc": str(ssrc),
@@ -178,13 +209,30 @@ class Agreement:
                                   "parameters": {"minptime": "10", "useinbandfec": "1"}}],
                 "rtpExtensions": list(extensions)}
 
+    def seen(self, ssrc, vp8, groups):
+        """A picture. Telegram's programs take its numbers from the groups."""
+        return {"type": "video", "ssrc": str(ssrc), "ssrcGroups": groups,
+                "payloadTypes": [{"id": vp8, "name": "VP8", "clockrate": 90000, "channels": 0, "parameters": {},
+                                  "feedbackTypes": [{"type": "nack", "subtype": "pli"},
+                                                    {"type": "ccm", "subtype": "fir"}]}],
+                "rtpExtensions": []}
+
+    def show(self, on):
+        """We send a picture from now on, or no longer."""
+        if on != self.shows:
+            self.shows, self.agreed, self.taken = on, False, False
+            self.ask()
+
     def ask(self):
         """Says what we send, unless that is said or agreed already."""
         if self.agreed or self.asked:
             return
-        self.asked = random.randrange(1, 1 << 32)
-        self.send({"@type": "NegotiateChannels", "exchangeId": str(self.asked),
-                   "contents": [self.content(self.ssrc, OPUS)]})
+        self.asked, self.asked_shows = random.randrange(1, 1 << 32), self.shows
+        contents = [self.content(self.ssrc, OPUS)]
+        if self.shows:
+            contents.append(self.seen(self.picture, VP8, [
+                {"semantics": "FID", "ssrcs": [str(self.picture), str(self.picture + 1)]}]))
+        self.send({"@type": "NegotiateChannels", "exchangeId": str(self.asked), "contents": contents})
 
     def take(self, message):
         """Their NegotiateChannels. True when their sound is new to us."""
@@ -192,24 +240,31 @@ class Agreement:
         contents = listed(message, "contents")
         if exchange and exchange == self.asked:
             self.asked = 0
+            if self.asked_shows != self.shows:
+                self.ask()              # the camera went on or off meanwhile
+                return False
             for c in contents:
                 if number(c.get("ssrc")) == self.ssrc:
                     self.agreed = True
-                    self.our_opus = opus_of(c) or OPUS
+                    self.our_opus = number_of(c, "opus") or OPUS
+                elif number(c.get("ssrc")) == self.picture and self.shows:
+                    self.taken = number_of(c, "vp8") == VP8
             return False
         if self.asked:
             if self.outgoing:
                 return False        # ours goes first; theirs comes again
             self.asked = 0
         new, answer = False, []
+        self.their_picture = 0
         for c in contents:
-            ssrc, opus = number(c.get("ssrc")), opus_of(c)
-            if c.get("type") != "audio" or not ssrc or not opus:
-                continue            # no video here
-            new = new or (ssrc, opus) != (self.theirs, self.their_opus)
-            self.theirs, self.their_opus = ssrc, opus
-            answer.append(self.content(ssrc, opus))
-            break
+            ssrc, opus, vp8 = number(c.get("ssrc")), number_of(c, "opus"), number_of(c, "vp8")
+            if c.get("type") == "audio" and ssrc and opus and not any(a["type"] == "audio" for a in answer):
+                new = new or (ssrc, opus) != (self.theirs, self.their_opus)
+                self.theirs, self.their_opus = ssrc, opus
+                answer.append(self.content(ssrc, opus))
+            elif c.get("type") == "video" and self.sees and ssrc and vp8 in VP8S and not self.their_picture:
+                self.their_picture = ssrc
+                answer.append(self.seen(ssrc, vp8, groups_of(c)))
         self.send({"@type": "NegotiateChannels", "exchangeId": str(message.get("exchangeId")), "contents": answer})
         self.ask()
         return new
@@ -260,6 +315,7 @@ def told_candidates(message):
     return out
 
 
-def media_state(muted):
-    return {"@type": "MediaState", "muted": bool(muted), "lowBattery": False, "videoState": "inactive",
+def media_state(muted, shows=False):
+    return {"@type": "MediaState", "muted": bool(muted), "lowBattery": False,
+            "videoState": "active" if shows else "inactive",
             "videoRotation": 0, "screencastState": "inactive"}

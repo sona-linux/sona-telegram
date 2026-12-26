@@ -10,7 +10,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk  # noqa: E402
 
 from . import keys, wording  # noqa: E402
-from .calls import engine  # noqa: E402
+from .callwindow import devices  # noqa: E402
 from .pages import PageList  # noqa: E402
 from .settings import PRIVACY  # noqa: E402
 from .widgets import Buttons, button, label, strip  # noqa: E402
@@ -71,7 +71,7 @@ class CallPages:
         locked."""
         if self.app.calls.now is None or not alt or ctrl or shift:
             return None
-        return {"y": "answer_call", "n": "end_call", "a": "mute_call"}.get(name.lower())
+        return {"y": "answer_call", "n": "end_call", "a": "mute_call", "v": "call_camera"}.get(name.lower())
 
     def key_answer_call(self):
         call = self.app.calls.now
@@ -95,7 +95,19 @@ class CallPages:
         else:
             self.app.calls.mute()
 
-    def key_call(self):
+    def key_call_camera(self):
+        call = self.app.calls.now
+        if call is None:
+            self.announce("There is no call.")
+        elif call.state == "ringing":
+            self.announce("Answer it first. %s." % keys.shortcut("answer_call"))
+        else:
+            self.app.calls.show_camera()
+
+    def key_video_call(self):
+        self.key_call(True)
+
+    def key_call(self, video=False):
         """Calls the person whose chat you are in, or on."""
         chat_id, calls = self.chat_here(), self.app.calls
         if calls.now is not None:
@@ -103,7 +115,7 @@ class CallPages:
         elif not chat_id:
             self.announce("Choose a chat first.")
         else:
-            self.call_chat(chat_id)
+            self.call_chat(chat_id, video)
 
     # ----- calling -----
     def may_call(self, chat_id, perhaps=False):
@@ -113,7 +125,10 @@ class CallPages:
         return (m.is_private(chat_id) and m.user_of(chat_id) != m.me and not m.is_bot(chat_id)
                 and bool(m.full_of(chat_id).get("can_be_called", perhaps)))
 
-    def call_chat(self, chat_id):
+    def may_video_call(self, chat_id):
+        return self.may_call(chat_id) and bool(self.model.full_of(chat_id).get("supports_video_calls"))
+
+    def call_chat(self, chat_id, video=False):
         user_id = self.model.user_of(chat_id)
         if not self.model.is_private(chat_id):
             self.announce("Only a person can be called, not a %s." % self.model.kind(chat_id))
@@ -122,10 +137,10 @@ class CallPages:
         elif self.model.is_bot(chat_id):
             self.announce("You can't call a bot.")
         else:
-            self.call_user(user_id)
+            self.call_user(user_id, video)
 
-    def call_user(self, user_id):
-        self.app.calls.call(self.app.account, user_id)
+    def call_user(self, user_id, video=False):
+        self.app.calls.call(self.app.account, user_id, video)
 
     def make_quiet(self):
         """A call begins: what plays is paused, and a recording too."""
@@ -253,8 +268,8 @@ class CallPages:
             self.add_words(box, "These are only for this computer.")
             self.add_check(box, "Ring when somebody calls", s["ring"], lambda on: s.__setitem__("ring", on),
                            "Without it you still hear who calls.")
-            found = engine().devices() or {}
-            for what in ("microphone", "speaker"):
+            found = devices()
+            for what in ("microphone", "speaker", "camera"):
                 there = found.get(what) or []
                 gone = s[what] and s[what] not in dict(there)
                 self.add_choice(box, "%s for calls" % what.capitalize(), [("", "The usual one")] + there + (

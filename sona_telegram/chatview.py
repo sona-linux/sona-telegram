@@ -64,14 +64,16 @@ class ChatView:
                                     "The topics of this group.")
         self.call_button = icon_button("call-start-symbolic", "Call", lambda: self.call_chat(self.current_chat),
                                        keys.shortcut("call"))
+        self.video_button = icon_button("camera-web-symbolic", "Video call",
+                                        lambda: self.call_chat(self.current_chat, True), keys.shortcut("video_call"))
         self.search_button = icon_button("system-search-symbolic", "Search this chat", self.key_find,
                                          keys.shortcut("find"))
         self.options_button = icon_button("view-more-symbolic", "Actions menu", self.header_menu)
         head.pack_start(self.back_button, False, False, 0)
         head.pack_start(self.title_button, True, True, 0)
-        for b in (self.topics_button, self.call_button, self.search_button, self.options_button):
+        for b in (self.topics_button, self.call_button, self.video_button, self.search_button, self.options_button):
             head.pack_start(b, False, False, 0)
-        for b in (self.topics_button, self.call_button):
+        for b in (self.topics_button, self.call_button, self.video_button):
             b.set_no_show_all(True)
         box.pack_start(head, False, False, 0)
 
@@ -192,6 +194,7 @@ class ChatView:
                 "Opens the chat's info. Shortcut: %s." % keys.shortcut("chat_info"))
         self.topics_button.set_visible(self.model.is_forum(self.current_chat))
         self.call_button.set_visible(self.may_call(self.current_chat))
+        self.video_button.set_visible(self.may_video_call(self.current_chat))
         c = self.model.counts(self.current_chat)
         before = self.jump_buttons.usable()
         for b, field, what in ((self.mention_button, "unread_mention_count", "mention"),

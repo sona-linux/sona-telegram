@@ -236,13 +236,14 @@ keys do nothing, so that you don't take a call by accident.
 
 - Alt+Y: take the call. Alt+N: don't take it, or hang up.
 - Alt+A: your microphone off, or on again.
+- Alt+V: your camera on, or off again.
 - F2, or Alt+T: who it is, how long you talk already, and whether the
-  microphones are on.
+  microphones and the cameras are on.
 - Escape: to your chats, and the call goes on. They have a row for it at
   the top, and the same keys work there. While it rings, Escape stops the
   ringing and puts the window away.
-- Microphone and speaker: which ones are used, also in the middle of the
-  call. With headphones, the other person does not hear your screen
+- Devices: which microphone, speaker and camera are used, also in the
+  middle of the call. With headphones, the other person does not hear your screen
   reader.
 - Write to them: opens your chat, to send something while you talk.
 - Emoji to compare: four small pictures, by name. When the other person
@@ -253,8 +254,15 @@ who may call you, whether this computer rings at all (all your devices
 with Telegram do), and has the ring, the microphone, the speaker, and
 taking out echo and noise.
 
-You talk without a picture: you can take somebody's video call, and hear
-each other. The sound is encrypted from your computer to theirs. It goes
+Video call, beside Call, and Alt+Shift+V call with your camera on. In
+every call Alt+V switches it on and off. When somebody makes a video call
+to you, Answer leaves your camera off, and Answer with camera does not.
+It is said when it goes on, and when theirs does. Their picture is in the
+window of the call. The camera is not used before the two are connected.
+The picture is as large as your camera makes it, up to 1920 by 1080, and
+gets smaller while the line cannot carry that.
+
+Sound and picture are encrypted from your computer to theirs. They go
 the straight way between the two when Telegram and the settings of both
 of you allow that, else through Telegram's servers, which can't listen.
 The other side can find out your internet address by the straight way;
@@ -383,7 +391,7 @@ the keys.
 What it does not have
 ---------------------
 
-- Not yet: video in calls, and the voice chats of groups.
+- Not yet: the voice chats of groups, and showing your screen in calls.
 - Of stories: a video can't be posted from here, and live streams need
   one of Telegram's own programs.
 - Not planned: paying for things (Premium, Stars, gifts), and small

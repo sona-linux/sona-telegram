@@ -344,6 +344,7 @@ DEFAULTS = {
     "ring": True,               # when somebody calls
     "microphone": "",           # for calls: its name; empty: the usual one
     "speaker": "",
+    "camera": "",
     "clean_sound": True,        # echo and noise are taken out of what the microphone hears
     "translate_to": "",         # a language code; empty: this computer's
     "recent_emoji": "",         # the emoji you used last, spaces between

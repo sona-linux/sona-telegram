@@ -12,7 +12,9 @@ import time
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import GLib, Gtk  # noqa: E402
+gi.require_version("Gdk", "3.0")
+import cairo  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 from . import keys, menus, wording  # noqa: E402
 from .dialogs import Dialogs  # noqa: E402
@@ -22,17 +24,22 @@ DEAF = 1.0              # so many seconds after it came, its keys do nothing
 PAUSE = 0.7             # ... and as long as there is no such pause between them
 
 
-def sound_menu(calls):
-    """The microphones and the speakers, to choose one from."""
+def devices():
+    """What there is for calls: {"microphone": [(name, words)], ...}"""
     from .calls import engine
-    found, settings = engine().devices() or {}, calls.app.settings
+    return dict(engine().devices() or {}, camera=[(name, name) for name, _opens in engine().cameras()])
+
+
+def device_menu(calls):
+    """The microphones, speakers and cameras, to choose one from."""
+    found, settings = devices(), calls.app.settings
 
     def choices(what):
         there = found.get(what) or []
         now = settings[what] if settings[what] in dict(there) else ""
         return [menus.Check(words, name == now, lambda n=name: calls.use(what, n), radio=True)
                 for name, words in [("", "The usual one")] + there]
-    return [("Microphone", choices("microphone")), ("Speaker", choices("speaker"))]
+    return [("Microphone", choices("microphone")), ("Speaker", choices("speaker")), ("Camera", choices("camera"))]
 
 
 class CallWindow(Dialogs, Gtk.Window):
@@ -52,21 +59,28 @@ class CallWindow(Dialogs, Gtk.Window):
         box.set_border_width(16)
         self.name, self.how = label(""), label("")
         self.answer_button = button("Answer", self.answer, keys.shortcut("answer_call"))
+        self.show_button = button("Answer with camera", self.answer_seen)
         self.mute_button = button("Mute", calls.mute, keys.shortcut("mute_call"))
+        self.camera_button = button("Camera on", calls.show_camera, keys.shortcut("call_camera"))
         self.end_button = button("Hang up", self.end, keys.shortcut("end_call"))
-        self.sound_button = button("Microphone and speaker...", self.sound,
-                                   about="Which ones are used, also in the middle of the call.")
+        self.sound_button = button("Devices...", self.sound, about="The microphone, the speaker and the camera.")
         self.say_button = button("Say how it is", self.say, "F2 or Alt+T", "Who it is, how long already, and whether "
                                  "the microphones are on.")
         self.emoji_button = button("", self.say_emoji)
         self.write_button = button("Write to them", self.write, about="Opens the chat with them. The call goes on.")
         self.chats_button = button("Go to the chats", self.leave, "Escape", "The call goes on.")
         self.help_button = button("Keys", self.help, "F1")
-        for w in (self.name, self.how, button_row(self.answer_button, self.mute_button, self.end_button),
+        for w in (self.name, self.how, button_row(self.answer_button, self.show_button, self.mute_button,
+                                                      self.camera_button, self.end_button),
                   self.emoji_button, button_row(self.sound_button, self.say_button),
                   button_row(self.write_button, self.chats_button, self.help_button)):
             box.pack_start(w, False, False, 0)
         self.emoji_button.set_halign(Gtk.Align.START)
+        self.screen, self.seen = Gtk.DrawingArea(), None        # their picture
+        self.screen.set_size_request(480, 360)
+        self.screen.set_no_show_all(True)
+        self.screen.connect("draw", self.draw)
+        box.pack_start(self.screen, True, True, 0)
         self.add(box)
         box.show_all()
         self.connect("key-press-event", self.on_key)
@@ -89,7 +103,12 @@ class CallWindow(Dialogs, Gtk.Window):
         self.name.set_text(title)
         self.how.set_text(calls.state_words(call))
         self.answer_button.set_visible(rings)
-        for b in (self.mute_button, self.say_button, self.write_button):
+        self.show_button.set_visible(rings and call.video)
+        self.camera_button.set_label("Camera off" if call.shows else "Camera on")
+        if not call.they_show:
+            self.seen = None
+        self.screen.set_visible(call.they_show)
+        for b in (self.mute_button, self.camera_button, self.say_button, self.write_button):
             b.set_visible(not rings)
         self.mute_button.set_label("Unmute" if call.muted else "Mute")
         describe(self.mute_button, keys.shortcut("mute_call"),
@@ -113,6 +132,25 @@ class CallWindow(Dialogs, Gtk.Window):
         if self.call.state == "talking":
             self.how.set_text(self.calls.state_words(self.call))
         return True
+
+    def picture(self, seen):
+        """A new one of theirs."""
+        self.seen = seen
+        self.screen.queue_draw()
+
+    def draw(self, area, cr):
+        """As large as there is room for."""
+        cr.set_source_rgb(0, 0, 0)
+        cr.paint()
+        if self.seen is not None:
+            width, height, row, data = self.seen
+            there = area.get_allocation()
+            scale = min(there.width / width, there.height / height)
+            cr.translate((there.width - width * scale) / 2, (there.height - height * scale) / 2)
+            cr.scale(scale, scale)
+            cr.set_source_surface(cairo.ImageSurface.create_for_data(
+                bytearray(data), cairo.FORMAT_RGB24, width, height, row))
+            cr.paint()
 
     # ----- coming and going -----
     def come(self):
@@ -148,6 +186,7 @@ class CallWindow(Dialogs, Gtk.Window):
                 name in ("Return", "KP_Enter", "space")):
             return True
         does = {"alt+y": rings and self.answer, "alt+a": not rings and self.calls.mute, "alt+n": self.end,
+                "alt+v": not rings and self.calls.show_camera,
                 "alt+t": self.say, "F2": self.say, "F1": self.help, "alt+h": self.help, "ctrl+w": self.end,
                 "Escape": self.leave}.get(keys.chord(name, ctrl, shift, alt))
         if not does:
@@ -161,6 +200,10 @@ class CallWindow(Dialogs, Gtk.Window):
         self.mute_deaf_until = time.monotonic() + PAUSE
         self.calls.answer()
 
+    def answer_seen(self):
+        self.mute_deaf_until = time.monotonic() + PAUSE
+        self.calls.answer(shows=True)
+
     def end(self):
         self.calls.hang_up()
 
@@ -171,7 +214,7 @@ class CallWindow(Dialogs, Gtk.Window):
         self.announce(self.emoji_words())
 
     def sound(self):
-        menus.popup(sound_menu(self.calls), self.sound_button)
+        menus.popup(device_menu(self.calls), self.sound_button)
 
     def write(self):
         """The chat with them, to send them something while you talk."""

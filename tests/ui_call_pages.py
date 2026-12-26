@@ -189,6 +189,8 @@ def its_settings(r):
     pick(r, "Speakers")
     r.wait_for(lambda: kept(r)["speaker"] == "speakers", "another one")
     r.key("Tab")
+    r.expect("FOCUS toggle button|Camera for calls: The usual one", "a camera")
+    r.key("Tab")
     r.expect("FOCUS check box|Take out echo and noise", "the last one")
     r.key("space")
     r.wait_for(lambda: kept(r)["clean_sound"] is False, "off")

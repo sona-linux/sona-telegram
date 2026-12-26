@@ -60,6 +60,7 @@ class Call:
         self.since = 0.0            # when you heard each other first
         self.length = 0             # seconds, when it is over
         self.muted = self.their_muted = False
+        self.shows = self.they_show = False     # whose camera is on
         self.emoji = []             # both sides see the same four
         self.window = None
         self.words = ""             # how it ended, until that is said
@@ -95,7 +96,7 @@ class Calls:
 
     def state_words(self, call):
         return {
-            "ringing": "It is a video call. Here you talk without a picture." if call.video else "",
+            "ringing": "It is a video call. Answer leaves your camera off." if call.video else "",
             "calling": "Waiting for their Telegram.", "rings": "It rings there.", "connecting": "Connecting.",
             "talking": wording.big(wording.duration_words(call.seconds())) + ".",
             "trouble": "The connection is gone. Trying to get it back."}[call.state]
@@ -105,8 +106,12 @@ class Calls:
         words = [self.title(call), self.state_words(call)]
         if call.state != "ringing":
             words.append("Your microphone is %s" % ("off" if call.muted else "on"))
+            if call.shows:
+                words.append("Your camera is on")
         if call.their_muted:
             words.append("The microphone of %s is off" % self.who(call))
+        if call.they_show:
+            words.append("The camera of %s is on" % self.who(call))
         return wording.sentences(words).rstrip(".") + "."
 
     # ----- what you do -----
@@ -115,8 +120,8 @@ class Calls:
         lacks = engine().missing()
         return "Calls need parts of GStreamer that this computer does not have: %s." % ", ".join(lacks) if lacks else ""
 
-    def call(self, account, user_id):
-        """You call somebody."""
+    def call(self, account, user_id, video=False):
+        """You call somebody. video: with your camera on."""
         if self.now is not None:
             self.show()
             self.app.tell("You are in a call already.")
@@ -125,7 +130,8 @@ class Calls:
         if lacks:
             self.app.tell(lacks)
             return
-        call = self.now = Call(account, user_id, True)
+        call = self.now = Call(account, user_id, True, video=video)
+        call.shows = video
         self.begin()
 
         def answer(result):
@@ -136,12 +142,13 @@ class Calls:
             if call is not self.now:            # you thought better of it meanwhile
                 self.keep(call)
                 self.drop(call)
-        account.client.request({"@type": "createCall", "user_id": user_id, "protocol": PROTOCOL, "is_video": False},
+        account.client.request({"@type": "createCall", "user_id": user_id, "protocol": PROTOCOL, "is_video": video},
                                answer)
 
-    def answer(self):
-        """You take the call that rings here."""
+    def answer(self, shows=False):
+        """You take the call that rings here. shows: with your camera on."""
         call = self.now
+        call.shows = shows
         self.sounds.stop()
         self.becomes("connecting")
         call.account.client.request({"@type": "acceptCall", "call_id": call.number, "protocol": PROTOCOL}, lambda r: (
@@ -163,8 +170,20 @@ class Calls:
         self.changed()
         self.app.tell("Microphone off." if call.muted else "Microphone on.")
 
+    def show_camera(self):
+        """Your camera on, or off again."""
+        call = self.now
+        if not call.shows and not engine().sees():
+            self.app.tell("Pictures need parts of GStreamer that this computer does not have.")
+            return
+        call.shows = not call.shows
+        if call.engine is not None:
+            call.engine.show(call.shows)
+        self.changed()
+        self.app.tell("Camera on." if call.shows else "Camera off.")
+
     def use(self, what, name):
-        """Another "microphone" or "speaker", from now on."""
+        """Another "microphone", "speaker" or "camera", from now on."""
         self.app.settings[what] = name
         if self.now is not None and self.now.engine is not None:
             self.now.engine.use(what, name)
@@ -238,7 +257,8 @@ class Calls:
                 base64.b64decode(state.get("encryption_key") or ""), call.outgoing, send,
                 lambda what, value: self.heard(call, what, value), servers=state.get("servers") or [],
                 p2p=bool(state.get("allow_p2p")), settings=settings if isinstance(settings, dict) else {},
-                microphone=mine["microphone"], speaker=mine["speaker"], clean=mine["clean_sound"])
+                microphone=mine["microphone"], speaker=mine["speaker"], clean=mine["clean_sound"],
+                camera=mine["camera"])
             call.engine.start()
         except (GLib.Error, ValueError, TypeError, AttributeError) as e:
             self.drop(call, lost=True)
@@ -246,6 +266,8 @@ class Calls:
             return
         self.awake.on(call.window or self.app.window, "You are in a call")
         call.engine.mute(call.muted)
+        if call.shows:
+            call.engine.show(True)
         early, call.early = call.early, []
         for data in early:
             call.engine.take(data)
@@ -267,6 +289,17 @@ class Calls:
             return
         if what == "sound":
             self.app.tell(value)
+        elif what == "picture":
+            if call.window is not None and call.they_show:
+                call.window.picture(value)
+        elif what == "no camera":
+            call.shows = False
+            self.changed()
+            self.app.tell(value)
+        elif what == "their camera":
+            call.they_show = value
+            self.changed()
+            self.app.tell("The camera of %s is %s." % (self.who(call), "on" if value else "off"))
         elif what == "muted" and value != call.their_muted:
             call.their_muted = value
             self.changed()
@@ -277,6 +310,8 @@ class Calls:
             self.becomes("talking")
             if first:
                 self.sounds.play("connected")
+                if call.shows:
+                    self.app.tell("Your camera is on.")
             else:
                 self.app.tell("The connection is back.")
         elif what == "state" and value == "trouble" and call.since:
@@ -341,7 +376,7 @@ class Calls:
         if call.number:
             call.account.client.request({
                 "@type": "discardCall", "call_id": call.number, "is_disconnected": lost, "invite_link": "",
-                "duration": call.seconds(), "is_video": False, "connection_id": "0"}, lambda _r: None)
+                "duration": call.seconds(), "is_video": call.video, "connection_id": "0"}, lambda _r: None)
 
     def keep(self, call):
         """It is over: what Telegram still says of it is not for the next."""

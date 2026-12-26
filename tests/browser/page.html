@@ -1,13 +1,25 @@
 <!doctype html><title>the other side</title><script>
 "use strict";
 // The other side of a call: a browser's WebRTC, told what to do by the test.
-let pc, ctx, analyser, channel, heard = [];
+let pc, video, ctx, analyser, channel, heard = [];
 const say = m => fetch("/say", {method: "POST", body: JSON.stringify(m)});
 function tone(hz) {
   ctx = new AudioContext({sampleRate: 48000});
   const o = ctx.createOscillator(), g = ctx.createGain(), d = ctx.createMediaStreamDestination();
   o.frequency.value = hz; g.gain.value = 0.3; o.connect(g); g.connect(d); o.start();
   return d.stream;
+}
+function green() {
+  const c = document.createElement("canvas"); c.width = 640; c.height = 480;
+  const g = c.getContext("2d"); let n = 0;
+  setInterval(() => { g.fillStyle = "#00c800"; g.fillRect(0, 0, 640, 480); g.fillStyle = "#00b400"; g.fillRect(n++ % 600, 0, 9, 9); }, 50);
+  return c.captureStream(20);
+}
+function look() {
+  if (!video || !video.videoWidth) return null;
+  const c = document.createElement("canvas"); c.width = video.videoWidth; c.height = video.videoHeight;
+  const g = c.getContext("2d"); g.drawImage(video, 0, 0);
+  return {width: c.width, height: c.height, pixel: [...g.getImageData(c.width / 2, c.height / 2, 1, 1).data]};
 }
 function use(c) {
   channel = c;
@@ -19,10 +31,17 @@ function begin(options) {
   const stream = tone(options.hz);
   pc = new RTCPeerConnection({iceServers: [], bundlePolicy: "max-bundle"});
   pc.addTrack(stream.getAudioTracks()[0], stream);
+  const picture = green();
+  pc.addTrack(picture.getVideoTracks()[0], picture);
   pc.onicecandidate = e => say({what: "candidate", line: e.candidate ? e.candidate.candidate : ""});
   pc.onconnectionstatechange = () => say({what: "state", state: pc.connectionState});
   pc.ondatachannel = e => use(e.channel);
   pc.ontrack = e => {
+    if (e.track.kind === "video") {
+      video = document.createElement("video"); video.srcObject = new MediaStream([e.track]); video.muted = true;
+      video.play().catch(() => {});
+      return;
+    }
     const a = new Audio(); a.srcObject = new MediaStream([e.track]); a.muted = true; a.play().catch(() => {});
     analyser = ctx.createAnalyser(); analyser.fftSize = 8192; analyser.smoothingTimeConstant = 0;
     ctx.createMediaStreamSource(new MediaStream([e.track])).connect(analyser);
@@ -58,7 +77,7 @@ const does = {
   async answered(m) { await pc.setRemoteDescription({type: "answer", sdp: m.sdp}); },
   async candidate(m) { await pc.addIceCandidate({candidate: m.line, sdpMid: null, sdpMLineIndex: 0}); },
   send(m) { channel.send(m.words); },
-  listen, stats, version() { return navigator.userAgent; },
+  listen, look, stats, version() { return navigator.userAgent; },
   close() { pc.close(); }
 };
 (async () => {

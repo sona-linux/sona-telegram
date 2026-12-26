@@ -84,10 +84,10 @@ def calling(r):
     r.expect("SAY Microphone on.", "on again")
     pause(r)
     r.tab_order(["button|Emoji to compare: koala, banana, house building, key|When Alice Example has the same four, ",
-                 "button|Microphone and speaker...|", "button|Say how it is|", "button|Write to them|",
+                 "button|Devices...|", "button|Say how it is|", "button|Write to them|",
                  "button|Go to the chats|The call goes on. Shortcut: Escape.", "button|Keys|", "button|Mute|",
-                 "button|Hang up|"])
-    r.press_to("Tab", "button|Microphone and speaker")
+                 "button|Camera on|Shortcut: Alt+V.", "button|Hang up|"])
+    r.press_to("Tab", "button|Devices")
     r.key("space")
     r.choose("Microphone", "Headset", key="")
     r.expect("ENGINE microphone: headset", "another microphone, in the middle of the call")
@@ -100,7 +100,7 @@ def calling(r):
     r.key("Right")
     r.expect("FOCUS button|Go to the call|", "to its window")
     r.key("space")
-    r.on("button|Microphone and speaker", "which is in front again", WITH_ALICE)
+    r.on("button|Devices", "which is in front again", WITH_ALICE)
     r.key("alt+n")
     r.expect("ENGINE stop", "Alt+N: the sound ends")
     r.expect("CALL SOUND ended", "with a short sound")
@@ -122,6 +122,54 @@ def calling(r):
     hang_up(r)
 
 
+def seeing(r):
+    """Calls with a camera: yours is only on when you say so."""
+    r.to_chat("Alice Example")
+    comes(r, is_video=True)
+    r.key("F2")
+    r.expect("SAY Alice Example is calling you. It is a video call. Answer leaves your camera off.", "it is one")
+    r.key("Return")
+    connected(r)
+    r.never("ENGINE camera on", 0.3)
+    print("ok: Answer leaves the camera off")
+    r.their_engine("their_camera yes", last_call(r))
+    r.expect("SAY The camera of Alice Example is on.", "theirs is told")
+    r.their_engine("picture", last_call(r))
+    r.key("alt+v")
+    r.expect("ENGINE camera on", "Alt+V: yours goes on")
+    r.expect("SAY Camera on.", "said")
+    r.key("F2")
+    r.expect("SAY Call with Alice Example. ", "all about it")
+    if "Your camera is on. The camera of Alice Example is on." not in r.lines()[r.seen - 1]:
+        driver.fail("it does not say all: " + r.lines()[r.seen - 1])
+    r.press_to("Tab", "button|Devices")
+    r.key("space")
+    r.choose("Camera", "Desk camera", key="")
+    r.expect("ENGINE camera: Desk camera", "another one")
+    r.their_engine("no_camera The camera does not work.", last_call(r))
+    r.expect("SAY The camera does not work.", "one that breaks is told")
+    r.press_to("Tab", "button|Camera on|", 12, "it can go on again")
+    r.key("space")
+    r.expect("ENGINE camera on", "by its button")
+    r.key("Escape")
+    r.key("alt+v")
+    r.expect("ENGINE camera off", "Alt+V works in the chats too")
+    r.expect("SAY Camera off.", "said")
+    r.key("alt+n")
+    r.expect("CALL over", "hangs up")
+    comes(r, is_video=True)
+    r.press_to("Tab", "button|Answer with camera", 12)
+    r.key("space")
+    connected(r)
+    r.expect("SAY Your camera is on.", "said, when they can see you")
+    hang_up(r)
+    r.open_chat("Alice Example")
+    r.key("alt+shift+v")
+    r.requested("createCall", lambda q: q["user_id"] == ALICE and q["is_video"], "Alt+Shift+V: a video call")
+    r.on("button|Hang up", "its window", "Calling Alice Example")
+    hang_up(r)
+
+
 def taking(r):
     """Somebody calls while you are in your chats."""
     r.to_chat("Alice Example")
@@ -133,7 +181,7 @@ def taking(r):
     r.never("CALL connecting", 0.3)
     print("ok: what you were just typing does not take the call")
     pause(r)
-    r.tab_order(["button|Decline|", "button|Microphone and speaker...|", "button|Stop the ringing|", "button|Keys|",
+    r.tab_order(["button|Decline|", "button|Devices...|", "button|Stop the ringing|", "button|Keys|",
                  "button|Answer|"])
     r.key("Return")
     r.expect("CALL connecting", "after a pause, Enter does")
@@ -313,7 +361,7 @@ def too_early(r):
 
 def run(r):
     r.open()
-    driver.through(r, calling, taking, not_taking, missing, going_wrong, too_early)
+    driver.through(r, calling, seeing, taking, not_taking, missing, going_wrong, too_early)
 
 
 if __name__ == "__main__":
