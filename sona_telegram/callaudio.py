@@ -42,7 +42,7 @@ NOTHING = "audiotestsrc is-live=true volume=0.00001 samplesperbuffer=480"
 # Here the sound waits for the speaker.
 WAITS = "queue name=waits max-size-buffers=0 max-size-bytes=0 max-size-time=%d" % (10 * 10 ** 9)
 MIXED = 10              # milliseconds: so long it takes to put together what is heard
-LOOKS = 250             # ... between two looks whether it is there in time (enough() in Speaker)
+LOOKS = 100             # ... between two looks whether it is there in time (enough() in Speaker)
 IN_VAIN = 5             # so often it gets more time without any help, and then something else must be wrong
 
 
@@ -74,15 +74,18 @@ def devices():
     return out
 
 
-def more_time(left, ahead, much):
+def more_time(left, ahead, exact):
     """At the last looks, the sound was so many milliseconds early at the
     speaker, and it should be as many as ahead says. So many milliseconds
-    later everything has to be heard, or, below 0, earlier. Each change can be
-    heard: so when it is a little early, but not by so much more, it stays."""
-    if len(left) < 3:
-        return 0
-    middle = sorted(left)[1]
-    return ahead - middle if max(left) < ahead / 4 or middle > ahead + much else 0
+    later everything has to be heard, or, below 0, earlier; None when that is
+    not sure yet. exact: a little matters, too."""
+    last = sorted(left[-3:] if exact else left[-8:])
+    if len(last) < (3 if exact else 8) or exact and last[-1] - last[0] > 20:
+        return None
+    middle = last[len(last) // 2]
+    if last[-1] < ahead / 4 or middle > ahead + (10 if exact else 100):
+        return ahead - middle
+    return 0
 
 
 def log(*words):
@@ -109,7 +112,7 @@ class Speaker:
         self.stopped = False
         self.watch = self.clock = self.looks = None
         self.lefts, self.handed = [], 0         # what left() said at the last looks, and how many pieces were played
-        self.exact = False              # that it was set right once, at the beginning
+        self.begun = False              # whether the time of the sound was set, or somebody is heard already
         self.given, self.in_vain = 0, 0         # what enough() gave, in milliseconds; and so often that did not help
 
     # ----- for all that comes from another thread -----
@@ -269,15 +272,19 @@ class Speaker:
 
     def enough(self):
         """Is the sound there in time, always? A speaker does not begin at
-        once: that is set right before there is much to hear. And the clock of
-        a sound card is always a little faster or slower than ours: that
-        matters after an hour or so."""
+        once: so that is set right exactly, before anybody is heard. Later each
+        change would be heard, and what takes out the echo would have to begin
+        anew. So then it only happens when it must: the clock of a sound card is
+        always a little faster or slower than ours, and after an hour or so that
+        matters."""
         left = None if self.out is None else self.left()
         if left is None:
             return True
-        self.lefts = self.lefts[-2:] + [left]
-        more = more_time(self.lefts, self.AHEAD, 100 if self.exact else 20)
-        self.exact = self.exact or len(self.lefts) == 3
+        self.lefts = self.lefts[-7:] + [left]
+        more = more_time(self.lefts, self.AHEAD, not self.begun)
+        if more is None:
+            return True
+        self.begun = True
         if left >= self.AHEAD / 4:
             self.in_vain = 0
         elif more > 0:
@@ -407,8 +414,8 @@ class Audio(Speaker):
         and that can be much later than planned, like with a box that is
         connected by Bluetooth. The filter does not find it by itself then.
         But whenever it is told, it has to begin anew, and for some seconds
-        there can be an echo: so that is best before anybody is heard, and
-        later only when it would not find it."""
+        there can be an echo. So it is told as soon as that is known, and later
+        only when it would not find it."""
         super().enough()
         before, self.lagged = self.lagged, self.lag()
         if None in (before, self.lagged) or abs(self.lagged - before) > 20:
@@ -481,6 +488,7 @@ class Audio(Speaker):
     def hear(self, pad, *more):
         """From webrtcbin to the speaker. more: what the sound goes through
         on its way."""
+        self.begun = True
         # A lost packet leaves a gap that opusdec fills. It could do better with
         # what the next one says of it (use-inband-fec). But then it waits for
         # the next one always, and Telegram's own programs send 60 milliseconds

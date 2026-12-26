@@ -462,52 +462,59 @@ class InTimeTest(unittest.TestCase):
         about.set_latency(True, self.slow * Gst.MSECOND, Gst.CLOCK_TIME_NONE)
         return True
 
-    def look(self, *lefts, plays=True):
+    def look(self, *lefts, plays=True, times=1):
         """At the next looks, the sound is so many milliseconds too early.
         And then: so much later than planned is everything heard."""
-        for left in lefts:
-            self.now += 250
+        for left in lefts * times:
+            self.now += 100
             self.at = self.now - callaudio.MIXED - left
-            self.played += 25 if plays else 0
+            self.played += 10 if plays else 0
             self.assertTrue(self.speaker.enough())
         if self.speaker.out.set_property.called:
             self.speaker.out.set_property.assert_called_with("ts-offset", self.speaker.given * Gst.MSECOND)
         return self.speaker.given
 
     def test_all_is_well(self):
-        self.assertEqual(self.look(*[40, 60, 130, 5, 0, 20, 145, 300, 90] * 20), 0)
+        self.assertEqual(self.look(40, 60, 50), 0)
+        self.assertEqual(self.look(40, 60, 130, 5, 0, 20, 145, 300, 90, times=20), 0)
         self.speaker.out.set_property.assert_not_called()
+
+    def test_set_right_at_the_beginning(self):
+        """A speaker does not begin at once. As soon as it runs evenly, that
+        is put right exactly. Later only much of it counts."""
+        self.assertEqual(self.look(-150, -50, 60, 95, 85), 0)
+        self.assertEqual(self.look(90), -40)
+        self.assertEqual(self.look(50, 95, 140, 60, times=20), -40)
+        self.assertEqual(self.look(200, 160, 170, 50, 160), -40 - 110)
+
+    def test_somebody_is_heard_already(self):
+        """Then a little does not matter any more."""
+        self.speaker.begun = True
+        self.assertEqual(self.look(90, times=100), 0)
 
     def test_it_comes_too_late(self):
         """Then it gets more time, and still more when that is no help; but
         not without an end."""
-        self.assertEqual([self.look(0) for _i in range(9)], [0, 0, 50, 50, 50, 150, 150, 150, 350])
-        self.assertEqual(self.look(*[0] * 100), 50 + 100 + 200 + 400 + 800)
-        self.assertEqual(self.look(30, 0, 0, 0), 1550 + 50)
+        self.speaker.begun = True
+        self.assertEqual([self.look(0, times=4) for _i in range(8)], [0, 50, 50, 150, 150, 350, 350, 750])
+        self.assertEqual(self.look(0, times=200), 50 + 100 + 200 + 400 + 800)
+        self.assertEqual(self.look(30, 0, 0, 0, 0, 0, 0, 0, 0), 1550 + 50)
 
     def test_so_late_that_nothing_waits(self):
         """What is played now would have been early. But when nothing waits
         after it, the next one does not come in time."""
         self.waiting = 0
-        self.assertEqual(self.look(150, 150, 150), 50)
+        self.assertEqual(self.look(150, times=3), 50)
 
     def test_somebody_needs_more_time(self):
         """A part that takes longer than others: the sound gets that."""
-        self.assertEqual(self.look(50, 50, 50), 0)
+        self.assertEqual(self.look(50, times=8), 0)
         self.slow = 120
-        self.assertEqual(self.look(50, 50, 50), 110)
-
-    def test_set_right_at_the_beginning(self):
-        """A speaker does not begin at once. That is put right exactly, once.
-        Later only much of it counts."""
-        self.assertEqual(self.look(20, 95, 95), -45)
-        self.assertEqual(self.look(*[50, 95, 140, 60] * 20), -45)
-        self.assertEqual(self.look(200), -45)
-        self.assertEqual(self.look(160), -45 - 110)
+        self.assertEqual(self.look(50, times=8), 110)
 
     def test_nothing_is_played(self):
         """The speaker is not open yet, or it was unplugged."""
-        self.assertEqual(self.look(*[-500] * 50, plays=False), 0)
+        self.assertEqual(self.look(-500, times=50, plays=False), 0)
         self.speaker.out = None
         self.assertTrue(self.speaker.enough())
 
@@ -534,7 +541,7 @@ class TellingTest(unittest.TestCase):
     def test_once_at_the_beginning(self):
         """Not before the speaker is open: then its clock stands still, and it
         seems to be later and later."""
-        self.assertEqual(self.look(None, None, 60, 310, 330, 328, 340, 360, 390), [330])
+        self.assertEqual(self.look(None, None, 60, 160, 260, 330, 328, 340, 360, 390), [328])
 
     def test_only_when_it_matters(self):
         self.assertEqual(self.look(50, 50, 70, 100, 150, 190), [50])

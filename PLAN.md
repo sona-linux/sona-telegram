@@ -175,9 +175,9 @@ Fedora 45, in calls, voice chats and streams):
   their microphone, nothing comes from them any more, and then all the others are
   as late as a packet may be. So it says nothing how much sound waits just now;
   what counts is how much time would be left then: left(). enough() looks at that
-  four times a second. Once, at the beginning, it sets ts-offset exactly, since a
-  speaker does not begin at once. Later it changes that only when it must: the
-  clock of a sound card is always a little faster or slower than ours.
+  ten times a second. A speaker does not begin at once: so it sets ts-offset
+  exactly, but only as long as nobody is heard. Later it changes that only when it
+  must: the clock of a sound card is always a little faster or slower than ours.
   (render-delay is no help: it is for the other parts, not for the one that it is
   set on. A larger buffer makes the way longer, too.)
 - opusdec with use-inband-fec always waits for the next packet, and plans 120
