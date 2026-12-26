@@ -79,21 +79,18 @@ def refused(r):
         r.expect("ROOM stop", "Telegram answers " + message)
         r.expect("SAY " + words, "and you hear why not")
         r.on("list item|Book Club", "back at the chat")
-    for words, said in (("wrong", "The voice chat was ended, so that nobody else can listen: who answered was not "
-                                  "Telegram."),
-                        ("stream", "So many people listen here that Telegram sends all voices as one stream. Sona "
-                                   "Telegram can't play that yet.")):
-        r.room("silence")
-        r.key("alt+shift+c")
-        r.expect("ROOM joined", "you are nearly in")
-        r.key("alt+a")
-        r.expect("SAY Wait a moment, you are not in yet.", "and may not speak yet")
-        r.key("F2")
-        r.expect("SAY Voice chat of Book Club. Getting in. Your microphone is off.", "F2 says how far it is")
-        r.room("state " + words)
-        r.requested("leaveGroupCall", lambda q: q["group_call_id"] == joined(r)[-1]["group_call_id"], "you leave")
-        r.expect("SAY " + said, "and hear why")
-        r.on("list item|Book Club", "back at the chat")
+    r.room("silence")
+    r.key("alt+shift+c")
+    r.expect("ROOM joined", "you are nearly in")
+    r.key("alt+a")
+    r.expect("SAY Wait a moment, you are not in yet.", "and may not speak yet")
+    r.key("F2")
+    r.expect("SAY Voice chat of Book Club. Getting in. Your microphone is off.", "F2 says how far it is")
+    r.room("state wrong")
+    r.requested("leaveGroupCall", lambda q: q["group_call_id"] == joined(r)[-1]["group_call_id"], "you leave")
+    r.expect("SAY The voice chat was ended, so that nobody else can listen: who answered was not Telegram.",
+             "and hear why")
+    r.on("list item|Book Club", "back at the chat")
     r.room("silence")
     r.key("alt+shift+c")
     r.expect("ROOM joined", "nearly in")
@@ -118,13 +115,6 @@ def refused(r):
     r.voice("ends")
     r.expect("ROOM stop", "somebody ends it for everybody")
     r.expect("SAY The voice chat has ended.", "said")
-    r.voice("starts", NEWS, is_rtmp_stream=True, people=[ALICE])
-    r.to_chat("Sona News,")
-    r.key("alt+shift+c")
-    r.expect("SAY This live stream is sent by another program, mostly with a picture. Sona Telegram can't play that "
-             "yet.", "a live stream of another kind")
-    r.voice("ends", NEWS)
-    r.expect("SAY Sona News: ", "that ends too")
 
 
 def with_calls(r):

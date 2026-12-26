@@ -10,6 +10,11 @@ of it.
 
 You come in with your microphone off. When the connection goes, it is looked
 for again by itself, for two minutes.
+
+Where many listen, Telegram sends all voices to them as one stream
+(voicestream.py). Who may speak gets in the usual way there. And somebody can
+send with another program, like OBS: that is a stream too, a "film", and
+nobody can speak there.
 """
 
 import time
@@ -29,6 +34,7 @@ SOME = 100              # so many people are asked for at a time
 USUAL = 10000           # how loud somebody is, as Telegram writes it: 100 percent
 MANY = 5                # so many names are said, the others are counted
 KEPT = 200              # so many messages
+NOTHING = "Nothing is sent at the moment. It begins by itself"
 
 
 def key_of(sender):
@@ -82,6 +88,9 @@ class VoiceChat:
         self.gone_since = 0.0           # since when there is no connection
         self.tries = 0
         self.usual_speaker = False      # the one that you chose broke again and again
+        self.stream = False             # all voices come as one stream now
+        self.sends = True               # ... and there is something in it
+        self.asked_in = False           # you may speak, so we got in anew, to have it the usual way
         self.timer = self.news_timer = 0
         self.came, self.went = [], []   # their names, not said yet
         self.loading = False            # more people were asked for
@@ -114,6 +123,15 @@ class Voice:
     def what(chat):
         return chat.account.model.voice_words(chat.chat_id)
 
+    def film(self, chat):
+        """Whether somebody sends with another program."""
+        return bool(self.told(chat).get("is_rtmp_stream"))
+
+    def no_microphone(self, chat):
+        """Nobody can speak in a film. And it can be that you may speak, but
+        Telegram sends the stream all the same."""
+        return self.film(chat) or chat.stream and chat.asked_in and chat.may_speak()
+
     def title(self, chat):
         """What its window is called."""
         if self.app.closed_to_others():
@@ -140,10 +158,13 @@ class Voice:
         return wording.sentences([
             self.count_words(chat), speakers and speak and not self.app.closed_to_others() and "%s now" % (
                 wording.names_words(speak, MANY) + (" speaks" if len(speak) == 1 and speak[0] != "You" else " speak")),
-            self.told(chat).get("record_duration") and "It is recorded"]).rstrip(".") + "."
+            self.told(chat).get("record_duration") and "It is recorded",
+            chat.stream and not chat.sends and NOTHING]).rstrip(".") + "."
 
     def mine_words(self, chat):
         """Your microphone; or that you may not speak."""
+        if self.no_microphone(chat):
+            return "You only listen"
         if chat.may_speak():
             return "Your microphone is %s" % ("off" if chat.muted else "on")
         return "You only listen, and your hand is up" if chat.me().get("is_hand_raised") else "You may only listen"
@@ -156,9 +177,10 @@ class Voice:
         """The row for it in the window with the chats."""
         return "%s, %s" % (self.title(chat), wording.small(self.mine_words(chat)))
 
-    @staticmethod
-    def mute_words(chat):
-        """The button for your microphone, or your hand."""
+    def mute_words(self, chat):
+        """The button for your microphone, or your hand; or nothing."""
+        if self.no_microphone(chat):
+            return ""
         if chat.may_speak():
             return "Unmute" if chat.muted else "Mute"
         return "Lower your hand" if chat.me().get("is_hand_raised") else "Raise your hand"
@@ -187,7 +209,7 @@ class Voice:
     def go_in(self, chat):
         """Our end of the sound is made, and then Telegram is asked to let
         us in; also when the connection was lost."""
-        chat.timer, chat.complete = 0, False
+        chat.timer, chat.complete, chat.stream = 0, False, False
         mine = self.app.settings
         room = None
 
@@ -211,13 +233,52 @@ class Voice:
                 speaker="" if chat.usual_speaker else mine["speaker"], clean=mine["clean_sound"])
             room.start()
         except (GLib.Error, ValueError, TypeError, AttributeError) as e:
-            self.leave(chat)
-            self.end("The sound of the %s could not start: %s." % (self.what(chat), str(e).rstrip(".")))
+            self.no_sound(chat, e)
             return False
         room.mute(chat.muted)
         for p in chat.people.values():
             self.sound_of(chat, {}, p)
         return False
+
+    def no_sound(self, chat, error):
+        self.leave(chat)
+        self.end("The sound of the %s could not start: %s." % (self.what(chat), str(error).rstrip(".")))
+
+    def listen(self, chat):
+        """All voices come as one stream."""
+        self.close_room(chat)
+        chat.stream = True
+        if self.in_anew(chat):
+            return
+        if not chat.muted:
+            self.set_mute(chat, True)
+            self.app.tell("Your microphone is off now.")
+        mine, stream = self.app.settings, None
+        try:
+            stream = chat.room = engine("voicestream").Stream(
+                chat.account.client.request, chat.number, lambda what, value: self.heard(chat, stream, what, value),
+                speaker="" if chat.usual_speaker else mine["speaker"], film=self.film(chat))
+            stream.start()
+        except (GLib.Error, ValueError, TypeError, AttributeError) as e:
+            self.no_sound(chat, e)
+            return
+        for p in chat.people.values():
+            self.sound_of(chat, {}, p)
+
+    def in_anew(self, chat):
+        """Who may speak gets in the usual way, also where many listen: they
+        hear the others at once then, and are heard. That goes by getting in
+        once more. (When Telegram sends the stream all the same, it stays
+        with that.)"""
+        me = chat.me()
+        if me and not may_speak(me):
+            chat.asked_in = False
+        if not me or not may_speak(me) or not chat.stream or chat.asked_in or chat.timer or self.film(chat):
+            return False
+        chat.asked_in = True
+        self.close_room(chat)
+        self.go_in(chat)
+        return True
 
     def refused(self, chat, error):
         """Telegram does not let us in."""
@@ -266,6 +327,11 @@ class Voice:
             return
         if what == "sound":
             self.app.tell(value)
+        elif what == "sends":
+            if chat.sends and not value:
+                self.app.tell(NOTHING + ".")
+            chat.sends = value
+            self.changed()
         elif what == "speaks":
             # Telegram then says it of the person, and to whom it belongs
             # when we do not know.
@@ -284,11 +350,10 @@ class Voice:
             self.end("The %s was ended, so that nobody else can listen: who answered was not Telegram." %
                      self.what(chat))
         elif value == "stream":
-            self.leave(chat)
-            self.end("So many people listen here that Telegram sends all voices as one stream. Sona Telegram can't "
-                     "play that yet.")
+            self.listen(chat)
 
     def connected(self, chat):
+        chat.asked_in = chat.asked_in and chat.stream
         first, chat.since = not chat.since, chat.since or time.monotonic()
         chat.settled = time.monotonic() + SETTLED
         chat.gone_since = 0.0
@@ -298,13 +363,14 @@ class Voice:
         if first:
             self.sounds.play("connected")
             self.app.tell(wording.sentences(["You are in", self.state_words(chat, speakers=False),
-                                             self.mine_words(chat), self.key_words(chat)]))
+                                             self.mine_words(chat) + ".", self.key_words(chat)]))
         else:
             self.app.tell("The connection is back.")
 
-    @staticmethod
-    def key_words(chat):
+    def key_words(self, chat):
         """What the key for your microphone does now."""
+        if self.no_microphone(chat):
+            return ""
         does = "raises your hand" if not chat.may_speak() else "switches it on" if chat.muted else "switches it off"
         return "%s %s." % (keys.shortcut("mute_call"), does)
 
@@ -330,12 +396,16 @@ class Voice:
         gone; or, when you may not speak, your hand up, or down."""
         chat = self.now
         me = chat.me()
-        if chat.state == "joining" or not me:
+        if self.film(chat):
+            self.app.tell("Nobody can speak here. Another program sends what you hear.")
+        elif chat.state == "joining" or not me:
             self.app.tell("Wait a moment, you are not in yet.")
         elif not chat.may_speak():
             up = not me.get("is_hand_raised")
             self.ask("toggleGroupCallParticipantIsHandRaised", participant_id=me["participant_id"], is_hand_raised=up,
                      done="Your hand is up. An admin can let you speak." if up else "Your hand is down.")
+        elif self.no_microphone(chat):
+            self.app.tell("You can only listen at the moment.")
         else:
             self.set_mute(chat, not chat.muted)
             self.app.tell("Microphone off." if chat.muted else "Microphone on.")
@@ -354,9 +424,10 @@ class Voice:
                     chat.room.mute(True)
                 self.changed()
                 self.app.tell("Your microphone stays off. " + wording.error_words(result))
-        chat.account.client.request({
-            "@type": "toggleGroupCallParticipantIsMuted", "group_call_id": chat.number,
-            "participant_id": chat.me()["participant_id"], "is_muted": on}, answer)
+        if chat.me():
+            chat.account.client.request({
+                "@type": "toggleGroupCallParticipantIsMuted", "group_call_id": chat.number,
+                "participant_id": chat.me()["participant_id"], "is_muted": on}, answer)
         self.changed()
 
     def use(self, what, name):
@@ -448,6 +519,7 @@ class Voice:
         if p.get("is_current_user"):
             if old and p.get("order"):
                 self.about_me(chat, old, p)
+            self.in_anew(chat)
         elif bool(old) != bool(p.get("order")):
             self.comes_or_goes(chat, p)
         elif p.get("is_hand_raised") and not old.get("is_hand_raised") and self.told(chat).get("can_be_managed"):

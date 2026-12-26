@@ -107,7 +107,6 @@ class Run:
         self.problems = os.path.join(self.tmp, "problems.log")
         self.errors = os.path.join(self.tmp, "errors.log")
         self.inject_file = os.path.join(self.tmp, "inject.json")
-        self.injected = 0       # lines in it
         self.room_file = os.path.join(self.tmp, "room.txt")
         self.seen = 0
         self.app = None
@@ -419,8 +418,12 @@ class Run:
         moment, as on a computer that has far too much to do; the number
         says when. A test must go the same way then."""
         if STALLS and self.app and self.app.poll() is None and STALLS.random() < 0.2:
-            self.app.send_signal(signal.SIGSTOP)
-            threading.Timer(STALLS.uniform(0.2, 1.5), self.app.send_signal, (signal.SIGCONT,)).start()
+            self.stand_still(STALLS.uniform(0.2, 1.5))
+
+    def stand_still(self, seconds):
+        """The program does nothing for so long."""
+        self.app.send_signal(signal.SIGSTOP)
+        threading.Timer(seconds, self.app.send_signal, (signal.SIGCONT,)).start()
 
     def close_window(self):
         """Closes the window that has the keyboard, as Alt+F4 does."""
@@ -448,6 +451,20 @@ class Run:
             time.sleep(0.05)
         print("\n".join(self.lines()[-30:]), file=sys.stderr)
         fail("never got %r (%s)" % (text, what or ""))
+
+    def says(self, key, text, what):
+        """A key that says how something is, pressed again and again until
+        it says this: what it tells of can still be on its way."""
+        deadline = time.time() + TIMEOUT
+        while time.time() < deadline:
+            self.key(key)
+            late = time.time() + 1
+            while time.time() < late:
+                if any(text in line for line in self.lines()[self.seen:]):
+                    self.expect(text, what)
+                    return
+                time.sleep(0.05)
+        self.expect(text, what)
 
     def both(self, first, second, what, kind=None):
         """Two lines in either order (a page shows, and the keyboard lands
@@ -507,9 +524,10 @@ class Run:
         self.stall()
         with open(self.inject_file, "a", encoding="utf-8") as f:
             f.write("".join(json.dumps(dict({"@account": self.whose}, **obj)) + "\n" for obj in objects))
-        self.injected += len(objects)
+        with open(self.inject_file, encoding="utf-8") as f:
+            here = len(f.readlines())       # (friend.py and people.py write there too)
         deadline = time.time() + TIMEOUT
-        while time.time() < deadline and not all(n >= self.injected for n in self.taken()):
+        while time.time() < deadline and not all(n >= here for n in self.taken()):
             time.sleep(0.02)
         self.done()
 

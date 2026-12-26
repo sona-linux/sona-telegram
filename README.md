@@ -309,14 +309,27 @@ When somebody calls you meanwhile, you can take the call, and leave the
 voice chat with that. When the connection goes, the program looks for it
 again for two minutes, and your microphone stays as it was.
 
+Where very many listen, Telegram sends all voices as one stream: in a
+channel from about 30 listeners on, in a group from about 1000. You hear
+everybody about three seconds later then. The rest stays the same: who
+speaks is known, and you make somebody quieter or louder. As soon as an
+admin lets you speak, you are there in the usual way, without the delay.
+
+A live stream can also come from another program, like OBS, mostly with a
+picture. You hear its sound, and nobody can speak there. When you run a
+channel or a group, you can send like that too: in Start a live stream,
+check Send with another program. You then see the server and the key that
+OBS asks for, with buttons to copy them. Keep the key to yourself: who has
+it can send there. The options of the live stream show both again.
+
 The sound goes to Telegram's servers, and from there to everybody. It is
 encrypted on the way; but, unlike in a call between two people, Telegram
 could listen.
 
-Voice chats are new (version 2.4.0). They were tried between several of
-these programs and with the part for calls of a web browser, with a server
-of our own in the middle, but not yet with Telegram's. If one does not
-work for you, please tell the Sona team.
+Voice chats are new (version 2.4.0; as one stream: 2.5.0). They were tried
+between several of these programs and with the part for calls of a web
+browser, with a server of our own in the middle, but not yet with
+Telegram's. If one does not work for you, please tell the Sona team.
 
 
 The messages
@@ -435,11 +448,7 @@ stickers; and the keys.
 What it does not have
 ---------------------
 
-- Not yet: video in calls and voice chats. Live streams that somebody
-  sends with another program (mostly with a picture), and those with so
-  many listeners that Telegram makes one stream of all voices: in a
-  channel from about 30 listeners on, in a group from about 1000. The
-  program says so when you come to one.
+- Not yet: pictures in calls, voice chats and live streams.
 - Of stories: a video can't be posted from here, and live streams need
   one of Telegram's own programs.
 - Not planned: paying for things (Premium, Stars, gifts), and small

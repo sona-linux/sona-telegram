@@ -16,7 +16,7 @@ from gi.repository import GLib, Gtk  # noqa: E402
 from . import config, emoji, entities, keys, languages, menus, notices, wording  # noqa: E402
 from .model import attachment, editable  # noqa: E402
 from .shared import can_play, has_picture  # noqa: E402
-from .widgets import button, read_only_text  # noqa: E402
+from .widgets import button, pressed_at, read_only_text  # noqa: E402
 
 TWICE = 1.0         # Left again within so many seconds goes to the message
 AT_ONCE = 100       # Telegram forwards so many messages at a time
@@ -328,7 +328,7 @@ class Actions:
         if reply.get("@type") not in ("messageReplyToMessage", "messageReplyToStory"):
             self.announce("This message replies to nothing.")
             return
-        now = time.monotonic()
+        now = pressed_at()
         again = self.said_reply == (m["id"], True) and now - self.said_reply_at < TWICE
         self.said_reply, self.said_reply_at = (m["id"], True), now
         if reply["@type"] == "messageReplyToStory":

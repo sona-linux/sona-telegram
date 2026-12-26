@@ -21,8 +21,9 @@ from .callwindow import PAUSE, sound_menu  # noqa: E402
 from .dialogs import Dialogs  # noqa: E402
 from .pages import PageList  # noqa: E402
 from .voicechat import USUAL, may_speak, person_words  # noqa: E402
-from .voicepages import choose_speaker  # noqa: E402
-from .widgets import Buttons, Stops, bring_forward, button, button_row, describe, key_parts, label  # noqa: E402
+from .voicepages import PROGRAM, choose_speaker, program_words  # noqa: E402
+from .widgets import (Buttons, Stops, bring_forward, button, button_row, describe, key_parts, label,  # noqa: E402
+                      pressed_at)
 
 MANY = 20               # from so many people on, the list has a search box
 STEP = 10               # percent: how much louder or quieter at a time
@@ -37,7 +38,7 @@ class VoiceWindow(Stops, Dialogs, Gtk.Window):
         super().__init__(application=voice.app)
         self.voice, self.chat = voice, chat
         self.rows, self.places = {}, {}     # of the people: their row, and where it stands
-        self.deaf_until = 0.0
+        self.deaf_until, self.fresh = 0.0, False    # as in the window of a call
         self.set_icon_name("sona-telegram")
         self.set_default_size(560, 640)
         self.set_position(Gtk.WindowPosition.CENTER)
@@ -52,7 +53,7 @@ class VoiceWindow(Stops, Dialogs, Gtk.Window):
         self.mute_button = button("Unmute", voice.mute, keys.shortcut("mute_call"))
         self.end_button = button("Leave", voice.hang_up, keys.shortcut("end_call"))
         self.say_button = button("Say how it is", self.say, "F2 or Alt+T", "How many people are there, who speaks, and "
-                                 "whether your microphone is on.")
+                                 "whether you can be heard.")
         there = max(voice.told(chat).get("participant_count") or 0, len(chat.people))
         self.people = PageList(
             self, "People", [], open_row=lambda _key: self.people.options(), entries=self.person_menu, buttons=(
@@ -95,7 +96,7 @@ class VoiceWindow(Stops, Dialogs, Gtk.Window):
         for key in chat.people:
             self.show_person(key)
         self.update()
-        self.mute_button.grab_focus()
+        self.first_button().grab_focus()
 
     @property
     def model(self):
@@ -110,13 +111,22 @@ class VoiceWindow(Stops, Dialogs, Gtk.Window):
         if self.voice.now is self.chat:
             self.voice.ask(kind, **more)
 
+    def first_button(self):
+        """Where the keyboard is when nothing else has it: Leave would be
+        pressed too easily."""
+        return self.mute_button if self.mute_button.get_visible() else self.say_button
+
     # ----- what it shows -----
     def update(self, person=None):
         """After something has changed; person: only about this one."""
         voice, chat = self.voice, self.chat
         self.how.set_text(voice.state_words(chat))
-        if self.mute_button.get_label() != voice.mute_words(chat):
-            self.mute_button.set_label(voice.mute_words(chat))
+        speaks = voice.mute_words(chat)
+        if self.mute_button.get_label() != speaks:
+            self.mute_button.set_label(speaks)
+        if not speaks and self.mute_button.is_focus():
+            self.say_button.grab_focus()
+        self.mute_button.set_visible(bool(speaks))
         describe(self.mute_button, keys.shortcut("mute_call"), voice.mine_words(chat) + ".")
         if person is not None:
             self.show_person(person)
@@ -133,11 +143,11 @@ class VoiceWindow(Stops, Dialogs, Gtk.Window):
             self.messages.list.select_row(row)      # you come to the newest one first
         # With the window with the chats locked, who is here and what they
         # write is not for everybody to see.
-        shows = {self.people: True, self.more_button: True, self.messages: bool(chat.messages),
+        shows = {self.people: not voice.film(chat), self.more_button: True, self.messages: bool(chat.messages),
                  self.writing: bool(self.told.get("can_send_messages"))}
         locked, focus = voice.app.closed_to_others(), self.get_focus()
         if locked and focus is not None and any(focus is w or focus.is_ancestor(w) for w in shows):
-            self.mute_button.grab_focus()
+            self.first_button().grab_focus()
         for w, on in shows.items():
             w.set_visible(on and not locked)
 
@@ -177,14 +187,16 @@ class VoiceWindow(Stops, Dialogs, Gtk.Window):
 
     # ----- coming and going -----
     def come(self):
-        # Mute has the keyboard: the Enter that brought you here, still held
-        # down, was not meant for it.
-        self.deaf_until = time.monotonic() + PAUSE
+        # The first button has the keyboard: the Enter that brought you here,
+        # still held down, was not meant for it.
+        self.deaf_until, self.fresh = time.monotonic() + PAUSE, True
         bring_forward(self)
 
     def on_active(self, *_):
         self.voice.app.check_online()
         if self.is_active():
+            if self.fresh:              # only now it has the keyboard
+                self.deaf_until, self.fresh = time.monotonic() + PAUSE, False
             # A screen reader says where the keyboard is again.
             self.on_focus(self, self.get_focus())
 
@@ -202,7 +214,7 @@ class VoiceWindow(Stops, Dialogs, Gtk.Window):
         name, ctrl, shift, alt = key_parts(event)
         pressed, focus = keys.chord(name, ctrl, shift, alt), self.get_focus()
         self.voice.app.used()
-        if focus is self.mute_button and pressed in ("Return", "space") and time.monotonic() < self.deaf_until:
+        if focus is self.first_button() and pressed in ("Return", "space") and pressed_at() < self.deaf_until:
             return True
         lst = focus if isinstance(focus, Gtk.ListBox) else focus.get_ancestor(Gtk.ListBox) if focus else None
         if lst is not None and name in ("Tab", "ISO_Left_Tab", "KP_Tab") and not (ctrl or alt):
@@ -336,6 +348,8 @@ class VoiceWindow(Stops, Dialogs, Gtk.Window):
             ("Invite people...", self.invite),
             public and ("Copy its link" if not (runs and quiet) else "Copy a link to listen", lambda: self.link(False)),
             public and runs and quiet and ("Copy a link to speak", lambda: self.link(True)), None,
+            runs and self.voice.film(self.chat) and (PROGRAM, lambda: program_words(
+                self, self.chat.account, self.chat.chat_id)),
             runs and ("Its title...", self.change_title),
             told.get("can_toggle_mute_new_participants") and menus.Check(
                 "Who comes may speak", not quiet, lambda: self.ask(

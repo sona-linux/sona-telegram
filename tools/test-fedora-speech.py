@@ -4,7 +4,7 @@ with Orca, by keyboard, and what is heard written down.
 
     python3 tools/test-fedora-speech.py --rpm sona-telegram-2.0.0-1.noarch.rpm
                                         [--release 45] [--iso FILE] [--keep]
-                                        [--parts login,chats,pages,away,accounts,calls,talk,voice]
+                                        [--parts login,chats,pages,away,accounts,calls,talk,voice,stream]
 
 To listen again and again without starting the machine every time:
 
@@ -23,8 +23,9 @@ Nothing appears on this computer's screen, and nothing sounds. Then:
   4. The same with the stand-in Telegram (tests/standin_td.py): logging
      in, the chats, reading and writing messages, a new message, menus,
      folders, the search, the settings, closing the window and hearing a
-     message after that, a second account, calls and a voice chat. The last
-     two are with real sound, where each side has to hear the other.
+     message after that, a second account, calls, a voice chat and a stream.
+     The last three are with real sound, where each side has to hear the
+     other; also with a long way to the ear, as with headphones by Bluetooth.
 
 At every step the keys are typed on the machine's own keyboard, its sound
 card is recorded (QEMU's wavcapture), and whisper turns the recording into
@@ -451,9 +452,10 @@ def first_start(m, w, _version):
 class MadeUp:
     """The program with the made-up Telegram, in folders of its own."""
 
-    def __init__(self, m, version, name, keep=False, real_sound=False):
+    def __init__(self, m, version, name, keep=False, real_sound=False, says=""):
         """keep: it runs already, from the part before. real_sound: of
-        calls and voice chats, which are made up without that."""
+        calls and voice chats, which are made up without that. says: a file
+        with what is said in a stream."""
         self.m = m
         self.inbox = "/home/liveuser/%s-inject.json" % name
         self.said = "/home/liveuser/%s-said.log" % name
@@ -462,7 +464,7 @@ class MadeUp:
         self.environment = " ".join("--setenv=" + x for x in (
             "SONA_TELEGRAM_TD_STANDIN=%s/standin_td.py" % tests,
             "SONA_TELEGRAM_CALL_STANDIN=" + ("" if real_sound else tests + "/standin_engine.py"),
-            "STANDIN_PEOPLE=" + ("yes" if real_sound else ""),
+            "STANDIN_PEOPLE=" + ("yes" if real_sound else ""), "STANDIN_SAYS=" + says,
             "SONA_TELEGRAM_API=%s/made-up-api.json" % tests,
             "SONA_TELEGRAM_TEST_LOG=" + self.said, "STANDIN_INJECT=" + self.inbox,
             "STANDIN_LOG=" + self.asked,
@@ -618,7 +620,7 @@ def calls(m, w, version):
     their_sound("state connected", 1)
     time.sleep(3)
     w.step("F2: how it is", lambda: m.key("F2"), [("alice", "example"), ("microphone is on", "microphone")])
-    w.step("Alt+A: the microphone is off", lambda: m.key("alt+a"), [("microphone off", "microphone of")])
+    w.step("Alt+A: the microphone is off", lambda: m.key("alt+a"), [("microphone off", "microphone of", "mic phone of")])
     w.step("Escape: the chats", lambda: m.key("Escape"), [("book club", "chats", "telegram")])
     w.step("Alt+N hangs up", lambda: m.key("alt+n"), [("the call took", "call took")])
     w.step("Alt+Shift+C calls the person of this chat", lambda: (m.key("Down"), time.sleep(3), m.key("alt+shift+c")),
@@ -681,6 +683,17 @@ def two_voices(m, loud="1"):
         "while :; do paplay --device=mouth /home/liveuser/mine.wav; done")))
 
 
+def far_away(m, milliseconds):
+    """So much later than usual does the sound card say that its sound is
+    heard: a quarter of a second is what headphones need by Bluetooth."""
+    each = ("import json, subprocess, sys; [subprocess.run(['pactl', 'set-port-latency-offset', card['name'], port, "
+            "'%d'], check=True) for card in json.load(sys.stdin) for port in card['ports'] if 'output' in port]"
+            % (1000 * milliseconds))
+    m.run(m.person("sh -c " + shlex.quote(
+        "pactl --format=json list cards | python3 -c %s && pactl list cards | grep 'latency offset: %d usec'"
+        % (shlex.quote(each), 1000 * milliseconds))))
+
+
 def the_other_side(m, p, program, more=""):
     """tests/friend.py or tests/people.py, in the same machine."""
     m.run(m.person("systemd-run --user --quiet --collect --unit=friend sh -c " + shlex.quote(
@@ -703,8 +716,9 @@ def they_heard(m, w):
 def talk(m, w, version):
     """A call with its real sound: the program's own engine, the desktop's
     sound system, and tests/friend.py at the other side, a program of its
-    own in the same machine."""
+    own in the same machine. You have headphones by Bluetooth."""
     two_voices(m)
+    far_away(m, 250)
     p = MadeUp(m, version, "talk", real_sound=True)
     p.launch()
     p.log_in()
@@ -718,6 +732,7 @@ def talk(m, w, version):
     stays_awake(m, w, True, "in a call")
     w.step("Alt+N hangs up", lambda: m.key("alt+n"), [("the call took", "call took")], longest=15)
     stays_awake(m, w, False, "after it")
+    far_away(m, 0)
     they_heard(m, w)
     p.log()
 
@@ -736,13 +751,13 @@ def voice(m, w, version):
     the_other_side(m, p, "people", "%d --after /home/liveuser/speak" % CLUB)
     time.sleep(6)
     w.step("the group in the list says that there is a voice chat",
-           lambda: (m.key("Down"), time.sleep(3), m.key("Up")), [("voice chat now", "chat now")])
+           lambda: (m.key("Down"), time.sleep(3), m.key("Up")), [("voice chat now", "chat now", "chat ow", "voice cat")])
     w.step("Alt+Shift+C: you are in, with the microphone off", lambda: m.key("alt+shift+c"),
            [("you are in",), ("2 people", "two people"), ("microphone is off", "microphone off")], longest=25)
     stays_awake(m, w, True, "in a voice chat")
     w.step("Tab, Tab, Tab: the people", lambda: (m.key("Tab"), time.sleep(1), m.key("Tab"), time.sleep(1), m.key("Tab")),
-           [("microphone off", "microphone of")], longest=15)
-    w.step("Down: Alice", lambda: m.key("Down"), [("alice", "example"), ("microphone off", "microphone of")])
+           [("microphone off", "microphone of", "mic phone of")], longest=15)
+    w.step("Down: Alice", lambda: m.key("Down"), [("alice", "example", "sample"), ("microphone off", "microphone of", "mic phone of")])
     w.step("Alice switches her microphone on, and you hear what she says", lambda: (
         m.run("touch /home/liveuser/speak"), time.sleep(12)), [("can you hear me", "you hear me")], longest=3)
     w.step("nothing is said while you are on her, though she starts and stops all the time", lambda: time.sleep(10), [],
@@ -762,6 +777,40 @@ def voice(m, w, version):
     p.log()
 
 
+def stream(m, w, version):
+    """What comes as one stream, with its real sound: first a voice chat to
+    which many listen, then what somebody sends with another program. For
+    the second you take headphones by Bluetooth."""
+    two_voices(m, "0.25")
+    p = MadeUp(m, version, "stream", real_sound=True, says="/home/liveuser/theirs.wav")
+    p.launch()
+    p.log_in()
+    time.sleep(3)
+
+    def club(what, **more):
+        p.inject(**dict({"@type": "standinVoice", "what": what, "chat_id": CLUB}, **more))
+        time.sleep(6)
+    club("starts", people=[ALICE], mute_new_participants=True, as_stream=0)
+    w.step("Alt+Shift+C: you are in, and may only listen", lambda: m.key("alt+shift+c"),
+           [("you are in",), ("only listen",), ("raises your hand", "raise your hand")], longest=25)
+    w.step("Alice is heard in the stream", lambda: (club("is", who=ALICE, mic="on"), time.sleep(9)),
+           [("can you hear me", "you hear me")], longest=3)
+    w.step("Alt+N leaves", lambda: m.key("alt+n"), [("you left", "left the voice")], longest=15)
+    club("ends")
+    far_away(m, 250)
+    club("starts", people=[ALICE], is_rtmp_stream=True)
+    w.step("another program sends: you are in, and only listen", lambda: m.key("alt+shift+c"),
+           [("you are in",), ("only listen",)], never=["raises", "microphone"], longest=25)
+    w.step("Alt+A says that nobody can speak", lambda: m.key("alt+a"),
+           [("nobody can speak", "can speak here"), ("another program",)])
+    w.step("what it sends is heard", lambda: (club("is", who=ALICE, mic="on"), time.sleep(9)),
+           [("can you hear me", "you hear me")], longest=3)
+    w.step("Alt+N leaves that too", lambda: m.key("alt+n"), [("you left", "left the voice")], longest=15)
+    far_away(m, 0)
+    m.run(m.person("systemctl --user stop mouth"), check=False)
+    p.log()
+
+
 def away(m, w, version):
     """With the window closed; it goes on from chats()."""
     p = MadeUp(m, version, "chats", keep=True)
@@ -777,7 +826,7 @@ def away(m, w, version):
 
 
 PARTS = {"orca": orca_on, "first": first_start, "login": login, "chats": chats, "pages": pages, "away": away,
-         "accounts": accounts, "calls": calls, "talk": talk, "voice": voice}
+         "accounts": accounts, "calls": calls, "talk": talk, "voice": voice, "stream": stream}
 
 
 def prepare(m, rpm):

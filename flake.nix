@@ -41,7 +41,7 @@
               ip link add calls type dummy
               ip address add 10.77.0.1/24 dev calls
               ip link set calls up
-              python3 -m unittest -v tests/test_callengine.py tests/test_voiceengine.py
+              python3 -m unittest -v tests/test_callengine.py tests/test_voiceengine.py tests/test_voicestream.py
               python3 tests/browser/call_test.py ${pkgs.chromium}/bin/chromium
               python3 tests/browser/voice_test.py ${pkgs.chromium}/bin/chromium
               ONLY=call_real,voice_real python3 tests/ui_test.py tests/standin_td.py

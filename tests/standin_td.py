@@ -181,6 +181,8 @@ class Standin(Chats, Messages, People, Stories, Calls, VoiceChats, Account):
     def do_getOption(self, q):
         if self.state == "authorizationStateWaitTdlibParameters":
             self.auth(self.state)
+        if q["name"] == "unix_time":
+            return {"@type": "optionValueInteger", "value": int(time.time())}
         return {"@type": "optionValueString", "value": "standin"}
 
     def do_setTdlibParameters(self, q):

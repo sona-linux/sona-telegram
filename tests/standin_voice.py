@@ -5,7 +5,9 @@ the test: what they do comes as a line of its own,
     {"@type": "standinVoice", "chat_id": CHAT, "what": WHAT, ...}
 
     starts      there is a voice chat: people (who is in it), and fields of
-                a groupCall, like title, or scheduled_start_date: planned
+                a groupCall, like title, or scheduled_start_date: planned.
+                as_stream: so many listen that who may not speak gets all
+                voices as one stream; and so many times who may as well
     comes       one more (who), with their microphone off, or on
     is          something is new about somebody (who): fields of what
                 person() has, like mic
@@ -18,7 +20,9 @@ the test: what they do comes as a line of its own,
     begins      the planned one starts
     ends        for everybody
 
-The sound of it, and with it the connection, is standin_engine.py's Room.
+The sound of it, and with it the connection, is standin_engine.py's Room; or
+its Stream. With STANDIN_PEOPLE, a stream is a real one too: whose microphone
+is on hums a tone in it (standin_stream.py).
 """
 
 import json
@@ -30,7 +34,7 @@ from standin_world import ALICE, ME, chat_sender, user_id
 
 # What the sound of a voice chat asks Telegram, and what it hears from it:
 # the same in standin_engine.py.
-PAYLOAD, ANSWER = '{"made": "up"}', '{"transport": {"made": "up"}}'
+PAYLOAD, ANSWER, STREAM = '{"made": "up"}', '{"transport": {"made": "up"}}', '{"stream": true}'
 HELPS = ("can_manage_video_chats",)
 AHEAD = 8 * 86400       # seconds: how far ahead one can be planned
 
@@ -48,11 +52,13 @@ class VoiceChats:
         self.said_there = 0     # the number of the last message there
         self.at_the_door = None     # the request that waits for its answer
         self.first_people = 100     # so many are told of when you come in, the others when they are asked for
+        self.stream_keys = {}       # chat: the how manyth key for a program that sends there
+        self.studios = {}           # number of a voice chat: who makes the parts of its stream
 
     # ----- telling -----
     @staticmethod
     def told(v):
-        return {k: x for k, x in v.items() if k not in ("chat", "me")}
+        return {k: x for k, x in v.items() if k not in ("chat", "me", "as_stream")}
 
     def tell_voice(self, v):
         v["participant_count"] = len(self.there[v["id"]])
@@ -132,7 +138,7 @@ class VoiceChats:
         v = self.voices[self.last_voice] = dict({
             "@type": "groupCall", "id": self.last_voice, "unique_id": str(self.last_voice), "title": "",
             "scheduled_start_date": 0, "is_active": not planned, "is_video_chat": True, "is_joined": False,
-            "need_rejoin": False, "can_be_managed": manage, "loaded_all_participants": False,
+            "need_rejoin": False, "can_be_managed": manage, "loaded_all_participants": False, "is_rtmp_stream": False,
             "mute_new_participants": False, "can_toggle_mute_new_participants": manage and not planned,
             "can_send_messages": True, "are_messages_allowed": True,
             "can_toggle_are_messages_allowed": manage and not planned, "record_duration": 0, "chat": chat_id, "me": ME},
@@ -142,8 +148,12 @@ class VoiceChats:
         self.tell_there(v)
         return v
 
+    def mine(self, chat_id):
+        """What you are there."""
+        return next((m["status"] for m in self.members[chat_id] if m["member_id"].get("user_id") == ME), {})
+
     def may_run(self, chat_id):
-        mine = next((m["status"] for m in self.members[chat_id] if m["member_id"].get("user_id") == ME), {})
+        mine = self.mine(chat_id)
         return mine["@type"] == "chatMemberStatusCreator" or bool((mine.get("rights") or {}).get(HELPS[0]))
 
     def note_voice(self, v, content, sender, minutes=0):
@@ -164,14 +174,27 @@ class VoiceChats:
         me = key_of(q.get("participant_id") or user_id(ME))
         if me != ME and me not in self.speakers.get(v["chat"], ()):
             raise self.error(400, "Can't access sender chat")
-        if real:
+        if real and not v["is_rtmp_stream"] and "as_stream" not in v:
             self.at_the_door = q
             return world.LATER
-        return self.let_in(v, me, q, ANSWER)
+        told = self.let_in(v, me, q, ANSWER)
+        if self.as_stream(v, self.there[v["id"]][me]):
+            told["text"] = STREAM
+        return told
+
+    @staticmethod
+    def as_stream(v, me):
+        """Whether you get all voices as one stream."""
+        if v["is_rtmp_stream"] or "as_stream" in v and me["mic"] == "not allowed":
+            return True
+        again = v.get("as_stream", 0)
+        v.update({"as_stream": again - 1} if again else {})
+        return again > 0
 
     def let_in(self, v, me, q, answer):
         how, old = q["join_parameters"], self.there[v["id"]].pop(v["me"], None)
-        barred = v["mute_new_participants"] and not v["can_be_managed"] and not q.get("invite_hash")
+        barred = v["mute_new_participants"] and not v["can_be_managed"] and not q.get("invite_hash") and (
+            old is None or old["mic"] == "not allowed")
         v.update(is_joined=True, need_rejoin=False, me=me)
         self.there[v["id"]][me] = dict(
             old or self.person(me), who=me, sound=how["audio_source_id"],
@@ -216,6 +239,29 @@ class VoiceChats:
         c = self.chat(q["chat_id"])
         c["video_chat"] = dict(c["video_chat"], default_participant_id=q["default_participant_id"])
         self.send("updateChatVideoChat", chat_id=q["chat_id"], video_chat=c["video_chat"])
+
+    # ----- the stream -----
+    def do_getGroupCallStreams(self, q):
+        """(Telegram answers this only for a film.)"""
+        if not self.voice(q, joined=True)["is_rtmp_stream"]:
+            raise self.error(400, "Group call can't be streamed")
+        return self.from_studio(q)
+
+    def do_getGroupCallStreamSegment(self, q):
+        return self.from_studio(q)
+
+    def from_studio(self, q):
+        v = self.voice(q, joined=True)
+        if v["id"] not in self.studios:
+            import standin_stream
+            self.studios[v["id"]] = standin_stream.Studio(film=v["is_rtmp_stream"])
+        studio = self.studios[v["id"]]
+        studio.voices = {p["sound"] % (1 << 32): 440 + 110 * i for i, p in enumerate(self.there[v["id"]].values())
+                         if p["mic"] == "on" and p["who"] != v["me"]}
+        told = studio.reply(q)
+        if told["@type"] == "error":
+            raise self.error(told["code"], told["message"])
+        return told
 
     # ----- the people -----
     def do_setGroupCallParticipantIsSpeaking(self, q):
@@ -294,10 +340,22 @@ class VoiceChats:
             raise self.error(400, "GROUPCALL_ALREADY_STARTED")
         if len(q["title"]) > 64 or at and not 10 <= at - time.time() <= AHEAD:
             raise self.error(400, "GROUPCALL_SCHEDULE_DATE_INVALID")
-        v = self.new_voice(chat_id, title=q["title"], scheduled_start_date=at)
+        v = self.new_voice(chat_id, title=q["title"], scheduled_start_date=at, is_rtmp_stream=q["is_rtmp_stream"])
         self.note_voice(v, {"@type": "messageVideoChatScheduled", "group_call_id": v["id"], "start_date": at} if at else
                         {"@type": "messageVideoChatStarted", "group_call_id": v["id"]}, ME)
         return {"@type": "groupCallId", "id": v["id"]}
+
+    def do_getVideoChatRtmpUrl(self, q):
+        if not self.may_run(q["chat_id"]):
+            raise self.error(400, "Not enough rights in the chat")
+        return {"@type": "rtmpUrl", "url": "rtmps://dc9-1.rtmp.example/s/",
+                "stream_key": "%d:key%d" % (-q["chat_id"], self.stream_keys.setdefault(q["chat_id"], 1))}
+
+    def do_replaceVideoChatRtmpUrl(self, q):
+        if self.mine(q["chat_id"])["@type"] != "chatMemberStatusCreator":
+            raise self.error(400, "Not enough rights in the chat")
+        self.stream_keys[q["chat_id"]] = self.stream_keys.get(q["chat_id"], 1) + 1
+        return self.do_getVideoChatRtmpUrl(q)
 
     def do_startScheduledVideoChat(self, q):
         self.begins(self.running(q))

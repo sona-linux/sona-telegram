@@ -65,11 +65,23 @@ def run(*words, **more):
     return r.returncode, r.stdout
 
 
-def need(*words, **more):
-    code, said = run(*words, **more)
+def need(*words, how=run, **more):
+    code, said = how(*words, **more)
     if code:
         sys.exit("did not work (%d): %s\n%s" % (code, " ".join(words), said[-3000:]))
     return said.strip()
+
+
+def patient(*words):
+    """For rpm, where the test only prepares something. It gives up at once
+    when another program has the list of packages, and a package that was just
+    installed may be telling Fedora the key."""
+    for _ in range(50):
+        code, said = run(*words)
+        if "transaction lock" not in said:
+            break
+        time.sleep(0.2)
+    return code, said
 
 
 def check(good, what, said=""):
@@ -106,7 +118,7 @@ class Key:
         return self.fingerprint.lower() in need("rpmkeys", "--list").lower()
 
     def forget(self):
-        run("sudo", "rpmkeys", "--delete", self.fingerprint.lower())
+        patient("sudo", "rpmkeys", "--delete", self.fingerprint.lower())
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -152,7 +164,7 @@ class Updating:
     def back(self, port=PORT):
         """The old package freshly installed, nothing remembered of the source."""
         self.key.forget()
-        need("sudo", "rpm", "-U", "--oldpackage", "--replacepkgs", "--nosignature", self.old)
+        need("sudo", "rpm", "-U", "--oldpackage", "--replacepkgs", "--nosignature", self.old, how=patient)
         need("sudo", "sed", "-i", "s|^baseurl=.*|baseurl=http://127.0.0.1:%d/|" % port, REPO)
         run("sudo", "systemctl", "stop", "dnf5daemon-server", "packagekit")
         for cache in ("/var/cache/libdnf5", "/var/cache/dnf5daemon-server", "/var/cache/PackageKit", OFFLINE):
@@ -229,7 +241,7 @@ def main():
     subprocess.run(["sudo", "tee", RIGHTS], input=RULE % getpass.getuser(), text=True, stdout=subprocess.DEVNULL,
                    check=True)
     # The source file of the package that was there before.
-    run("sudo", "rpm", "-e", "sona-telegram")
+    patient("sudo", "rpm", "-e", "sona-telegram")
     run("sudo", "find", "/etc/yum.repos.d", "-name", "sona.repo*", "-delete")
     with tempfile.TemporaryDirectory() as work:
         key, other = Key(work, "Sona"), Key(work, "somebody else")

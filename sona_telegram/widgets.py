@@ -2,6 +2,8 @@
 #
 # Copyright (C) 2026 Chase and the Sona team. GPL-3.0-or-later.
 
+import time
+
 import gi
 
 gi.require_version("Gtk", "3.0")
@@ -10,6 +12,8 @@ gi.require_version("Atk", "1.0")
 from gi.repository import Atk, Gdk, Gtk  # noqa: E402
 
 from . import menus  # noqa: E402
+
+LATE = 30000            # milliseconds: no key waits longer than this
 
 
 def bring_forward(window):
@@ -36,6 +40,16 @@ def key_parts(event):
         if known and 48 <= plain <= 57:
             name = chr(plain)
     return name, ctrl, shift, alt
+
+
+def pressed_at():
+    """When the key was really pressed that is dealt with now, as
+    time.monotonic() counts. When the computer has much to do, that was some
+    time ago. (Displays count their time with the same clock, in
+    milliseconds; if one does not, now has to do.)"""
+    now, then = time.monotonic(), Gtk.get_current_event_time()
+    late = (int(now * 1000) - then) % (1 << 32)
+    return now - late / 1000 if then and late < LATE else now
 
 
 def label(text, mnemonic=False, wrap=True):
@@ -105,9 +119,10 @@ def describe(widget, shortcut="", about=""):
     parts = [about] if about else []
     if shortcut:
         parts.append("Shortcut: %s." % shortcut)
-    tip = " ".join(parts)
+    tip, reads = " ".join(parts), widget.get_accessible()
+    if tip != (reads.get_description() or ""):
+        reads.set_description(tip)      # Orca reads it again each time, also when it is the same
     widget.set_tooltip_text(tip or None)
-    widget.get_accessible().set_description(tip)
 
 
 def button(text, callback, shortcut="", about="", mnemonic=False):

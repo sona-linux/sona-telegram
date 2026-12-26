@@ -264,7 +264,8 @@ class Telegram:
                 "a=fingerprint:%s %s" % (prints[0]["hash"], prints[0]["fingerprint"]), "a=setup:" + setup]
         out = ["v=0", "o=- 1 2 IN IP4 127.0.0.1", "s=-", "t=0 0", "a=group:BUNDLE 0 1",
                "m=audio 9 UDP/TLS/RTP/SAVPF 111", "c=IN IP4 0.0.0.0", "a=rtcp-mux", "a=rtcp-rsize", "a=sendrecv",
-               "a=mid:0", "a=rtpmap:111 opus/48000/2", "a=fmtp:111 minptime=10;useinbandfec=1"] + ends
+               "a=mid:0", "a=rtpmap:111 opus/48000/2", "a=fmtp:111 minptime=10;useinbandfec=1",
+               "a=ptime:60"] + ends
         if self.theirs:
             ssrc = self.theirs[1][0][0]
             out += ["a=ssrc:%d cname:x" % ssrc, "a=ssrc:%d msid:a b" % ssrc]
@@ -315,8 +316,9 @@ def run(chromium, role):
     us = None
     try:
         print("the other side: " + them.browser.ask("version"))
+        # What takes out echo and noise is made for voices, not for tones.
         us = sides["us"] = callengine.Engine(key, role == "caller", lambda data: threading.Timer(
-            0.02, lambda: them.take(data)).start(), lambda *what: changes.append(what))
+            0.02, lambda: them.take(data)).start(), lambda *what: changes.append(what), clean=False)
         us.start()
         threading.Thread(target=them.begin, daemon=True).start()
         go_on(lambda: ("state", "connected") in changes and "connected" in them.states, "they are connected")
@@ -339,7 +341,8 @@ def run(chromium, role):
               "the sound is encrypted: " + stats["transport"].get("srtpCipher", ""))
         check(stats["transport"]["dtlsRole"] == ("server" if role == "caller" else "client"),
               "who is called waits for the encryption to begin, as in Telegram")
-        got = stats["inbound-rtp"]
+        got, sent = stats["inbound-rtp"], stats["outbound-rtp"]
+        check(0 < sent["packetsSent"] < got["packetsReceived"] / 2, "they send longer packets than we, as in Telegram")
         check(got["packetsLost"] == 0 and got["packetsReceived"] > 50, "%d packets came, none is lost" % got[
             "packetsReceived"])
     finally:

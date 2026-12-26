@@ -425,7 +425,7 @@ For the first second, and while you go on typing something else, the keys do not
 HELP_VOICE = """Sona Telegram, a voice chat.
 Alt+A: your microphone on, or off again. Where you may not speak, it raises your hand, or takes it down.
 Alt+N: leave. So does Control+W, or closing this window.
-F2, or Alt+T: say how many people are there, who speaks now, and whether your microphone is on.
+F2, or Alt+T: say how many people are there, who speaks now, and whether you can be heard.
 Escape: to your chats; the voice chat goes on. The row at the top there brings you back.
 Alt+D: to the box for a message to everybody here, and back to the people.
 F10, or Alt+M: what else there is: inviting people, its link, what you want to hear of. For those who run it also its title, who may speak and write, recording it, and ending it for everybody.
@@ -436,7 +436,9 @@ Up and Down arrows: who is there, and whether their microphone is on. You come f
 Left and Right arrows: this one quieter, or louder. That is only for you; but when you run the group, it is for everybody.
 Enter, the menu key or Shift+F10: what you can do with them, like muting them for you, or writing to them. When you run the group, you let them speak here, or mute them for everybody.
 
-Microphone and speaker: which ones are used. You can change them while you are here. With headphones, the others do not hear your screen reader."""
+Microphone and speaker: which ones are used. You can change them while you are here. With headphones, the others do not hear your screen reader.
+
+Where very many people listen, you hear everybody about three seconds late, until an admin lets you speak. And when somebody sends with another program, like OBS, you hear only that, and nobody can speak: then there is no button for your microphone, and no list of people."""
 
 HELP_LOGIN = """Sona Telegram, logging in.
 Type your phone number with its country code, like +1 555 123 4567, and press Enter.

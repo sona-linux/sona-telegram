@@ -23,7 +23,7 @@ import time
 from gi.repository import GLib
 
 from . import callsetup, voicesetup
-from .callaudio import Audio, Gst, GstWebRTC, devices, log, missing  # noqa: F401
+from .callaudio import Audio, Gst, GstWebRTC, Speaker, devices, log, missing  # noqa: F401
 
 try:
     import gi
@@ -42,8 +42,8 @@ FIRST, AGAIN = 20, 5    # so many seconds there is to find the server, and to fi
 class Voice:
     """Somebody who is heard."""
 
-    def __init__(self, pad, chain):
-        self.pad, self.chain = pad, chain
+    def __init__(self, source, chain):
+        self.source, self.chain = source, chain
         self.came = time.monotonic()    # when there was any sound of theirs last, also a quiet one
         self.heard = 0.0                # when they were loud last
         self.speaks = False
@@ -52,8 +52,113 @@ class Voice:
         self.chain.get_by_name("volume").set_property("volume", factor)
 
 
-class Room(Audio):
+class Voices(Speaker):
+    """Several who are heard, each as loud as you like, and who of them
+    speaks. Each sound has a number (SSRC)."""
+
     CHANNELS = 2
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.voices = {}                # number of a sound: Voice
+        self.gone = {}                  # ... of those who left, and are taken apart a little later
+        self.volumes = {}               # ... how loud it is for you; 1 as it comes, 0 not at all
+
+    def stop(self):
+        super().stop()
+        self.voices, self.gone = {}, {}
+
+    def everybody(self):
+        """Those who can speak: (number, Voice)."""
+        return list(self.voices.items())
+
+    def loudness(self, ssrc):
+        """What the sound of this one goes through, in GStreamer's words."""
+        return ("volume name=volume volume=%f" % self.volumes.get(ssrc, 1.0),
+                "level name=heard-%d interval=%d" % (ssrc, LOOK * Gst.MSECOND))
+
+    def comes(self, ssrc, voice):
+        self.voices[ssrc] = voice
+        # You may have changed it in the meantime.
+        voice.volume(self.volumes.get(ssrc, 1.0))
+
+    def volume(self, ssrc, factor):
+        """How loud somebody is for you, who is there (again)."""
+        self.volumes[ssrc] = factor
+        voice = self.gone.pop(ssrc, None)
+        if voice is not None:
+            self.voices[ssrc] = voice
+        if ssrc in self.voices:
+            self.voices[ssrc].volume(factor)
+
+    def forget(self, ssrc):
+        """They have left: from now on they are silent. Some of their packets
+        can still be on the way, and when GStreamer has to take a source
+        apart while one comes in, it receives nothing at all any more. So
+        that waits."""
+        self.volumes.pop(ssrc, None)
+        voice = self.voices.pop(ssrc, None)
+        if voice is not None:
+            self.still(ssrc, voice)
+            voice.volume(0)
+            voice.came = time.monotonic()
+            self.gone[ssrc] = voice
+
+    def take_apart(self, _ssrc, voice):
+        self.no_more(voice.chain)
+
+    # ----- who speaks -----
+    def message(self, bus, msg):
+        super().message(bus, msg)
+        about = msg.get_structure() if msg.type == Gst.MessageType.ELEMENT else None
+        name = msg.src.get_name() if about is not None and about.get_name() == "level" else ""
+        if not name.startswith("heard-") or self.stopped:
+            return
+        ssrc, loud = int(name[6:]), max(about.get_value("peak")) > LOUD
+        early = (about.get_value("running-time") - self.pipe.get_current_running_time()) // Gst.MSECOND
+        if LOOK < early < 60000:
+            # What somebody says first in a stream comes by here two seconds
+            # before it is heard.
+            GLib.timeout_add(early, self.sounds, ssrc, loud)
+        else:
+            self.sounds(ssrc, loud)
+
+    def sounds(self, ssrc, loud):
+        """There is some sound of this one now."""
+        voice = None if self.stopped else dict(self.everybody()).get(ssrc) or self.gone.get(ssrc)
+        if voice is not None:
+            voice.came = time.monotonic()
+            if loud and ssrc not in self.gone:
+                voice.heard = voice.came
+                if not voice.speaks:
+                    voice.speaks = True
+                    self.changed("speaks", (ssrc, True))
+        return False
+
+    def still(self, ssrc, voice):
+        if voice.speaks:
+            voice.speaks = False
+            self.changed("speaks", (ssrc, False))
+
+    def tick(self):
+        now = time.monotonic()
+        for ssrc, voice in self.everybody():
+            if now - voice.heard > STILL:
+                self.still(ssrc, voice)
+        for ssrc, voice in list(self.gone.items()):
+            if now - voice.came > EMPTY:
+                self.take_apart(ssrc, self.gone.pop(ssrc))
+        return True
+
+    def no_speaker(self, broken):
+        """When it broke, all that waits for it stands still: only a new
+        one of us can play again."""
+        super().no_speaker(broken)
+        if broken:
+            self.soon(self.now, "lost")
+
+
+class Room(Voices, Audio):
     LATENCY = 120
 
     def __init__(self, ready, changed, microphone="", speaker="", clean=True):
@@ -62,9 +167,6 @@ class Room(Audio):
         self.muted = True
         self.waiting = None             # until webrtcbin wants to begin
         self.places = []                # the parts of our description
-        self.voices = {}                # number of a sound: Voice
-        self.gone = {}                  # ... of those who left, and are taken apart a little later
-        self.volumes = {}               # ... how loud it is for you; 1 as it comes, 0 not at all
         self.own = Voice(None, None)
         self.lost_at = 0.0              # when we stop looking for the server; 0: it is there
 
@@ -75,10 +177,6 @@ class Room(Audio):
         self.now("connecting")
         self.clock = GLib.timeout_add(LOOK, self.tick)
         self.pipe.set_state(Gst.State.PLAYING)
-
-    def stop(self):
-        super().stop()
-        self.voices, self.gone = {}, {}
 
     def offer(self):
         if self.waiting:
@@ -114,7 +212,7 @@ class Room(Audio):
     # ----- the microphone -----
     def coded(self):
         """While the microphone is off, nothing is sent at all."""
-        return ["volume name=mine", "level name=own interval=%d audio-level-meta=true" % (LOOK * Gst.MSECOND),
+        return ["volume name=mine", "level name=heard-0 interval=%d audio-level-meta=true" % (LOOK * Gst.MSECOND),
                 "valve name=gate", "opusenc frame-size=60 bitrate=%d audio-type=%s inband-fec=true "
                 "packet-loss-percentage=10" % ((32000, "voice") if self.clean else (64000, "generic"))]
 
@@ -136,80 +234,27 @@ class Room(Audio):
         if self.pipe is not None:
             self.quiet()
 
-    # ----- the others -----
+    # ----- the others, and how it is -----
+    def everybody(self):
+        return [(0, self.own)] + super().everybody()
+
     def hear(self, pad, *more):
         ssrc = int(pad.get_target().get_name().split("_")[4])
-        chain = super().hear(pad, "volume name=volume volume=%f" % self.volumes.get(ssrc, 1.0),
-                             "level name=heard-%d interval=%d" % (ssrc, LOOK * Gst.MSECOND))
-        self.voices[ssrc] = Voice(pad, chain)
-        # You may have changed it in the meantime.
-        self.voices[ssrc].volume(self.volumes.get(ssrc, 1.0))
-
-    def volume(self, ssrc, factor):
-        """How loud somebody is for you, who is there (again)."""
-        self.volumes[ssrc] = factor
-        voice = self.gone.pop(ssrc, None)
-        if voice is not None:
-            self.voices[ssrc] = voice
-        if ssrc in self.voices:
-            self.voices[ssrc].volume(factor)
-
-    def forget(self, ssrc):
-        """They have left: from now on they are silent. Some of their packets
-        can still be on the way, and when GStreamer has to take a source
-        apart while one comes in, it receives nothing at all any more. So
-        that waits."""
-        self.volumes.pop(ssrc, None)
-        voice = self.voices.pop(ssrc, None)
-        if voice is not None:
-            self.still(ssrc, voice)
-            voice.volume(0)
-            voice.came = time.monotonic()
-            self.gone[ssrc] = voice
+        self.comes(ssrc, Voice(pad, super().hear(pad, *more, *self.loudness(ssrc))))
 
     def take_apart(self, ssrc, voice):
         self.rtc.get_by_name("rtpbin").emit("clear-ssrc", 0, ssrc)
-        way = voice.pad.get_peer()
-        voice.pad.unlink(way)
-        voice.chain.set_state(Gst.State.NULL)
-        out = voice.chain.get_static_pad("src")
-        place = out.get_peer()
-        out.unlink(place)
-        self.mix.release_request_pad(place)
+        way = voice.source.get_peer()
+        voice.source.unlink(way)
+        super().take_apart(ssrc, voice)
         self.speaker_part.remove_pad(way)
-        self.speaker_part.remove(voice.chain)
 
-    # ----- who speaks, and how it is -----
     def message(self, bus, msg):
         super().message(bus, msg)
         if msg.type == Gst.MessageType.ERROR and not self.stopped and msg.src.has_as_ancestor(self.rtc):
-            self.now("lost")            # nothing is received any more, although the server is there
-        about = msg.get_structure() if msg.type == Gst.MessageType.ELEMENT else None
-        if about is None or about.get_name() != "level":
-            return
-        name = msg.src.get_name()
-        ssrc = 0 if name == "own" else int(name[6:]) if name.startswith("heard-") else None
-        voice = self.own if ssrc == 0 else self.voices.get(ssrc) or self.gone.get(ssrc)
-        if voice is None:
-            return
-        voice.came = time.monotonic()
-        if max(about.get_value("peak")) > LOUD and ssrc not in self.gone:
-            voice.heard = voice.came
-            if not voice.speaks:
-                voice.speaks = True
-                self.changed("speaks", (ssrc, True))
-
-    def no_speaker(self, broken):
-        """When it broke, all that waits for it stands still: only a new
-        room can play again."""
-        super().no_speaker(broken)
-        if broken:
+            # Nothing is received any more, although the server is there. (When
+            # that is because of the speaker, that is said first.)
             self.soon(self.now, "lost")
-
-    def still(self, ssrc, voice):
-        if voice.speaks:
-            voice.speaks = False
-            self.changed("speaks", (ssrc, False))
 
     def look(self):
         """How it is with the way to the server."""
@@ -226,12 +271,6 @@ class Room(Audio):
             self.now("lost")
 
     def tick(self):
-        now = time.monotonic()
-        for ssrc, voice in [(0, self.own)] + list(self.voices.items()):
-            if now - voice.heard > STILL:
-                self.still(ssrc, voice)
-        for ssrc, voice in list(self.gone.items()):
-            if now - voice.came > EMPTY:
-                self.take_apart(ssrc, self.gone.pop(ssrc))
+        super().tick()
         self.look()
         return True

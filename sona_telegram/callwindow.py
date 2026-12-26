@@ -16,7 +16,7 @@ from gi.repository import GLib, Gtk  # noqa: E402
 
 from . import keys, menus, wording  # noqa: E402
 from .dialogs import Dialogs  # noqa: E402
-from .widgets import bring_forward, button, button_row, describe, key_parts, label  # noqa: E402
+from .widgets import bring_forward, button, button_row, describe, key_parts, label, pressed_at  # noqa: E402
 
 DEAF = 1.0              # so many seconds after it came, its keys do nothing
 PAUSE = 0.7             # ... and as long as there is no such pause between them
@@ -40,6 +40,7 @@ class CallWindow(Dialogs, Gtk.Window):
         super().__init__(application=calls.app)
         self.calls, self.call = calls, call
         self.deaf_until = self.mute_deaf_until = 0.0
+        self.fresh = False              # it came, and did not have the keyboard yet
         self.set_icon_name("sona-telegram")
         self.set_default_size(480, -1)
         self.set_position(Gtk.WindowPosition.CENTER)
@@ -118,7 +119,7 @@ class CallWindow(Dialogs, Gtk.Window):
 
     # ----- coming and going -----
     def come(self):
-        self.deaf_until = time.monotonic() + DEAF
+        self.deaf_until, self.fresh = time.monotonic() + DEAF, True
         bring_forward(self)
         if self.call.state == "ringing":
             self.set_urgency_hint(True)
@@ -126,6 +127,8 @@ class CallWindow(Dialogs, Gtk.Window):
     def on_active(self, *_):
         self.calls.app.check_online()
         if self.is_active():
+            if self.fresh:              # only now it has the keyboard
+                self.deaf_until, self.fresh = time.monotonic() + DEAF, False
             self.set_urgency_hint(False)
             # A screen reader says where the keyboard is again.
             self.on_focus(self, self.get_focus())
@@ -142,7 +145,7 @@ class CallWindow(Dialogs, Gtk.Window):
     # ----- the keys -----
     def on_key(self, _window, event):
         name, ctrl, shift, alt = key_parts(event)
-        now, rings = time.monotonic(), self.call.state == "ringing"
+        now, rings = pressed_at(), self.call.state == "ringing"
         self.calls.app.used()
         if not (event.is_modifier or ctrl or alt or name in ("F1", "F2")) and now < self.deaf_until:
             self.deaf_until = max(self.deaf_until, now + PAUSE)

@@ -52,7 +52,7 @@ class Room:
 
     def __init__(self, test, ready, changed, **more):
         self.test, self.ready, self.changed, self.told = test, ready, changed, []
-        self.deaf, self.speaker = False, more["speaker"]
+        self.deaf, self.speaker, self.film = False, more["speaker"], more.get("film")
         test.rooms.append(self)
 
     def start(self):
@@ -80,8 +80,12 @@ class Connection(unittest.TestCase):
             self.timers.append((do, more))
             self.pauses.append(milliseconds // 1000)
             return len(self.timers)
-        for one in (mock.patch.object(voicechat, "engine", lambda _name: SimpleNamespace(
-                Room=lambda *a, **more: Room(self, *a, **more))),
+        def stream(_request, number, changed, speaker, film):
+            self.assertEqual(number, 7)
+            return Room(self, lambda *_: changed("state", "connected"), changed, speaker=speaker, film=film)
+        for one in (mock.patch.object(voicechat, "engine", lambda name: SimpleNamespace(
+                Room=lambda *a, **more: Room(self, *a, **more)) if name == "voiceengine" else SimpleNamespace(
+                    Stream=stream)),
                 mock.patch.object(voicechat, "GLib", SimpleNamespace(
                     timeout_add=timeout, source_remove=lambda _n: None, Error=OSError)),
                 mock.patch.object(voicechat.time, "monotonic", lambda: self.now)):
@@ -229,6 +233,97 @@ class Connection(unittest.TestCase):
         self.time_goes(1.5)
         self.assertEqual(self.said, ["Bob came. Alice left."])
         self.assertIn(("forget", 2000 + ALICE), self.rooms[-1].told)
+
+    # ----- as one stream -----
+    def comes_as_stream(self, me, **more):
+        """You are in one that comes as a stream; me: what Telegram says of you."""
+        self.voice.known[1, 7] = dict({"id": 7, "is_active": True, "is_joined": True, "participant_count": 2}, **more)
+        self.voice.begin(self.account, CLUB, 7)
+        for p in (me, person(ALICE, volume_level=5000)):
+            self.voice.person(self.account, 7, p)
+        self.rooms[-1].changed("state", "stream")
+
+    def kinds(self):
+        """What there was: a "room", a "stream" or a "film"."""
+        return ["room" if r.film is None else "film" if r.film else "stream" for r in self.rooms]
+
+    def test_a_stream(self):
+        listener = person(ME, can_unmute_self=False)
+        self.comes_as_stream(listener)
+        self.assertEqual(self.kinds(), ["room", "stream"])
+        self.assertIn(("stop",), self.rooms[0].told)
+        self.assertEqual(self.rooms[1].speaker, "headset")
+        self.assertIn(("volume", 2000 + ALICE, 0.5), self.rooms[1].told)
+        self.assertEqual(self.said, ["You are in. 2 people. You may only listen. Alt+A raises your hand."])
+        # You may speak: once more in, and there is no word of it.
+        self.said.clear()
+        self.voice.person(self.account, 7, dict(listener, can_unmute_self=True))
+        self.assertEqual(self.kinds(), ["room", "stream", "room"])
+        self.assertIn(("stop",), self.rooms[1].told)
+        self.rooms[-1].changed("state", "connected")
+        self.assertEqual(self.said, ["You may speak now. Alt+A switches your microphone on."])
+        self.voice.person(self.account, 7, dict(listener, can_unmute_self=True, is_hand_raised=False))
+        self.assertEqual(len(self.rooms), 3)
+
+    def test_who_may_speak_and_gets_a_stream(self):
+        """They get in once more, but not for ever."""
+        self.comes_as_stream(person(ME))
+        self.assertEqual(self.kinds(), ["room", "room"])
+        self.assertEqual(self.said, [])
+        self.rooms[-1].changed("state", "stream")
+        self.assertEqual(self.kinds(), ["room", "room", "stream"])
+        self.assertEqual(self.said, ["You are in. 2 people. You only listen."])
+        self.assertEqual(self.voice.mute_words(self.voice.now), "")
+        self.voice.person(self.account, 7, person(ME, volume_level=9000))
+        self.voice.mute()
+        self.assertEqual(self.said[1:], ["You can only listen at the moment."])
+        self.assertEqual(len(self.rooms), 3)
+        # When you may not speak for a while, it is tried again after that.
+        self.voice.person(self.account, 7, person(ME, can_unmute_self=False))
+        self.assertEqual(self.voice.mute_words(self.voice.now), "Raise your hand")
+        self.voice.person(self.account, 7, person(ME))
+        self.assertEqual(self.kinds(), ["room", "room", "stream", "room"])
+
+    def test_you_may_speak_while_the_connection_is_gone(self):
+        """It is looked for again anyway: so you don't get in twice."""
+        self.comes_as_stream(person(ME, can_unmute_self=False))
+        self.rooms[-1].changed("state", "lost")
+        self.voice.person(self.account, 7, person(ME))
+        self.assertEqual(self.kinds(), ["room", "stream"])
+        self.time_goes(1)
+        self.assertEqual(self.kinds(), ["room", "stream", "room"])
+        self.rooms[-1].changed("state", "connected")
+        self.time_goes(1)
+        self.assertEqual(len(self.asks("joinVideoChat")), 2)
+        self.assertIsNotNone(self.voice.now.room)
+
+    def test_your_microphone_was_on(self):
+        """The connection is lost while you speak, and then Telegram lets you
+        only listen: you must know that nobody hears you."""
+        self.come()
+        self.voice.mute()
+        self.rooms[-1].changed("state", "lost")
+        self.said.clear()
+        self.time_goes(1)
+        self.rooms[-1].changed("state", "stream")
+        self.assertEqual(self.said, [])
+        self.assertFalse(self.asks("joinVideoChat")[-1]["join_parameters"]["is_muted"])
+        self.rooms[-1].changed("state", "stream")
+        self.assertEqual(self.said, ["Your microphone is off now.", "The connection is back."])
+        self.assertTrue(self.voice.now.muted)
+        self.assertTrue(self.asks("toggleGroupCallParticipantIsMuted")[-1]["is_muted"], "the others see that it is off")
+
+    def test_a_film(self):
+        """Another program sends."""
+        self.comes_as_stream(person(ME), is_rtmp_stream=True)
+        self.assertEqual(self.kinds(), ["room", "film"])
+        self.assertEqual(self.said, ["You are in. 2 people. You only listen."])
+        self.said.clear()
+        for value in (True, False, False, True):
+            self.rooms[-1].changed("sends", value)
+        self.assertEqual(self.said, ["Nothing is sent at the moment. It begins by itself."])
+        self.voice.mute()
+        self.assertEqual(self.said[1:], ["Nobody can speak here. Another program sends what you hear."])
 
     def test_an_admin_switches_your_microphone_off(self):
         self.come()

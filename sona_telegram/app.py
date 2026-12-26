@@ -30,10 +30,12 @@ from . import __version__, config, links, notices, td  # noqa: E402
 from .account import Account  # noqa: E402
 from .audio import Player, Recorder  # noqa: E402
 from .calls import Calls  # noqa: E402
+from .dialogs import Dialogs  # noqa: E402
 from .voicechat import Voice  # noqa: E402
 
 BURST = 4               # this many notices in BURST_SECONDS, then a count instead
 BURST_SECONDS = 10
+MOMENT = 200            # milliseconds: so long no window may be in front when a dialog has closed
 # How many accounts there can be, as in Telegram's own programs: three,
 # and one more for each that has Premium.
 ACCOUNTS, ACCOUNTS_MOST = 3, 6
@@ -381,12 +383,28 @@ class App(Gtk.Application):
         if self.window is not None:
             self.window.last_used = time.monotonic()
 
-    def tell(self, text):
-        for window in [self.window] + [part.now.window for part in self.talks if part.now is not None]:
-            if window is not None and window.is_active():
-                window.announce(text)
-                return
-        notices.speak(text)
+    def in_front(self):
+        """The window of ours that is in front, or that the dialog in front
+        belongs to; or None. And whether there is any window of ours."""
+        shown = [w for w in Gtk.Window.list_toplevels() if w.get_mapped()]
+        for w in shown:
+            if w.is_active():
+                while w is not None and not isinstance(w, Dialogs):
+                    w = w.get_transient_for()
+                return w, True
+        return None, bool(shown)
+
+    def tell(self, text, waited=False):
+        """Said by the screen reader where you are in one of our windows, or
+        else aloud. When a dialog has just closed, no window is in front for
+        a moment."""
+        window, any_shown = self.in_front()
+        if window is not None:
+            window.announce(text)
+        elif any_shown and not waited:
+            GLib.timeout_add(MOMENT, lambda: self.tell(text, True) and False)
+        else:
+            notices.speak(text)
 
     # ----- the end -----
     def log_out_all(self):

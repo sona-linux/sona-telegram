@@ -1,12 +1,13 @@
-"""A stand-in for the sound of calls (callengine.py) and of voice chats
-(voiceengine.py), for the window tests: no microphone, no speaker, no other
-side. What it is told to do goes into the test's log.
+"""A stand-in for the sound of calls (callengine.py), of voice chats
+(voiceengine.py) and of streams (voicestream.py), for the window tests: no
+microphone, no speaker, no other side. What it is told to do goes into the
+test's log.
 
 In a call, the other side is the test: what it sends as signaling data is
 taken as what the real engine would say, like "state connected" or "muted
 yes". For a voice chat, it writes that into the file that STANDIN_ROOM
 names, a line each: "state trouble", or "speaks 2001 yes" (who speaks, by
-the number of their sound).
+the number of their sound), or "sends no" (in a stream there is nothing).
 
 SONA_TELEGRAM_CALL_STANDIN names this file. STANDIN_CALLS=nothing makes a
 computer of it that has no parts for calls.
@@ -19,7 +20,7 @@ from gi.repository import GLib
 from sona_telegram import notices
 
 # What Telegram gets and answers when you join: the same in standin_voice.py.
-PAYLOAD, ANSWER = '{"made": "up"}', '{"transport": {"made": "up"}}'
+PAYLOAD, ANSWER, STREAM = '{"made": "up"}', '{"transport": {"made": "up"}}', '{"stream": true}'
 
 DEVICES = {"microphone": [("desk", "Desk microphone"), ("headset", "Headset")],
            "speaker": [("speakers", "Speakers"), ("headset", "Headset")]}
@@ -100,14 +101,16 @@ class Room:
             if what == "speaks":
                 who, on = value.split()
                 self.changed(what, (int(who), on == "yes"))
+            elif what == "sends":
+                self.changed(what, value == "yes")
             elif what not in ("silence", "broken", ""):
                 self.changed(what, value)
         return True
 
     def joined(self, words):
-        self.log("joined" if words == ANSWER else "joined with something wrong: " + words)
+        self.log({ANSWER: "joined", STREAM: "joined, a stream"}.get(words, "joined with something wrong: " + words))
         if self.lines()[-1:] != ["silence"]:
-            self.changed("state", "connected")
+            self.changed("state", "stream" if words == STREAM else "connected")
 
     def mute(self, on):
         self.log("muted" if on else "not muted")
@@ -125,3 +128,16 @@ class Room:
         if self.watch:
             GLib.source_remove(self.watch)
         self.log("stop")
+
+
+class Stream(Room):
+    """All voices as one stream, or what another program sends (film)."""
+
+    def __init__(self, request, number, changed, speaker="", film=False):
+        super().__init__(None, changed)
+        self.words = "speaker=%s film=%s" % (speaker, film)
+
+    def start(self):
+        self.log("stream " + self.words)
+        self.watch = GLib.timeout_add(50, self.look)
+        self.changed("state", "connected")

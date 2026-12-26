@@ -143,8 +143,7 @@ GroupInstanceCustomImpl.cpp of tgcalls):
 - The answer {"stream": true} means that there are no single voices, but one
   stream in parts of a second: with many listeners (Telegram says from about 30
   on in channels, and from about 1000 in groups), or when somebody sends with
-  another program ("rtmp"). getGroupCallStreams and getGroupCallStreamSegment
-  fetch the parts: Ogg Opus, or MP4 for the latter.
+  another program ("rtmp"). See below.
 - TDLib tells of the people one after the other when you come in, and says
   loaded_all_participants only after loadGroupCallParticipants found no more.
 - GStreamer's receiver stops for good when anything behind it fails, and still
@@ -158,6 +157,74 @@ GroupInstanceCustomImpl.cpp of tgcalls):
 - When Python holds on to a pad of webrtcbin, there is a circle through C that
   nobody takes apart: threads and open files stay behind. So stop() lets go of
   everything (test_nothing_is_left).
+
+And how the sound gets to the ear (December 26, 2026; found on the desktop of
+Fedora 45, in calls, voice chats and streams):
+
+- PipeWire throws away, without a word, what comes too late for its next block
+  of sound. GStreamer's speaker by itself wants each sound to be heard at a
+  certain time, and sets itself right by what the sound card says. So with a
+  long way from there to the ear nothing was heard (headphones by Bluetooth need
+  a quarter of a second), and there were gaps on a busy computer.
+- So in callaudio.py the way does not count: the system's clock, slave-method
+  none, and a queue before the speaker. Each sound is played a fixed time after
+  its own: plan(). In it are how late a packet may be, what the mixer needs, a
+  reserve for a busy computer, and what the sound system takes at once. The
+  pipeline gets it as its latency. So nothing moves when somebody comes or goes.
+- The mixer waits for everybody until the last moment. When somebody turns off
+  their microphone, nothing comes from them any more, and then all the others are
+  as late as a packet may be. So it says nothing how much sound waits just now;
+  what counts is how much time would be left then: left(). enough() looks at that
+  ten times a second. A speaker does not begin at once: so it sets ts-offset
+  exactly, but only as long as nobody is heard. Later it changes that only when it
+  must: the clock of a sound card is always a little faster or slower than ours.
+  (render-delay is no help: it is for the other parts, not for the one that it is
+  set on. A larger buffer makes the way longer, too.)
+- opusdec with use-inband-fec always waits for the next packet, and plans 120
+  milliseconds for that. It is right to: Telegram's own programs send 60 in each,
+  and 120 in a voice chat. So we don't use it: that would make every answer in a
+  talk come later. What is lost is filled in by the decoder.
+- What GStreamer calls silence (GAP) does not go to the speaker at all. So
+  something else runs all the time: a tone so quiet that all of it is zero.
+- What takes out the echo (webrtcdsp) has to get the sound of the others before
+  it is heard: so the queue comes after webrtcechoprobe. It finds an echo that
+  is up to 250 milliseconds later than it was told, but never an earlier one; so
+  it is told how late the sound really is (enough() in Audio). Whenever it is
+  told, it begins anew, and for some seconds they can hear themselves: so that
+  happens once, before anybody speaks, and later only when it has to. It is made
+  for voices: a steady tone it may take out.
+- To try that in a hidden machine: "pactl set-port-latency-offset" makes the way
+  of a card as long as you like. The walk with Orca does it.
+
+And for those that come as one stream (December 26, 2026; the page
+core.telegram.org/api/group-calls, StreamingMediaContext.cpp,
+AudioStreamingPartInternal.cpp and VideoStreamingPart.cpp of tgcalls):
+
+- You join as always. Who may speak gets the usual answer: Telegram's own
+  programs join once more when that changes while they hear a stream. So do we,
+  once (in_anew() in voicechat.py).
+- The parts are fetched with getGroupCallStreamSegment, one after the other: a
+  second each (scale 0), at whole seconds of Telegram's time. TDLib knows that
+  time: getOption unix_time. It begins two seconds before the present; so much
+  is there, or asked for, all the time; and three parts have to be there before
+  anything is heard, also when it ran dry. "TIME_TOO_BIG" means that a part is
+  not there yet: ask again after a tenth of a second. After
+  "GROUPCALL_JOIN_MISSING" you have to join anew.
+- A part is an Ogg file with Opus (channel mapping family 255, up to 8
+  channels, one for each voice). The comment TG_META says whose a channel is:
+  base64 of numbers of 32 bits, how many channels and how many entries, then
+  for each its time in hundredths of a second, the channel, and the SSRC.
+- When somebody sends with another program (is_rtmp_stream), it is one channel
+  with the number 1 in the quality "full": some words (magic number 0xA12E810D),
+  and then an MP4 file with picture and sound. getGroupCallStreams says where
+  it is at the moment; without an answer, nobody sends.
+- What owners need for such a program: getVideoChatRtmpUrl, and
+  replaceVideoChatRtmpUrl for a new key.
+- In GStreamer: a source that calls itself "live" but has nothing in store
+  makes the mixer wait for ever, and nobody is heard any more, as soon as one
+  voice pauses. So the sources of a stream are not live, and what is missing is
+  marked (DISCONT). One Opus decoder takes all 8 channels, and is kept from
+  part to part; a click would be heard otherwise.
 - When the server disappears without a word, that is noticed after about 30
   seconds.
 - Group calls that belong to no chat are encrypted between their members
@@ -209,8 +276,10 @@ the window: these open in the browser or need Telegram's own app.
   and voicepages.py what you see. Tested with three of our own and with
   Chromium's WebRTC, through a stand-in for Telegram's server
   (tests/standin_sfu.py), with Linda in a hidden Sona, and with Orca on the
-  desktop of Fedora 45. Not tested: with Telegram's real server. Left out of
-  them: pictures, and those that come as one stream, which are next.
+  desktop of Fedora 45. Not tested: with Telegram's real server.
+  Those that come as one stream are there with version 2.5.0: streamparts.py
+  reads the parts, voicestream.py fetches and plays them. Tested with parts
+  made here (tests/standin_stream.py). Left out: pictures.
 - From Unigram, and not here: recording video messages, drawing on photos,
   making stickers, themes and other looks, QR code login, pictures in calls
   and voice chats, group calls without a group, gifts and paid things, mini
