@@ -11,7 +11,6 @@ ui_test.py runs them all.
 
 import json
 import os
-import subprocess
 import sys
 import time
 
@@ -145,7 +144,7 @@ def locked(r):
 
 def closed(r):
     """With the window closed, it still rings."""
-    subprocess.run([sys.executable, os.path.join(driver.HERE, "x11_close.py"), r.focus()], env=r.env, check=True)
+    r.close_window()
     r.expect("SPEAK Sona Telegram keeps running", "closed")
     r.they("comes")
     r.on("button|Answer|", "somebody calls", "Alice Example is calling you")

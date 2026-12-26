@@ -115,7 +115,7 @@ def closed(r):
     """Closing the window: it keeps running, and notices still come."""
     r.requested("setOption", lambda q: q["name"] == "online" and q["value"] == {
         "@type": "optionValueBoolean", "value": True}, "in front: others see you online")
-    subprocess.run([sys.executable, os.path.join(driver.HERE, "x11_close.py"), r.focus()], env=r.env, check=True)
+    r.close_window()
     r.expect("SPEAK Sona Telegram keeps running", "closing says it keeps running")
     r.requested("setOption", lambda q: q["name"] == "online" and not q["value"].get("value"),
                 "closed: not online any more")

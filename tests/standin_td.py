@@ -349,6 +349,7 @@ def main():
             except OSError:
                 return 0
         start = lines_now()     # what was there before this start is old news
+        taken = "%s.taken-%d" % (inject, os.getpid())       # how many lines it has dealt with
 
         def watch():
             seen = start
@@ -364,8 +365,11 @@ def main():
                             s.inject(json.loads(line))
                         except Exception as e:      # a mistake in the test; the next lines still count
                             s.problem("this line of the test makes no sense now: %s (%r)" % (line, e))
-                seen = max(seen, len(lines))
-                time.sleep(0.1)
+                if len(lines) > seen or not os.path.exists(taken):
+                    seen = max(seen, len(lines))
+                    with open(taken, "w") as f:
+                        f.write(str(seen))
+                time.sleep(0.05)
         threading.Thread(target=watch, daemon=True).start()
     for line in sys.stdin:
         line = line.strip()
