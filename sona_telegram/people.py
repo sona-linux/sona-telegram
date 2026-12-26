@@ -27,7 +27,7 @@ class People:
 
     def contact_entries(self, user_id):
         name = self.model.user(user_id)
-        return [("Write to " + name, lambda: self.write_to(user_id)),
+        return [("Write to " + name, lambda: self.write_to(user_id)), ("Call", lambda: self.call_user(user_id)),
                 ("Info", lambda: self.open_user_info(user_id)),
                 ("Secret chat", lambda: self.secret_chat(user_id)), None,
                 ("Change the name...", lambda: self.edit_contact(user_id)),
@@ -38,7 +38,7 @@ class People:
             def fill(box):
                 self.contact_list = PageList(self, "Contacts", self.user_items(ids), open_row=self.write_to,
                                              entries=self.contact_entries, search=True,
-                                             buttons=(("Write", self.write_to, "Enter"),),
+                                             buttons=(("Write", self.write_to, "Enter"), ("Call", self.call_user)),
                                              empty="You have no contacts on Telegram yet.")
                 box.pack_start(self.contact_list, True, True, 0)
                 self.add_button(box, "New group...", self.new_group)

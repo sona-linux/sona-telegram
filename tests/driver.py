@@ -19,6 +19,7 @@ the program asked Telegram for nothing that does not exist (standin_td.py
 checks each request), and that it wrote no error.
 """
 
+import base64
 import http.server
 import json
 import os
@@ -111,7 +112,7 @@ class Run:
     def environment(self):
         env = {}
         for k in ("PATH", "LANG", "LC_ALL", "FONTCONFIG_FILE", "TZ", "TZDIR", "GI_TYPELIB_PATH",
-                  "XDG_DATA_DIRS", "GDK_PIXBUF_MODULE_FILE", "PYTHONPATH",
+                  "XDG_DATA_DIRS", "GDK_PIXBUF_MODULE_FILE", "PYTHONPATH", "GST_PLUGIN_SYSTEM_PATH_1_0",
                   "SONA_TELEGRAM_TDJSON", "SONA_TELEGRAM_TL", "LIBX11"):
             if k in os.environ:
                 env[k] = os.environ[k]
@@ -163,6 +164,7 @@ class Run:
             "SONA_TELEGRAM_API_ALLOW_HTTP": "1",
             "SONA_TELEGRAM_PLAY_COMMAND": player,
             "SONA_TELEGRAM_RECORD_COMMAND": recorder,
+            "SONA_TELEGRAM_CALL_STANDIN": os.path.join(HERE, "standin_engine.py"),
             "STANDIN_LOG": self.requests,
             "STANDIN_PROBLEMS": self.problems,
             "STANDIN_INJECT": self.inject_file,
@@ -459,6 +461,15 @@ class Run:
 
     def connection(self, state):
         self.inject({"@type": "updateConnectionState", "state": {"@type": "connectionState" + state}})
+
+    def they(self, what, **more):
+        """What the other side of a call does; see standin_calls.py."""
+        self.inject(dict({"@type": "standinCall", "what": what}, **more))
+
+    def their_engine(self, words, call=1):
+        """The other side's sound; see standin_engine.py."""
+        self.inject({"@type": "updateNewCallSignalingData", "call_id": call,
+                     "data": base64.b64encode(words.encode()).decode()})
 
     def fail_next(self, kind, message, code=400):
         """The next request of this kind goes wrong."""

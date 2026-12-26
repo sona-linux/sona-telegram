@@ -10,19 +10,18 @@
 #
 # Copyright (C) 2026 Chase and the Sona team. GPL-3.0-or-later.
 
-import os
 import time
 
 import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-gi.require_version("Atk", "1.0")
-from gi.repository import Atk, Gdk, GLib, GObject, Gtk  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 from . import __version__, config, keys, menus, notices, wording  # noqa: E402
 from .accounts import Accounts  # noqa: E402
 from .actions import Actions  # noqa: E402
+from .callpages import CallPages  # noqa: E402
 from .chatlist import ChatList  # noqa: E402
 from .chatview import ChatView  # noqa: E402
 from .dialogs import Dialogs  # noqa: E402
@@ -39,11 +38,10 @@ from .sending import Sending  # noqa: E402
 from .settings import SettingsPages  # noqa: E402
 from .stories import Stories  # noqa: E402
 from .topics import Topics  # noqa: E402
-from .widgets import (Buttons, Tabs, button, button_row, enter, focus_list, label, tab_stops,  # noqa: E402
-                      visible_rows)
+from .widgets import (Buttons, Tabs, button, button_row, enter, focus_list, key_parts, label,  # noqa: E402
+                      tab_stops, visible_rows)
 from .writing import Writing  # noqa: E402
 
-CAN_ANNOUNCE = "announcement" in GObject.signal_list_names(Atk.Object)
 OUTSIDE = ("wait", "missing", "login", "locked")    # the pages without the chats
 NARROW = 780            # a window narrower than this shows one side at a time
 CONNECTION_WORDS = {
@@ -55,34 +53,8 @@ CONNECTION_WORDS = {
 }
 
 
-def bring_forward(window):
-    """Shows a window opened by a program running in the background, and
-    gives it the keyboard so the screen reader reads it. Without the time
-    of right now, the desktop leaves it behind what is in front."""
-    window.show()
-    try:
-        gi.require_version("GdkX11", "3.0")
-        from gi.repository import GdkX11
-        window.present_with_time(GdkX11.x11_get_server_time(window.get_window()))
-    except Exception:  # noqa: BLE001  (not X11)
-        window.present()
-
-
-def key_parts(event):
-    name = Gdk.keyval_name(event.keyval) or ""
-    ctrl, shift, alt = (bool(event.state & m) for m in (
-        Gdk.ModifierType.CONTROL_MASK, Gdk.ModifierType.SHIFT_MASK, Gdk.ModifierType.MOD1_MASK))
-    if ctrl and shift:
-        # The digit keys type other signs with Shift, on most keyboards.
-        known, plain, *_ = Gdk.Keymap.get_for_display(Gdk.Display.get_default()).translate_keyboard_state(
-            event.hardware_keycode, 0, event.group)
-        if known and 48 <= plain <= 57:
-            name = chr(plain)
-    return name, ctrl, shift, alt
-
-
 class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions, Links, Pages, People, Topics,
-             Stories, Manage, SettingsPages, SharedScreens, Accounts, Login, Dialogs, Gtk.ApplicationWindow):
+             Stories, Manage, SettingsPages, SharedScreens, Accounts, Login, CallPages, Dialogs, Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title=TITLE)
         self.app = app
@@ -96,10 +68,10 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
         self.locked = bool(app.settings["passcode"])
         self.last_used = time.monotonic()
         self.waiting_link = ""
-        self.put_back = None        # see switched() in pages.py
         self.account_list = None    # on the page with your accounts
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.pack_start(self.call_bar(), False, False, 0)
         self.outer = Gtk.Stack()
         self.outer.set_vexpand(True)
         for name, page in (("wait", self.wait_page()), ("missing", self.missing_page()),
@@ -122,6 +94,7 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
         self.connect("destroy", self.gone)
         box.show_all()
         self.screens_shown()
+        self.call_changed()
         self.update_cancel()
         self.update_send_button()
         self.lock_button.set_visible(bool(app.settings["passcode"]))
@@ -153,17 +126,7 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
         self.paned.set_position(340)
         return self.paned
 
-    # ---------- telling, and asking Telegram ----------
-    def announce(self, text):
-        """Said by the screen reader, in its own voice."""
-        if not text:
-            return
-        notices.test_log("SAY", text)
-        if CAN_ANNOUNCE:
-            self.get_accessible().emit("announcement", text)
-        else:
-            notices.speak(text)
-
+    # ---------- asking Telegram ----------
     def ask(self, query, then=None, done="", fail=True):
         """Sends a request. When it worked, done is said and then(answer)
         is called; when not, what Telegram says is said, unless fail is
@@ -182,14 +145,6 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
             if then:
                 then(result)
         self.app.client.request(query, answer)
-
-    def on_focus(self, _window, widget):
-        if widget is not None and os.environ.get("SONA_TELEGRAM_TEST_LOG"):
-            acc = widget.get_accessible()
-            line = "%s|%s" % (acc.get_role().value_nick.replace("-", " "), acc.get_name() or "")
-            if widget.get_tooltip_text():
-                line += "|" + widget.get_tooltip_text()
-            notices.test_log("FOCUS", line)
 
     # ---------- which part is there ----------
     def page(self):
@@ -315,7 +270,7 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
         self.key_char = letter.strip()
         self.last_used = time.monotonic()
         place = self.place()
-        what = keys.action(place, name, ctrl, shift, alt)
+        what = keys.action(place, name, ctrl, shift, alt) or self.call_key(name, ctrl, shift, alt)
         if what is None:
             if place == "messages" and self.key_char and letter.isprintable() and not (ctrl or alt):
                 self.type_letter(letter)
@@ -349,7 +304,7 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
         """Tab out of a list: to the next part, in the order they are on
         the screen."""
         focus = self.get_focus()
-        stops = tab_stops(self.paned)
+        stops = tab_stops(self.get_child())
         here = next((i for i, w in enumerate(stops) if focus is w or focus is not None and focus.is_ancestor(w)), None)
         if here is None:
             return False
@@ -390,9 +345,11 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
     # ---------- Escape, back and forward ----------
     def key_escape(self):
         place, page = self.place(), self.page()
-        if place in keys.LEFT_PLACES:
+        if self.in_call_bar():
+            self.focus_right()
+        elif place in keys.LEFT_PLACES:
             return self.escape_left(place)
-        if page == "page":
+        elif page == "page":
             self.page_back()
         elif page == "chat":
             self.escape_chat()
@@ -487,7 +444,7 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
             ("New message", self.key_new_chat, keys.shortcut("new_chat")),
             ("New group...", self.new_group), ("New channel...", self.new_channel),
             ("New secret chat...", self.new_secret_chat), ("Contacts", self.open_contacts),
-            ("Stories", self.open_stories), None,
+            ("Calls", self.open_calls), ("Stories", self.open_stories), None,
             ("Saved Messages", self.key_saved_messages, keys.shortcut("saved_messages")),
             archived and ("Archived chats", self.key_archive, keys.shortcut("archive")),
             ("Downloads", self.key_downloads, keys.shortcut("downloads")), None,
@@ -542,6 +499,7 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
         self.stop_playing()
         self.save_draft()
         self.show_locked()
+        self.app.calls.changed()
 
     def show_locked(self):
         self.update_title()
@@ -561,6 +519,7 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
         self.last_used = time.monotonic()
         self.lock_entry.set_text("")
         self.update_title()
+        self.app.calls.changed()
         self.show_auth(self.model.auth)
 
     def forgot_passcode(self):

@@ -4,7 +4,7 @@ with Orca, by keyboard, and what is heard written down.
 
     python3 tools/test-fedora-speech.py --rpm sona-telegram-2.0.0-1.noarch.rpm
                                         [--release 45] [--iso FILE] [--keep]
-                                        [--parts login,chats,pages,away,accounts]
+                                        [--parts login,chats,pages,away,accounts,calls,talk]
 
 To listen again and again without starting the machine every time:
 
@@ -23,7 +23,8 @@ Nothing appears on this computer's screen, and nothing sounds. Then:
   4. The same with the stand-in Telegram (tests/standin_td.py): logging
      in, the chats, reading and writing messages, a new message, menus,
      folders, the search, the settings, closing the window and hearing a
-     message after that, and a second account.
+     message after that, a second account, and calls. The last one is a call
+     with its real sound, where each side has to hear the other.
 
 At every step the keys are typed on the machine's own keyboard, its sound
 card is recorded (QEMU's wavcapture), and whisper turns the recording into
@@ -36,6 +37,7 @@ dictation, or whisper's small.en, downloaded once.
 """
 
 import argparse
+import base64
 import hashlib
 import importlib.util
 import json
@@ -62,7 +64,7 @@ LIVE = "https://dl.fedoraproject.org/pub/fedora/linux/releases/%s/Workstation/x8
 DOWNLOAD = "https://download.fedoraproject.org/pub/fedora/linux/releases/%s/Workstation/x86_64/iso/"
 MODEL = "ggml-small.en-q5_1.bin"
 TOOLS = {"qemu-system-x86_64": "qemu", "sox": "sox", "bsdtar": "libarchive", "whisper-cli": "whisper-cpp",
-         "ssh": "openssh"}
+         "ssh": "openssh", "espeak-ng": "espeak-ng"}
 
 # xdotool's names for keys, as QEMU's monitor names them.
 KEYS = {"Return": "ret", "Tab": "tab", "Escape": "esc", "space": "spc", "Down": "down", "Up": "up",
@@ -233,6 +235,10 @@ class Live(fedora.Machine):
         subprocess.run(["scp", "-q", "-r"] + self.ssh_options() + ["-P", str(self.port)] + list(paths)
                        + ["root@127.0.0.1:/home/liveuser/"], check=True, stdin=subprocess.DEVNULL)
 
+    def copy_out(self, there, here):
+        subprocess.run(["scp", "-q"] + self.ssh_options() + ["-P", str(self.port), "root@127.0.0.1:" + there, here],
+                       check=True, stdin=subprocess.DEVNULL)
+
     # ----- the person at the desktop -----
     def person(self, command):
         """A command as the person who is logged in to GNOME."""
@@ -338,9 +344,12 @@ class Ears:
         self.m.monitor("stopcapture 0")
         if self.seconds() < 0.3 or self.loudest() < 400:
             return ""
-        small = self.wav[:-4] + "-16k.wav"
-        subprocess.run(["sox", self.wav, "-r", "16000", "-c", "1", "-b", "16", small, "pad", "0.3", "0.5"],
-                       check=True)
+        return self.words(self.wav)
+
+    def words(self, path):
+        """What is said in a recording."""
+        small = path[:-4] + "-16k.wav"
+        subprocess.run(["sox", path, "-r", "16000", "-c", "1", "-b", "16", small, "pad", "0.3", "0.5"], check=True)
         # Whisper loses its way in long rows of digits and letters (a
         # typed number that is echoed), and then drops all that follows.
         # So it hears the recording in pieces, cut at the pauses.
@@ -441,21 +450,28 @@ def first_start(m, w, _version):
 class MadeUp:
     """The program with the made-up Telegram, in folders of its own."""
 
-    def __init__(self, m, version, name, keep=False):
-        """keep: it runs already, from the part before."""
+    def __init__(self, m, version, name, keep=False, real_sound=False):
+        """keep: it runs already, from the part before. real_sound: of
+        calls, which are made up without that."""
         self.m = m
         self.inbox = "/home/liveuser/%s-inject.json" % name
         self.said = "/home/liveuser/%s-said.log" % name
-        tests = "/home/liveuser/sona-telegram-%s/tests" % version
+        self.asked = "/home/liveuser/%s-requests.log" % name
+        self.tests = tests = "/home/liveuser/sona-telegram-%s/tests" % version
         self.environment = " ".join("--setenv=" + x for x in (
             "SONA_TELEGRAM_TD_STANDIN=%s/standin_td.py" % tests,
+            "SONA_TELEGRAM_CALL_STANDIN=" + ("" if real_sound else tests + "/standin_engine.py"),
             "SONA_TELEGRAM_API=%s/made-up-api.json" % tests,
             "SONA_TELEGRAM_TEST_LOG=" + self.said, "STANDIN_INJECT=" + self.inbox,
-            "STANDIN_LOG=/home/liveuser/%s-requests.log" % name,
+            "STANDIN_LOG=" + self.asked,
             "XDG_DATA_HOME=/home/liveuser/%s-data" % name, "XDG_CONFIG_HOME=/home/liveuser/%s-config" % name,
             "XDG_STATE_HOME=/home/liveuser/%s-state" % name, "WAYLAND_DISPLAY=wayland-0"))
         if not keep:
             m.run("pkill -u liveuser -f 'sona_telegram|bin/sona-telegram|standin_td'; sleep 2; rm -rf /home/liveuser/%s-*" % name, check=False)
+            # Folders of its own, but the settings of the desktop are the
+            # person's, as they are for everybody.
+            m.run(m.person("sh -c " + shlex.quote(
+                "mkdir -p ~/.config/dconf ~/%s-config && ln -s ~/.config/dconf ~/%s-config/dconf" % (name, name))))
 
     def launch(self):
         self.m.run(self.m.person("systemd-run --user --quiet --collect %s sona-telegram" % self.environment))
@@ -581,6 +597,111 @@ def accounts(m, w, version):
     p.log()
 
 
+def calls(m, w, version):
+    """Somebody calls, and you call. The sound of a call is made up here:
+    it is the words around it that count."""
+    p = MadeUp(m, version, "calls")
+    p.launch()
+    p.log_in()
+
+    def they(what, **more):
+        p.inject(**dict({"@type": "standinCall", "what": what}, **more))
+
+    def their_sound(words, call):
+        p.inject(**{"@type": "updateNewCallSignalingData", "call_id": call,
+                    "data": base64.b64encode(words.encode()).decode()})
+    w.step("somebody calls, with the chats in front", lambda: they("comes"),
+           [("alice", "example"), ("calling", "is calling you"), ("answer",)], longest=15)
+    w.step("Alt+Y takes the call", lambda: m.key("alt+y"), [("mute", "call with", "hear you")])
+    their_sound("state connected", 1)
+    time.sleep(3)
+    w.step("F2: how it is", lambda: m.key("F2"), [("alice", "example"), ("microphone is on", "microphone")])
+    w.step("Alt+A: the microphone is off", lambda: m.key("alt+a"), [("microphone off", "microphone of")])
+    w.step("Escape: the chats", lambda: m.key("Escape"), [("book club", "chats", "telegram")])
+    w.step("Alt+N hangs up", lambda: m.key("alt+n"), [("the call took", "call took")])
+    w.step("Alt+Shift+C calls the person of this chat", lambda: (m.key("Down"), time.sleep(3), m.key("alt+shift+c")),
+           [("calling", "hang up")])
+    they("rings")
+    time.sleep(3)
+    w.step("nobody answers there", lambda: they("ends", reason="Missed"), [("did not answer", "answer")])
+    # GNOME's "do not disturb".
+    m.run(m.person("gsettings set org.gnome.desktop.notifications show-banners false"))
+    w.step("do not disturb: somebody calls, and nothing is said", lambda: (they("comes"), time.sleep(8)), [],
+           never=["alice", "calling you"])
+    they("ends", reason="Missed")
+    time.sleep(4)
+    m.run(m.person("gsettings set org.gnome.desktop.notifications show-banners true"))
+    # And while you are in another program.
+    m.run(m.person("systemd-run --user --quiet --collect nautilus --new-window"))
+    time.sleep(8)
+    w.step("somebody calls while you are in another program", lambda: they("comes"),
+           [("alice", "example"), ("calling",)], longest=15)
+    w.step("Alt+Y there", lambda: m.key("alt+y"), [("mute", "call with", "hear you")])
+    p.log()
+    m.key("alt+n")
+    time.sleep(3)
+    m.run("pkill -u liveuser -x nautilus", check=False)
+    p.log()
+
+
+def stays_awake(m, w, wanted, when):
+    """Whether GNOME is asked not to sleep (4), and not to switch the
+    screen off and lock it (8)."""
+    for flag in (4, 8):
+        asked = m.run(m.person("gdbus call --session --dest org.gnome.SessionManager --object-path "
+                               "/org/gnome/SessionManager --method org.gnome.SessionManager.IsInhibited %d "
+                               "| grep -q true" % flag), check=False, quiet=True) == 0
+        say("%s: %s, the computer %s stay awake (%d)" % (
+            "ok" if asked is wanted else "WRONG", when, "has to" if asked else "need not", flag))
+        if asked is not wanted:
+            w.problems.append((when, ["awake: %s" % wanted], "awake: %s" % asked))
+
+
+def talk(m, w, version):
+    """A call with its real sound: the program's own engine, the desktop's
+    sound system, and tests/friend.py at the other side, a program of its
+    own in the same machine. Each says a sentence, over and over."""
+    theirs, mine = "This is Alice. Can you hear me?", "The weather in Texas is very nice today."
+    for name, words in (("theirs", theirs), ("mine", mine)):
+        wav = os.path.join(m.dir, name + ".wav")
+        subprocess.run(["espeak-ng", "-v", "en-us", "-s", "140", "-w", wav + ".raw.wav", words], check=True)
+        subprocess.run(["sox", wav + ".raw.wav", "-r", "48000", "-c", "1", "-b", "16", wav, "pad", "0", "1.5"], check=True)
+        m.copy_in(wav)
+    m.run("chown liveuser: /home/liveuser/*.wav")
+    # A microphone that hears what is played to "mouth". The machine has none.
+    m.run(m.person("sh -c " + shlex.quote(
+        "speaker=$(pactl get-default-sink); pactl load-module module-null-sink sink_name=mouth; "
+        "pactl load-module module-remap-source master=mouth.monitor source_name=desk "
+        "source_properties=device.description=Desk; pactl set-default-sink $speaker; "
+        "pactl set-default-source desk; pactl info | grep Default")))
+    m.run(m.person("systemd-run --user --quiet --collect --unit=mouth sh -c " + shlex.quote(
+        "while :; do paplay --device=mouth /home/liveuser/mine.wav; done")))
+    p = MadeUp(m, version, "talk", real_sound=True)
+    p.launch()
+    p.log_in()
+    p.inject(**{"@type": "standinCall", "what": "comes"})
+    time.sleep(12)
+    m.key("alt+y")
+    time.sleep(1)
+    m.run(m.person("systemd-run --user --quiet --collect --unit=friend sh -c " + shlex.quote(
+        "exec python3 %s/friend.py %s %s 1 --calls --says /home/liveuser/theirs.wav --hears /home/liveuser/heard.wav "
+        "> /home/liveuser/friend.log 2>&1" % (p.tests, p.asked, p.inbox))))
+    time.sleep(12)
+    w.step("you hear what the friend says", lambda: time.sleep(9), [("can you hear me", "you hear me")], longest=3)
+    stays_awake(m, w, True, "in a call")
+    w.step("Alt+N hangs up", lambda: m.key("alt+n"), [("the call took", "call took")], longest=15)
+    stays_awake(m, w, False, "after it")
+    m.run(m.person("systemctl --user stop friend mouth"), check=False)
+    m.run("cat /home/liveuser/friend.log; ls -la /home/liveuser/heard.wav")
+    heard = os.path.join(m.dir, "heard.wav")
+    m.copy_out("/home/liveuser/heard.wav", heard)
+    words = w.ears.words(heard)
+    say("the friend heard: " + (words or "(nothing)"))
+    if "texas" not in plain(words) and "weather" not in plain(words):
+        w.problems.append(("the friend hears what you say", ["weather in Texas"], words))
+    p.log()
+
+
 def away(m, w, version):
     """With the window closed; it goes on from chats()."""
     p = MadeUp(m, version, "chats", keep=True)
@@ -596,7 +717,7 @@ def away(m, w, version):
 
 
 PARTS = {"orca": orca_on, "first": first_start, "login": login, "chats": chats, "pages": pages, "away": away,
-         "accounts": accounts}
+         "accounts": accounts, "calls": calls, "talk": talk}
 
 
 def prepare(m, rpm):
@@ -649,6 +770,8 @@ def main():
         m.port, m.mon, m.login_key = held["port"], held["mon"], held["key"]
         version = prepare(m, args.rpm)
         return listen(m, version, parts)
+    if orca_on not in parts and not args.hold:
+        parts.insert(0, orca_on)        # in a new machine nothing speaks yet
     m = Live(args.release, args.iso or live_disc(args.release))
     ok = False
     try:

@@ -37,6 +37,15 @@ class Keys(unittest.TestCase):
         # Six is the most that Telegram allows.
         self.assertIsNone(action("chats", "7", ctrl=True, shift=True))
 
+    def test_calls(self):
+        for place in INSIDE:
+            self.assertEqual(action(place, "c", alt=True, shift=True), "call", place)
+        # In rows and lists, where no box needs these letters.
+        for place in ("chats", "messages"):
+            self.assertEqual(action(place, "y", alt=True), "answer_call", place)
+            self.assertEqual(action(place, "n", alt=True), "end_call", place)
+            self.assertEqual(action(place, "a", alt=True), "mute_call", place)
+
     def test_chat_list(self):
         self.assertEqual(action("chats", "Return"), "open_chat")
         self.assertEqual(action("chats", "KP_Enter"), "open_chat")

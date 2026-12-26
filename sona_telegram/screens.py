@@ -173,6 +173,7 @@ class SharedScreens:
         self.info_buttons = Buttons("This chat")
         put = self.info_buttons.put
         self.info_open = put(button("_Open the chat", self.info_open_chat))
+        self.info_call = put(button("_Call", lambda: self.call_chat(self.info_chat), keys.shortcut("call")))
         self.info_mute = put(button("M_ute", self.info_mute_clicked))
         self.info_media = put(button("Shared _media", self.key_shared_media, keys.shortcut("shared_media")))
         self.info_copy = put(button("Copy the _link", self.key_info_copy_link, "Control+L",
@@ -1125,7 +1126,8 @@ class SharedScreens:
         person = m.is_private(chat_id) and not me and not m.is_bot(chat_id)
         common = m.full_of(chat_id).get("group_in_common_count") if person else 0
         runs = m.my_status(chat_id).get("@type") in ("chatMemberStatusCreator", "chatMemberStatusAdministrator")
-        for b, on in ((self.info_open, True), (self.info_mute, not me), (self.info_copy, bool(self.info_link)),
+        for b, on in ((self.info_open, True), (self.info_call, person and self.may_call(chat_id)),
+                      (self.info_mute, not me), (self.info_copy, bool(self.info_link)),
                       (self.info_contact, person), (self.info_manage, runs),
                       (self.info_add, not m.is_private(chat_id) and m.may_invite(chat_id)),
                       (self.info_common, bool(common)),

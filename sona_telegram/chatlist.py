@@ -482,6 +482,7 @@ class ChatList:
             not me and self.mute_menu(chat_id),
             m.unread_count(chat_id) and ("Mark as read", lambda: self.mark_chat_read(chat_id, say=True))
             or ("Mark as unread", lambda: self.mark_unread(chat_id)), None,
+            self.may_call(chat_id, True) and ("Call", lambda: self.call_chat(chat_id), keys.shortcut("call")),
             ("Shared media", lambda: self.open_media(chat_id), keys.shortcut("shared_media")),
             ("Chat info", lambda: self.open_info(chat_id), keys.shortcut("chat_info")),
             *self.ways_to_stories(chat_id), None,

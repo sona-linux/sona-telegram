@@ -1,0 +1,73 @@
+<!doctype html><title>the other side</title><script>
+"use strict";
+// The other side of a call: a browser's WebRTC, told what to do by the test.
+let pc, ctx, analyser, channel, heard = [];
+const say = m => fetch("/say", {method: "POST", body: JSON.stringify(m)});
+function tone(hz) {
+  ctx = new AudioContext({sampleRate: 48000});
+  const o = ctx.createOscillator(), g = ctx.createGain(), d = ctx.createMediaStreamDestination();
+  o.frequency.value = hz; g.gain.value = 0.3; o.connect(g); g.connect(d); o.start();
+  return d.stream;
+}
+function use(c) {
+  channel = c;
+  c.onopen = () => say({what: "channel", label: c.label, id: c.id, ordered: c.ordered, protocol: c.protocol});
+  c.onmessage = e => say({what: "channel says", words: typeof e.data === "string" ? e.data : "(binary)"});
+  if (c.readyState === "open") c.onopen();
+}
+function begin(options) {
+  const stream = tone(options.hz);
+  pc = new RTCPeerConnection({iceServers: [], bundlePolicy: "max-bundle"});
+  pc.addTrack(stream.getAudioTracks()[0], stream);
+  pc.onicecandidate = e => say({what: "candidate", line: e.candidate ? e.candidate.candidate : ""});
+  pc.onconnectionstatechange = () => say({what: "state", state: pc.connectionState});
+  pc.ondatachannel = e => use(e.channel);
+  pc.ontrack = e => {
+    const a = new Audio(); a.srcObject = new MediaStream([e.track]); a.muted = true; a.play().catch(() => {});
+    analyser = ctx.createAnalyser(); analyser.fftSize = 8192; analyser.smoothingTimeConstant = 0;
+    ctx.createMediaStreamSource(new MediaStream([e.track])).connect(analyser);
+    say({what: "track", kind: e.track.kind});
+  };
+}
+function listen() {
+  if (!analyser) return null;
+  const bins = new Float32Array(analyser.frequencyBinCount);
+  analyser.getFloatFrequencyData(bins);
+  let best = 0;
+  for (let i = 1; i < bins.length; i++) if (bins[i] > bins[best]) best = i;
+  return {hz: best * ctx.sampleRate / analyser.fftSize, db: bins[best]};
+}
+async function stats() {
+  const out = [];
+  (await pc.getStats()).forEach(s => {
+    if (["inbound-rtp", "outbound-rtp", "transport", "candidate-pair", "remote-inbound-rtp"].includes(s.type)) out.push(s);
+  });
+  return out;
+}
+const does = {
+  begin, async offer() {
+    use(pc.createDataChannel("data"));
+    const o = await pc.createOffer(); await pc.setLocalDescription(o); return pc.localDescription.sdp;
+  },
+  async answer(m) {
+    await pc.setRemoteDescription({type: "offer", sdp: m.sdp});
+    const a = await pc.createAnswer();
+    const sdp = m.passive ? a.sdp.replace(/a=setup:active/g, "a=setup:passive") : a.sdp;
+    await pc.setLocalDescription({type: "answer", sdp}); return pc.localDescription.sdp;
+  },
+  async answered(m) { await pc.setRemoteDescription({type: "answer", sdp: m.sdp}); },
+  async candidate(m) { await pc.addIceCandidate({candidate: m.line, sdpMid: null, sdpMLineIndex: 0}); },
+  send(m) { channel.send(m.words); },
+  listen, stats, version() { return navigator.userAgent; },
+  close() { pc.close(); }
+};
+(async () => {
+  for (;;) {
+    let m;
+    try { m = await (await fetch("/next")).json(); } catch (e) { await new Promise(r => setTimeout(r, 200)); continue; }
+    if (!m.do) continue;
+    try { say({what: "done", id: m.id, value: (await does[m.do](m)) ?? null}); }
+    catch (e) { say({what: "failed", id: m.id, value: String(e)}); }
+  }
+})();
+</script>

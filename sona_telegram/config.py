@@ -341,6 +341,10 @@ DEFAULTS = {
     "read_open": True,          # new messages of the open chat are read out
     "senders": "groups",        # where each message says who sent it
     "speed": 1.0,               # of voice messages
+    "ring": True,               # when somebody calls
+    "microphone": "",           # for calls: its name; empty: the usual one
+    "speaker": "",
+    "clean_sound": True,        # echo and noise are taken out of what the microphone hears
     "translate_to": "",         # a language code; empty: this computer's
     "recent_emoji": "",         # the emoji you used last, spaces between
     "asked_to_join": [],        # groups whose admins have to let you in: [number, name, when, account]
@@ -473,13 +477,3 @@ class Positions:
             write_json(self.path, self.values)
         except OSError:
             pass
-
-
-def sona_quiet():
-    """Sona's "do not disturb" (sona-notify quiet on)."""
-    base = os.environ.get("XDG_CONFIG_HOME") or home(".config")
-    try:
-        with open(os.path.join(base, "sona", "notifications.json"), encoding="utf-8") as f:
-            return bool(json.load(f).get("quiet"))
-    except (OSError, ValueError, AttributeError):
-        return False

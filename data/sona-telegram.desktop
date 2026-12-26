@@ -2,12 +2,12 @@
 Type=Application
 Name=Sona Telegram
 GenericName=Telegram messages
-Comment=Telegram chats and voice messages, made for screen readers
+Comment=Telegram chats, voice messages and calls, made for screen readers
 Exec=sona-telegram %u
 Icon=sona-telegram
 Terminal=false
 Categories=Network;InstantMessaging;Chat;
 MimeType=x-scheme-handler/tg;
-Keywords=telegram;chat;messages;voice messages;
+Keywords=telegram;chat;messages;voice messages;calls;
 StartupNotify=true
 StartupWMClass=sona-telegram

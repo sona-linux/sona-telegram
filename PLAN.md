@@ -68,9 +68,67 @@ storage, folders, language of translation, passcode lock, several accounts.
 
 ## Step 6: calls and stories
 
-Voice calls and group voice chats need a library beside TDLib (WebRTC).
 Stories: whose there are, looking at them, answering, reacting, and posting a
 photo.
+
+Voice calls, in three steps, each a version of its own:
+
+1. The engine, with nothing to see yet. Done when two of ours talk to each
+   other, directly and through a relay, a tone sent on one side is heard on
+   the other, and the same works with a program that is not ours (the WebRTC
+   of a browser, which is the one inside Telegram's programs), both when we
+   call and when we are called.
+2. Calls between two people. Done when a call can be made from a chat, its
+   menu, its profile and a key; when somebody calls, it rings, the screen
+   reader says who it is, and it can be answered or declined from wherever
+   you are, by keyboard; and during a call there are mute, the microphone and
+   the speaker to use, the four emoji by name, how long it lasts, and hanging
+   up. Tested by keyboard, on Fedora, and heard with Orca and with Linda.
+3. Voice chats of groups: joining, muting yourself, raising a hand, who is
+   there and who speaks.
+
+What was found out for it (December 25, 2026):
+
+- TDLib does Telegram's part: createCall, acceptCall, discardCall, updateCall
+  (with the servers, the key, the emoji, allow_p2p and custom_parameters when
+  it is ready), sendCallSignalingData, updateNewCallSignalingData and
+  sendCallRating. The sound is the program's own work.
+- GStreamer can do that: webrtcbin, with the plugins for libnice, DTLS, SRTP,
+  Opus and webrtcdsp (which takes out the echo). It adds the packages
+  gstreamer1-plugins-bad-free and libnice-gstreamer1 on Fedora,
+  gst-plugins-bad and libnice on Arch and in Nix. So no ready-built library
+  has to be shipped, and the package stays one for every computer.
+- The versions of Telegram's call library to name are 8.0.0 and 9.0.0. There
+  the two programs send each other JSON: InitialSetup (ufrag, pwd,
+  renomination, fingerprints with hash, setup and fingerprint),
+  NegotiateChannels (exchangeId, contents with type, ssrc, ssrcGroups,
+  payloadTypes and rtpExtensions), Candidates (sdpString, sdpMid,
+  sdpMLineIndex), and MediaState over the data channel. It may be packed with
+  gzip. Who calls says "actpass" and sends InitialSetup and NegotiateChannels
+  first; the other one answers with "passive". 12.0.0 and 13.0.0 put SCTP
+  under it, which is not needed.
+- These messages go in packets, sealed with the call's key: SHA-256 for the
+  message key and AES-256 in counter mode, much like Telegram's own messages;
+  x is 128 for who calls, 136 for the other one. In a packet is a list: each
+  message has a number, and the other side confirms it. What is not confirmed
+  goes along with every new one, and comes again after some seconds. (One
+  bare message in each packet is version 7.0.0.) See callkeys.py.
+- Telegram's own relays (reflectors) are not TURN, so GStreamer does not know
+  them. callrelay.py is a go-between: a port on this computer for each place
+  where the other side may be. libnice ties its sockets to the network card,
+  so that port can't be on 127.0.0.1.
+- All of this was compared line by line with Telegram's library, the state of
+  December 21, 2026 (TelegramMessenger/tgcalls, 4f025c6).
+- webrtcbin does not listen to who has another certificate than the one that
+  was told, but would send your voice there. So callengine.py compares the
+  certificate itself, and the microphone is off until that is done
+  (test_somebody_in_between).
+- A side that sends no sound, like a call on hold, still says every 2.5 to 7.5
+  seconds that it is there. Telegram takes a call for lost after 20 seconds
+  without anything; here it is 9 for "the connection is gone" and 25 for the
+  end.
+- Programs that announce only 4.0.0, like Telegram in a web browser, can't be
+  called with this. Telegram says so when you try.
 
 ## Not planned
 
@@ -103,9 +161,17 @@ the window: these open in the browser or need Telegram's own app.
   Account (account.py) for each, and the window shows one.
 - Step 6: stories are there with version 2.1.0. Left out of them: posting
   videos, Premium's stealth mode, albums of stories, live streams, and
-  posting somebody else's story again. Calls are not started: they need
-  tgcalls or ntgcalls beside TDLib.
+  posting somebody else's story again.
+  Calls between two people are there with version 2.3.0: the first two of the
+  three steps. callengine.py is the sound, callsetup.py, callkeys.py and
+  callrelay.py what the two programs say to each other and how it gets there,
+  calls.py what becomes of a call, callwindow.py and callpages.py what you
+  see. Tested between two of our own, with Chromium's WebRTC in both roles
+  (tests/browser), by keyboard, and on the desktop of Fedora 45 with Orca,
+  where two programs talked with real sound and both were understood. Not
+  tested: with one of Telegram's own programs, and through its real relays.
+  The voice chats of groups are not started.
 - From Unigram, and not here: recording video messages, drawing on photos,
-  making stickers, themes and other looks, QR code login, calls, video
-  chats, gifts and paid things, mini apps, topics of a bot's chat, business
-  tools.
+  making stickers, themes and other looks, QR code login, video in calls,
+  the voice chats of groups, gifts and paid things, mini apps, topics of a
+  bot's chat, business tools.

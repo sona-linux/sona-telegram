@@ -6,3 +6,5 @@ addFilter("no-manual-page-for-binary")
 # The program's own folder in /usr/share holds its Python files.
 addFilter("python-bytecode")
 addFilter("non-conffile-in-etc /etc/pki/rpm-gpg/RPM-GPG-KEY-sona")
+# A plugin of GStreamer, which nothing links to: calls need it all the same.
+addFilter("explicit-lib-dependency libnice-gstreamer1")
