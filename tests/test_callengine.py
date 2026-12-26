@@ -178,7 +178,7 @@ class CallTest(unittest.TestCase):
         self.assertGreater(self.caller.loudness, LOUD)
         self.caller.engine.mute(True)
         self.caller.engine.use("microphone", "")
-        self.assertTrue(self.caller.engine.mine_volume.get_property("mute"), "the new one is not muted")
+        self.assertTrue(self.caller.engine.mine.get_property("mute"), "the new one is not muted")
         self.caller.engine.mute(False)
         self.until(lambda: self.called.loudness > LOUD, "the other one is not heard")
         self.assertEqual(self.called.states(), ["connecting", "connected"])

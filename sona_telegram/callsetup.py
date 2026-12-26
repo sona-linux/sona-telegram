@@ -41,8 +41,8 @@ def pack(message):
     return json.dumps(message, separators=(",", ":")).encode()
 
 
-def unpack(data):
-    """The message in it, or None."""
+def unpack(data, named=True):
+    """The message in it, or None. named: it has to say what it is."""
     try:
         if data[:2] == b"\x1f\x8b":
             unzip = zlib.decompressobj(16 + zlib.MAX_WBITS)
@@ -52,7 +52,7 @@ def unpack(data):
         message = json.loads(data)
     except (ValueError, zlib.error, EOFError, gzip.BadGzipFile, RecursionError):
         return None
-    return message if isinstance(message, dict) and isinstance(message.get("@type"), str) else None
+    return message if isinstance(message, dict) and (not named or isinstance(message.get("@type"), str)) else None
 
 
 def number(value, most=0xFFFFFFFF):
@@ -139,11 +139,12 @@ def sections(sdp):
     return [tuple(s) for s in out]
 
 
-def description(parts, places, ssrc=0, opus=OPUS, setup=None, turn=1):
+def description(parts, places, ssrc=0, opus=OPUS, setup=None, turn=1, lite=False):
     """The other side, as a session description for webrtcbin. places: the
-    parts of ours, (kind, mid)."""
+    parts of ours, (kind, mid). lite: it is a server, which waits to be
+    found."""
     head = ["v=0", "o=- 1 %d IN IP4 127.0.0.1" % turn, "s=-", "t=0 0",
-            "a=group:BUNDLE " + " ".join(mid for _kind, mid in places)]
+            "a=group:BUNDLE " + " ".join(mid for _kind, mid in places)] + ["a=ice-lite"] * lite
     for kind, mid in places:
         if kind == "audio":
             head += ["m=audio 9 UDP/TLS/RTP/SAVPF %d" % opus, "c=IN IP4 0.0.0.0", "a=rtcp-mux", "a=rtcp-rsize",

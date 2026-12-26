@@ -45,8 +45,8 @@ async function stats() {
   return out;
 }
 const does = {
-  begin, async offer() {
-    use(pc.createDataChannel("data"));
+  begin, async offer(m) {
+    if (!m.plain) use(pc.createDataChannel("data"));
     const o = await pc.createOffer(); await pc.setLocalDescription(o); return pc.localDescription.sdp;
   },
   async answer(m) {
@@ -58,6 +58,10 @@ const does = {
   async answered(m) { await pc.setRemoteDescription({type: "answer", sdp: m.sdp}); },
   async candidate(m) { await pc.addIceCandidate({candidate: m.line, sdpMid: null, sdpMLineIndex: 0}); },
   send(m) { channel.send(m.words); },
+  async sends(m) {      // the microphone off or on, as Telegram's programs do it in a group
+    const s = pc.getSenders()[0], p = s.getParameters();
+    p.encodings.forEach(e => { e.active = m.on; }); await s.setParameters(p);
+  },
   listen, stats, version() { return navigator.userAgent; },
   close() { pc.close(); }
 };
