@@ -251,7 +251,7 @@ class Voice:
         if self.in_anew(chat):
             return
         if not chat.muted:
-            chat.muted = True
+            self.set_mute(chat, True)
             self.app.tell("Your microphone is off now.")
         mine, stream = self.app.settings, None
         try:
@@ -273,7 +273,7 @@ class Voice:
         me = chat.me()
         if me and not may_speak(me):
             chat.asked_in = False
-        if not me or not may_speak(me) or not chat.stream or chat.asked_in or self.film(chat):
+        if not me or not may_speak(me) or not chat.stream or chat.asked_in or chat.timer or self.film(chat):
             return False
         chat.asked_in = True
         self.close_room(chat)
@@ -424,9 +424,10 @@ class Voice:
                     chat.room.mute(True)
                 self.changed()
                 self.app.tell("Your microphone stays off. " + wording.error_words(result))
-        chat.account.client.request({
-            "@type": "toggleGroupCallParticipantIsMuted", "group_call_id": chat.number,
-            "participant_id": chat.me()["participant_id"], "is_muted": on}, answer)
+        if chat.me():
+            chat.account.client.request({
+                "@type": "toggleGroupCallParticipantIsMuted", "group_call_id": chat.number,
+                "participant_id": chat.me()["participant_id"], "is_muted": on}, answer)
         self.changed()
 
     def use(self, what, name):

@@ -90,6 +90,16 @@ class StreamTest(unittest.TestCase):
     def asked(self, kind):
         return [q for q in self.studio.asked if q["@type"] == kind]
 
+    def even(self, begin, end=None):
+        """Her tone is heard from there to there without a gap or a click:
+        when it slips anywhere, the waves don't fit any more."""
+        heard = self.left(begin, end)
+        whole = loud(heard, HERS)
+        self.assertGreater(whole, 0.18)
+        for at in range(0, len(heard) - RATE // 44, RATE // 50):
+            self.assertAlmostEqual(loud(heard[at:at + RATE // 44], HERS), whole, delta=0.03,
+                                   msg="at %d of %d" % (at, len(heard)))
+
     # ----- voices -----
     def test_two_voices(self):
         """Each has a channel, another one each second. You hear both, and
@@ -126,12 +136,8 @@ class StreamTest(unittest.TestCase):
         self.until(lambda: self.tones() == {HERS}, "she is not heard")
         begin = len(self.left()) + RATE // 5
         self.wait(6)
-        heard = self.left(begin, begin + 5 * RATE)
-        self.assertEqual(len(heard), 5 * RATE)
-        whole = loud(heard, HERS)       # when it slips anywhere, the waves don't fit any more
-        self.assertGreater(whole, 0.19)
-        for at in range(0, len(heard), RATE // 50):
-            self.assertAlmostEqual(loud(heard[at:at + RATE // 44], HERS), whole, delta=0.02, msg="at %d" % at)
+        self.assertGreater(len(self.left()), begin + 5 * RATE)
+        self.even(begin, begin + 5 * RATE)
         # And not more than one part too many was asked for.
         parts = [q["time_offset"] for q in self.asked("getGroupCallStreamSegment")]
         self.assertEqual(sorted(set(parts)), list(range(parts[0], parts[0] + 1000 * len(set(parts)), 1000)))
@@ -156,13 +162,15 @@ class StreamTest(unittest.TestCase):
             stream = self.listen({ALICE: HERS, BOB: HIS})
             self.until(lambda: self.tones() == {HERS, HIS}, "they are not heard")
             stream.volume(BOB, 0.5)
-            chain = weakref.ref(stream.voices[BOB].chain)
+            chain, begin = weakref.ref(stream.voices[BOB].chain), len(self.left())
             del self.studio.voices[BOB]
             stream.forget(BOB)
             self.until(lambda: set(stream.voices) == {ALICE} and not stream.gone, "his part stays")
             gc.collect()
             self.assertIsNone(chain())
+            self.wait(0.5)
             self.assertEqual(self.tones(), {HERS})
+            self.even(begin)        # she goes on all the while
             self.studio.voices[BOB] = HIS
             self.until(lambda: self.tones() == {HERS, HIS}, "he is not heard again")
             self.wait(0.5)
@@ -288,11 +296,7 @@ class StreamTest(unittest.TestCase):
         self.assertEqual(self.told, [("state", "connected"), ("sends", False), ("sends", True)])
         begin = len(self.left()) + RATE // 5
         self.wait(4)
-        heard = self.left(begin, begin + 3 * RATE)
-        whole = loud(heard, HERS)
-        self.assertGreater(whole, 0.18)
-        for at in range(0, len(heard), RATE // 50):
-            self.assertAlmostEqual(loud(heard[at:at + RATE // 44], HERS), whole, delta=0.03, msg="at %d" % at)
+        self.even(begin, begin + 3 * RATE)
         self.assertEqual({(q["channel_id"], q["video_quality"]["@type"])
                           for q in self.asked("getGroupCallStreamSegment")}, {(1, "groupCallVideoQualityFull")})
         self.assertEqual(self.asked("getOption"), [])

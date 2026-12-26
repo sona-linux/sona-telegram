@@ -10,7 +10,7 @@
 %bcond_without updates
 
 Name:           sona-telegram
-Version:        2.4.0
+Version:        2.5.0
 Release:        1
 Summary:        Telegram, made for screen readers
 License:        GPL-3.0-or-later
@@ -115,6 +115,10 @@ systemd-run --quiet --no-block --collect --unit=sona-packages-key --property=Run
 %endif
 
 %changelog
+* Sat Dec 26 2026 The Sona team <packages@sonalinux.com> - 2.5.0-1
+- Live streams and voice chats with very many listeners, and those that
+  somebody sends with another program, like OBS.
+
 * Sat Dec 26 2026 The Sona team <packages@sonalinux.com> - 2.4.0-1
 - Voice chats of groups, and live streams of channels.
 

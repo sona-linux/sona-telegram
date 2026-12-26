@@ -143,8 +143,7 @@ GroupInstanceCustomImpl.cpp of tgcalls):
 - The answer {"stream": true} means that there are no single voices, but one
   stream in parts of a second: with many listeners (Telegram says from about 30
   on in channels, and from about 1000 in groups), or when somebody sends with
-  another program ("rtmp"). getGroupCallStreams and getGroupCallStreamSegment
-  fetch the parts: Ogg Opus, or MP4 for the latter.
+  another program ("rtmp"). See below.
 - TDLib tells of the people one after the other when you come in, and says
   loaded_all_participants only after loadGroupCallParticipants found no more.
 - GStreamer's receiver stops for good when anything behind it fails, and still
@@ -158,6 +157,36 @@ GroupInstanceCustomImpl.cpp of tgcalls):
 - When Python holds on to a pad of webrtcbin, there is a circle through C that
   nobody takes apart: threads and open files stay behind. So stop() lets go of
   everything (test_nothing_is_left).
+
+And for those that come as one stream (December 26, 2026; the page
+core.telegram.org/api/group-calls, StreamingMediaContext.cpp,
+AudioStreamingPartInternal.cpp and VideoStreamingPart.cpp of tgcalls):
+
+- You join as always. Who may speak gets the usual answer: Telegram's own
+  programs join once more when that changes while they hear a stream. So do we,
+  once (in_anew() in voicechat.py).
+- The parts are fetched with getGroupCallStreamSegment, one after the other: a
+  second each (scale 0), at whole seconds of Telegram's time. TDLib knows that
+  time: getOption unix_time. It begins two seconds before the present; so much
+  is there, or asked for, all the time; and three parts have to be there before
+  anything is heard, also when it ran dry. "TIME_TOO_BIG" means that a part is
+  not there yet: ask again after a tenth of a second. After
+  "GROUPCALL_JOIN_MISSING" you have to join anew.
+- A part is an Ogg file with Opus (channel mapping family 255, up to 8
+  channels, one for each voice). The comment TG_META says whose a channel is:
+  base64 of numbers of 32 bits, how many channels and how many entries, then
+  for each its time in hundredths of a second, the channel, and the SSRC.
+- When somebody sends with another program (is_rtmp_stream), it is one channel
+  with the number 1 in the quality "full": some words (magic number 0xA12E810D),
+  and then an MP4 file with picture and sound. getGroupCallStreams says where
+  it is at the moment; without an answer, nobody sends.
+- What owners need for such a program: getVideoChatRtmpUrl, and
+  replaceVideoChatRtmpUrl for a new key.
+- In GStreamer: a source that calls itself "live" but has nothing in store
+  makes the mixer wait for ever, and nobody is heard any more, as soon as one
+  voice pauses. So the sources of a stream are not live, and what is missing is
+  marked (DISCONT). One Opus decoder takes all 8 channels, and is kept from
+  part to part; a click would be heard otherwise.
 - When the server disappears without a word, that is noticed after about 30
   seconds.
 - Group calls that belong to no chat are encrypted between their members
@@ -209,8 +238,10 @@ the window: these open in the browser or need Telegram's own app.
   and voicepages.py what you see. Tested with three of our own and with
   Chromium's WebRTC, through a stand-in for Telegram's server
   (tests/standin_sfu.py), with Linda in a hidden Sona, and with Orca on the
-  desktop of Fedora 45. Not tested: with Telegram's real server. Left out of
-  them: pictures, and those that come as one stream, which are next.
+  desktop of Fedora 45. Not tested: with Telegram's real server.
+  Those that come as one stream are there with version 2.5.0: streamparts.py
+  reads the parts, voicestream.py fetches and plays them. Tested with parts
+  made here (tests/standin_stream.py). Left out: pictures.
 - From Unigram, and not here: recording video messages, drawing on photos,
   making stickers, themes and other looks, QR code login, pictures in calls
   and voice chats, group calls without a group, gifts and paid things, mini

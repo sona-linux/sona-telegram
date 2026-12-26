@@ -436,7 +436,9 @@ Up and Down arrows: who is there, and whether their microphone is on. You come f
 Left and Right arrows: this one quieter, or louder. That is only for you; but when you run the group, it is for everybody.
 Enter, the menu key or Shift+F10: what you can do with them, like muting them for you, or writing to them. When you run the group, you let them speak here, or mute them for everybody.
 
-Microphone and speaker: which ones are used. You can change them while you are here. With headphones, the others do not hear your screen reader."""
+Microphone and speaker: which ones are used. You can change them while you are here. With headphones, the others do not hear your screen reader.
+
+Where very many people listen, you hear everybody about three seconds late, until an admin lets you speak. And when somebody sends with another program, like OBS, you hear only that, and nobody can speak: then there is no button for your microphone, and no list of people."""
 
 HELP_LOGIN = """Sona Telegram, logging in.
 Type your phone number with its country code, like +1 555 123 4567, and press Enter.

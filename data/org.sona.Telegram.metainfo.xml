@@ -39,6 +39,17 @@
     <content_attribute id="social-audio">intense</content_attribute>
   </content_rating>
   <releases>
+    <release version="2.5.0" date="2026-12-26">
+      <description>
+        <p>
+          Live streams with any number of listeners: where very many listen,
+          Telegram sends all voices as one stream, and now you hear that too.
+          You also hear what somebody sends with another program, like OBS.
+          In a channel or group that you run, you can send like that
+          yourself: the program shows the server and the key for it.
+        </p>
+      </description>
+    </release>
     <release version="2.4.0" date="2026-12-26">
       <description>
         <p>
