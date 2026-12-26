@@ -279,6 +279,18 @@ class Run:
         with open(self.errors, "ab") as f:
             return self.start(self.command + list(args), stderr=f)
 
+    def in_background(self, *accounts):
+        """The program starts without its window, as when you log in to the
+        computer. When this is over, it knows the chats of these accounts."""
+        def asked():
+            return [len(self.asked("loadActiveStories", lambda q, n=n: q.get("@account", 1) == n))
+                    for n in accounts or (1,)]
+        before = asked()
+        self.app = self.program("--background")
+        self.wait_for(lambda: self.app.poll() is not None or all(a > b for a, b in zip(asked(), before)),
+                      "it starts in the background")
+        time.sleep(0.5)
+
     def was_logged_in(self, **settings):
         """As if somebody had logged in before, with these settings."""
         base = os.path.join(self.data, "database")
@@ -384,13 +396,18 @@ class Run:
             self.xdo("key", "--clearmodifiers", k)
             self.done()
 
-    def twice(self, key):
-        """Presses a key twice, quickly: some do something else then. (A
-        press before that is forgotten after a second.)"""
-        time.sleep(1.1)
+    def quickly(self, *keys):
+        """These keys right after each other, as somebody types who does not
+        wait for an answer."""
         self.stall()
-        self.xdo("key", "--clearmodifiers", key, key)
+        self.xdo("key", "--clearmodifiers", *keys)
         self.done()
+
+    def twice(self, key):
+        """A key twice, quickly: some do something else then. (A press
+        before that is forgotten after a second.)"""
+        time.sleep(1.1)
+        self.quickly(key, key)
 
     def type(self, text):
         self.stall()
