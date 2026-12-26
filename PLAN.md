@@ -69,7 +69,8 @@ storage, folders, language of translation, passcode lock, several accounts.
 ## Step 6: calls and stories
 
 Voice calls and group voice chats need a library beside TDLib (WebRTC).
-Stories: reading them, and answering.
+Stories: whose there are, looking at them, answering, reacting, and posting a
+photo.
 
 ## Not planned
 
@@ -86,8 +87,11 @@ the window: these open in the browser or need Telegram's own app.
   the window does was compared with the source of TDLib 1.8.72: what counts as
   read, which messages you are told of, topics, comments, deleting. The
   stand-in in tests/ behaves like it, and tests/test_model.py has the rules.
-- Step 6: not started. Calls need tgcalls or ntgcalls beside TDLib.
+- Step 6: stories are there with version 2.1.0. Left out of them: posting
+  videos, Premium's stealth mode, albums of stories, live streams, and
+  posting somebody else's story again. Calls are not started: they need
+  tgcalls or ntgcalls beside TDLib.
 - From Unigram, and not here: recording video messages, drawing on photos,
-  making stickers, themes and other looks, QR code login, stories, calls,
-  several accounts, video chats, gifts and paid things, mini apps, topics
-  of a bot's chat, business tools.
+  making stickers, themes and other looks, QR code login, calls, several
+  accounts, video chats, gifts and paid things, mini apps, topics of a
+  bot's chat, business tools.

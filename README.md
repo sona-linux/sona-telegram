@@ -162,6 +162,30 @@ messages it has, and the last one. Archived chats come first.
   block, clear the history, and more.
 
 
+Stories
+-------
+
+Above your chats, one row says how many chats have stories, and how many
+have new ones. Enter opens the list of them, and Enter on a chat its
+stories, one row for each: what it is, its words, its links, and when it
+was posted. The story you are on counts as seen, and whoever posted it
+can see that.
+
+- Enter: show the photo, or play the sound of the video, and pause it.
+- Typing: your answer. It goes into the box under the stories, and Enter
+  sends it into the chat with them.
+- The menu key: react, open the video in another program, its links,
+  copy or translate the words, send it to somebody, and more.
+- Next, under the stories: the next chat with new ones.
+- New story posts a photo, with a few words, for everybody, your
+  contacts, your close friends, or people you choose. Of your own you
+  can see who has seen them, change the words and who sees them, keep
+  them on your profile, and delete them.
+- Stories you don't want to see can be hidden, in the menu of the chat.
+  Settings, Notifications and sounds, New stories of people: be told of
+  each new one, or not. It is off, as in Telegram's own programs.
+
+
 The messages
 ------------
 
@@ -277,7 +301,9 @@ proxies; chat folders; your devices; stickers; and the keys.
 What it does not have
 ---------------------
 
-- Not yet: calls and voice chats, stories, and several accounts at once.
+- Not yet: calls and voice chats, and several accounts at once.
+- Of stories: a video can't be posted from here, and live streams need
+  one of Telegram's own programs.
 - Not planned: paying for things (Premium, Stars, gifts), and small
   programs inside Telegram ("mini apps"). They need one of Telegram's
   own programs.

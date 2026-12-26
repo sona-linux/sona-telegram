@@ -39,6 +39,15 @@
     <content_attribute id="social-audio">intense</content_attribute>
   </content_rating>
   <releases>
+    <release version="2.1.0" date="2026-12-26">
+      <description>
+        <p>
+          Stories: a row above your chats says who has some. Look at them,
+          with the sound of a video played here, answer and react, and post
+          a photo of your own.
+        </p>
+      </description>
+    </release>
     <release version="2.0.0" date="2026-12-25">
       <description>
         <p>
