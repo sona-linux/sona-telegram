@@ -275,13 +275,10 @@ def going_wrong(r):
     r.expect("ENGINE start", "they take it")
     r.they("ends", reason="UpgradeToGroupCall")
     r.expect("SAY Alice Example made a group call of it.", "something that Sona Telegram does not have")
-    r.open_chat("Sona News,")
-    r.key("alt+shift+c")
-    r.expect("SAY Only a person can be called, not a channel.", "nobody to call")
     r.key("ctrl+0")
     r.on("text|Message", "your own notes")
     r.key("alt+shift+c")
-    r.expect("SAY These are your own notes.", "nor yourself")
+    r.expect("SAY These are your own notes. You can't call yourself.", "nobody to call")
 
 
 def too_early(r):

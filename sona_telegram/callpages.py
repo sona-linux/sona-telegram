@@ -23,6 +23,8 @@ RATINGS = [("5", "Very good"), ("4", "Good"), ("3", "So so"), ("2", "Bad"), ("1"
 class CallPages:
     """Calls (a part of window.Window)."""
 
+    call_shown = None       # the call or voice chat that the row at the top is for
+
     # ----- the row at the top -----
     def call_bar(self):
         bar = self.call_row = Gtk.Box(spacing=8)
@@ -46,6 +48,7 @@ class CallPages:
         part, inside = self.app.going_on(), self.in_call_bar()
         self.update_voice()
         if part is None:
+            self.call_shown = None
             self.call_row.hide()
             if inside:
                 self.focus_right()
@@ -53,13 +56,16 @@ class CallPages:
         now = part.now
         rings = now.state == "ringing"
         self.call_words.set_text(part.row_words(now))
-        self.call_answer.set_visible(rings)
-        self.call_mute.set_visible(not rings)
+        # The new one first: Tab comes to it when the other one goes.
+        for b, on in ((self.call_answer, True), (self.call_mute, False)) if rings else (
+                (self.call_mute, True), (self.call_answer, False)):
+            b.set_visible(on)
         for b, words in ((self.call_mute, part.mute_words(now)), (self.call_end, part.end_words(now)),
                          (self.call_go, "Go to the " + part.what(now))):
             if b.get_label() != words:
                 b.set_label(words)
-        if not self.call_row.get_visible():     # another call: Tab comes to its first button
+        if self.call_shown is not now:          # another one: Tab comes to its first button
+            self.call_shown = now
             self.call_buttons.stop_at(None)
             self.call_buttons.settle()
         self.call_row.show()
@@ -74,10 +80,12 @@ class CallPages:
     def call_key(self, name, ctrl, shift, alt):
         """While there is a call or a voice chat, its keys work everywhere
         in the window: also where the same letter is another button's, or
-        while it is locked."""
-        if self.app.going_on() is None or not alt or ctrl or shift:
+        while it is locked. So do the arrows in the row for it."""
+        if self.app.going_on() is None or ctrl or shift:
             return None
-        return {"y": "answer_call", "n": "end_call", "a": "mute_call"}.get(name.lower())
+        if alt:
+            return {"y": "answer_call", "n": "end_call", "a": "mute_call"}.get(name.lower())
+        return self.in_call_bar() and {"Left": "button_left", "Right": "button_right"}.get(name) or None
 
     def key_answer_call(self):
         call = self.app.calls.now

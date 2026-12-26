@@ -161,7 +161,7 @@ def options(r):
     r.voice("says", USERS, who=BOB, text="Are you there?")
     r.never("SAY Bob", 0.6)
     r.key("alt+d", "shift+Tab")
-    r.expect("FOCUS list item|Bob Example: Are you there?. ", "it is in the list")
+    r.expect("FOCUS list item|Bob Example: Are you there? ", "it is in the list")
     r.key("F10")
     r.choose("End the voice chat for everybody...", key="")
     r.sure("End it")

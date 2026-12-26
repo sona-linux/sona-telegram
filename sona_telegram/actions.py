@@ -95,7 +95,9 @@ class Actions:
                 (self.more_button, m is not None)):
             if b.get_visible() != bool(on):
                 b.set_visible(bool(on))
-        self.call_again_button.set_label(voice[0] if voice else "Call them")
+        words = voice[0] if voice else "Call them"
+        if not self.only_count(self.call_again_button, words):
+            self.call_again_button.set_label(words)
         words = self.opens(m) if m is not None else ""
         self.open_button.set_label({"vote": "Vote", "link": "Open the link", "map": "Show on a map",
                                     "contact": "Write to them", "story": "Show the story"}.get(words, "Open"))

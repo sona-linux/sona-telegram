@@ -223,10 +223,10 @@ class Voice:
         if "SSRC_DUPLICATE" in message or "JOIN_MISSING" in message or error.get("code") in (429, 500):
             self.again(chat)
             return
-        if any(word in message for word in ("FORBIDDEN", "GROUPCALL_INVALID", "finished")):
-            words = "The %s has ended." % self.what(chat)
-        elif "ANONYMOUS" in message:
+        if "ANONYMOUS" in message:
             words = "You are an unknown admin here, so you can only speak as the group."
+        elif any(word in message for word in ("FORBIDDEN", "GROUPCALL_INVALID", "finished")):
+            words = "The %s has ended." % self.what(chat)
         else:
             words = "You can't get into the %s. %s" % (self.what(chat), wording.error_words(error))
         self.end(words)
@@ -321,11 +321,11 @@ class Voice:
         self.now.account.client.request(query, answer)
 
     def mute(self):
-        """Your microphone off, or on again; or, when you may not speak,
-        your hand up, or down."""
+        """Your microphone off, or on again, also while the connection is
+        gone; or, when you may not speak, your hand up, or down."""
         chat = self.now
         me = chat.me()
-        if chat.state != "in" or not me:
+        if chat.state == "joining" or not me:
             self.app.tell("Wait a moment, you are not in yet.")
         elif not chat.may_speak():
             up = not me.get("is_hand_raised")
@@ -440,7 +440,7 @@ class Voice:
         elif bool(old) != bool(p.get("order")):
             self.comes_or_goes(chat, p)
         elif p.get("is_hand_raised") and not old.get("is_hand_raised") and self.told(chat).get("can_be_managed"):
-            self.app.tell("%s wants to speak." % self.name(chat, p))
+            self.app.tell("%s wants to speak." % ("Somebody" if self.app.closed_to_others() else self.name(chat, p)))
         self.count_known(chat)
         self.changed(key)
 
@@ -477,7 +477,7 @@ class Voice:
         """Said a moment later, together with others."""
         if (chat.state != "in" or time.monotonic() < chat.settled or not chat.complete
                 or max(self.told(chat).get("participant_count") or 0, len(chat.people)) > FEW
-                or not self.app.settings["voice_people"]):
+                or not self.app.settings["voice_people"] or self.app.closed_to_others()):
             return
         name = self.name(chat, p)
         now, before = (chat.came, chat.went) if p.get("order") else (chat.went, chat.came)
@@ -507,7 +507,7 @@ class Voice:
         if not words:
             return
         chat.messages = (chat.messages + [(m.get("message_id"), name, m.get("date"), words)])[-KEPT:]
-        if not mine and self.app.settings["voice_messages"]:
+        if not mine and self.app.settings["voice_messages"] and not self.app.closed_to_others():
             self.app.tell("%s: %s" % (name, words))
         self.changed()
 
@@ -567,7 +567,7 @@ class Voice:
         if self.app.window is not None and chat.account.shown():
             self.app.window.voice_known(chat.number)
         if words:
-            GLib.timeout_add(TELL_AFTER, lambda: chat.account.tell(words) and False)
+            GLib.timeout_add(TELL_AFTER, lambda: self.app.tell(words) and False)
 
     def account_gone(self, account):
         """It is logged out: with it goes its voice chat."""

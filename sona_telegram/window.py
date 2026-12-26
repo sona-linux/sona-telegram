@@ -205,9 +205,12 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
             GLib.idle_add(lambda: self.show_side(self.side) and False)
 
     def focus_right(self):
-        """The keyboard to what is on the right side."""
+        """The keyboard to what is on the right side; or to the page that
+        is there instead of the chats, like the one with the passcode."""
         page = self.page()
-        if page == "chat":
+        if page in OUTSIDE:
+            self.focus_in(self.outer.get_visible_child())
+        elif page == "chat":
             self.focus_messages()
         elif page == "media":
             focus_list(self.media_list if visible_rows(self.media_list) else self.kind_list)

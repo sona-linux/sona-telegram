@@ -89,7 +89,7 @@ class VoiceWindow(Stops, Dialogs, Gtk.Window):
             w.set_no_show_all(True)
         self.connect("key-press-event", self.on_key)
         self.connect("delete-event", self.closed)
-        self.connect("set-focus", self.on_focus)
+        self.connect("set-focus", lambda _w, widget: self.is_active() and self.on_focus(self, widget))
         self.connect("notify::is-active", self.on_active)
         self.connect("destroy", self.gone)
         for key in chat.people:
@@ -124,15 +124,22 @@ class VoiceWindow(Stops, Dialogs, Gtk.Window):
         if self.get_title() != voice.title(chat):
             self.set_title(voice.title(chat))
         self.name.set_text(voice.title(chat))
-        self.writing.set_visible(bool(self.told.get("can_send_messages")))
         there = {m[0] for m in chat.messages}
         for row in [r for r in self.messages.list.get_children() if r.key not in there]:
             self.messages.take(row.key)
         for number, name, date, words in chat.messages:
-            row = self.messages.put(number, "%s: %s. %s" % (name, words.rstrip("."), wording.time_words(date)))
+            row = self.messages.put(number, wording.sentences(["%s: %s" % (name, words), wording.time_words(date)]))
         if chat.messages and self.messages.list.get_focus_child() is None:
             self.messages.list.select_row(row)      # you come to the newest one first
-        self.messages.set_visible(bool(chat.messages))
+        # With the window with the chats locked, who is here and what they
+        # write is not for everybody to see.
+        shows = {self.people: True, self.more_button: True, self.messages: bool(chat.messages),
+                 self.writing: bool(self.told.get("can_send_messages"))}
+        locked, focus = voice.app.closed_to_others(), self.get_focus()
+        if locked and focus is not None and any(focus is w or focus.is_ancestor(w) for w in shows):
+            self.mute_button.grab_focus()
+        for w, on in shows.items():
+            w.set_visible(on and not locked)
 
     def show_person(self, key):
         """The row of somebody: made, changed or taken away."""
@@ -216,12 +223,21 @@ class VoiceWindow(Stops, Dialogs, Gtk.Window):
 
     def to_box(self):
         """To the box for a message, and back to the people."""
+        if self.locked():
+            return
         if self.entry.is_focus():
             self.people.focus()
         elif self.writing.get_visible():
             self.entry.grab_focus()
         else:
             self.announce("Nobody can write here now.")
+
+    def locked(self):
+        """Then the lists and the options are not there. Says so."""
+        if self.voice.app.closed_to_others():
+            self.announce("Sona Telegram is locked. Unlock the window with the chats first.")
+            return True
+        return False
 
     # ----- the buttons -----
     def say(self):
@@ -305,7 +321,8 @@ class VoiceWindow(Stops, Dialogs, Gtk.Window):
 
     # ----- the voice chat itself -----
     def more(self):
-        menus.popup(self.more_menu(), self.more_button)
+        if not self.locked():
+            menus.popup(self.more_menu(), self.more_button)
 
     def more_menu(self):
         told, settings = self.told, self.voice.app.settings

@@ -100,14 +100,19 @@ class VoicePages:
         if name and self.voice_start.get_accessible().get_name() != name:
             self.voice_start.get_accessible().set_name(name)
             self.voice_start.set_tooltip_text("%s. Shortcut: %s." % (name, keys.shortcut("call")))
+        if self.tells_of_voice(self.selected_message()):
+            self.update_message_buttons()
         return False
 
     @staticmethod
-    def name_voice_button(b, words, here=True):
-        """How many people are there is not said again and again while you
-        are on the button (here)."""
-        now = b.get_label() or ""
-        if words != now and not (here and b.is_focus() and words and words.split(",")[0] == now.split(",")[0]):
+    def only_count(b, words):
+        """Whether just the number of people on a button is another one.
+        That is not said again and again while you are on it."""
+        return b.is_focus() and bool(words) and words.split(",")[0] == (b.get_label() or "").split(",")[0]
+
+    def name_voice_button(self, b, words, here=True):
+        """here: whether the keyboard, when it is on it, stays there."""
+        if words != (b.get_label() or "") and not (here and self.only_count(b, words)):
             b.set_label(words)
             describe(b, keys.shortcut("call"), "What you can do about it." if " planned for " in words else "")
         b.set_visible(bool(words))
@@ -162,11 +167,16 @@ class VoicePages:
         return self.model.may(chat_id, "can_manage_video_chats") and (
             "Start a %s..." % what, lambda: self.start_voice(chat_id), key)
 
+    @staticmethod
+    def tells_of_voice(m):
+        """The number of the voice chat that a message tells of, or 0."""
+        content = (m or {}).get("content") or {}
+        return content.get("group_call_id") or 0 if "VideoChat" in content.get("@type", "") else 0
+
     def voice_of(self, m):
         """The entry for the voice chat that a message tells of, as long as
         that is there; or nothing."""
-        content = (m or {}).get("content") or {}
-        number = content.get("group_call_id") if "VideoChat" in content.get("@type", "") else 0
+        number = self.tells_of_voice(m)
         return bool(number) and number == self.model.voice_chat(m["chat_id"]) and self.voice_entry(m["chat_id"])
 
     # ----- the way in -----

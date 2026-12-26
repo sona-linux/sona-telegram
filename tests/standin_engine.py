@@ -64,7 +64,7 @@ class Engine:
 
 class Room:
     """You are connected as soon as Telegram has let you in, unless the
-    file says "silence" by then."""
+    file says "silence" by then. "broken": it can't even start."""
     MINE = 4000000001       # the number of your sound
 
     def __init__(self, ready, changed, microphone="", speaker="", clean=True):
@@ -85,6 +85,8 @@ class Room:
 
     def start(self):
         self.log("start " + self.words)
+        if self.lines()[-1:] == ["broken"]:
+            raise ValueError("no such thing")
         self.watch = GLib.timeout_add(50, self.look)
         self.changed("state", "connecting")
         self.ready(self.MINE, PAYLOAD)
@@ -97,7 +99,7 @@ class Room:
             if what == "speaks":
                 who, on = value.split()
                 self.changed(what, (int(who), on == "yes"))
-            elif what != "silence":
+            elif what not in ("silence", "broken", ""):
                 self.changed(what, value)
         return True
 
@@ -119,5 +121,6 @@ class Room:
         self.log("%s: %s" % (what, name or "the usual one"))
 
     def stop(self):
-        GLib.source_remove(self.watch)
+        if self.watch:
+            GLib.source_remove(self.watch)
         self.log("stop")
