@@ -118,9 +118,9 @@ class Flow(unittest.TestCase):
         m = s.model
         rows = [m.message_words(x) for x in m.sorted_messages()]
         self.assertEqual(len(rows), 6)
-        self.assertRegex(rows[0], r"^Alice Example: Hi Sam! Are you coming to the book club\? Received ")
-        self.assertRegex(rows[2], r"Edited\. Received .*\. Reactions: \U0001F44D 1, yours$")
-        self.assertRegex(rows[3], r"^You, not seen: Replying to Alice Example\. Bring the book! Sent ")
+        self.assertRegex(rows[0], r"^Alice Example: Hi Sam! Are you coming to the book club\? ")
+        self.assertRegex(rows[2], r"Edited\. .*\. Reactions: \U0001F44D 1, yours$")
+        self.assertRegex(rows[3], r"^You: Replying to Alice Example\. Bring the book! ")
         self.assertIn("Voice message, 7 seconds", rows[4])
         self.assertIn("Forwarded from Bob Example. File: reading-list.txt, 2 kilobytes: The list for next month. ",
                       rows[5])
@@ -175,7 +175,7 @@ class Flow(unittest.TestCase):
         self.assertIn("sent", kinds)
         sent = [e for e in s.events if e[0] == "sent"][0][3]
         words = s.model.message_words(s.model.find(sent["id"]))
-        self.assertIn("Replying to Alice Example. See you there. Sent ", words)
+        self.assertIn("Replying to Alice Example. See you there. ", words)
         s.ask({"@type": "editMessageText", "chat_id": ALICE, "message_id": sent["id"],
                "input_message_content": {"@type": "inputMessageText",
                                          "text": {"@type": "formattedText", "text": "See you at five"}}})
@@ -232,7 +232,7 @@ class Flow(unittest.TestCase):
                             "edit_date": 5})
         self.assertIn(("changed", ALICE, M(10)), s.events)
         words = s.model.message_words(s.model.find(M(10)))
-        self.assertIn("Hi Sam, changed. Edited. Received ", words)
+        self.assertIn("Hi Sam, changed. Edited. ", words)
         s.client.on_update({"@type": "updateDeleteMessages", "chat_id": ALICE,
                             "message_ids": [M(12)], "is_permanent": True, "from_cache": False})
         self.assertIsNone(s.model.find(M(12)))

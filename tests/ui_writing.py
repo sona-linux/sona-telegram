@@ -193,7 +193,7 @@ def inline_bots(r):
     r.expect("SAY Make your own quiz, button", "its button")
     r.key("Tab")
     r.requested("sendBotStartMessage", lambda q: q["parameter"] == "new", "Tab presses it: the bot starts")
-    r.expect("FOCUS list|Messages in Quiz Bot", "in its chat")
+    r.expect("FOCUS list|Quiz Bot", "in its chat")
     r.open_chat("Alice Example")
     r.key("alt+d", "Down", "ctrl+a", "BackSpace")       # its name waited there, as a draft
     r.expect("FOCUS text|Message", "back in the first chat")

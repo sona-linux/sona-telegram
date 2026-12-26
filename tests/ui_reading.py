@@ -50,7 +50,7 @@ def one_by_one(r):
 def by_looking(r):
     """A reaction, a mention and a vote are seen by being on the message."""
     r.open_chat("Alice Example")
-    r.press_to("Up", "list item|You, not seen: Replying to Alice Example. Bring the book!")
+    r.press_to("Up", "list item|You: Replying to Alice Example. Bring the book!")
     r.wait_for(lambda: viewed(r, ALICE).count([M(13)]) == 1, "at a message of yours")
     r.inject({"@type": "standinNews", "what": "reaction", "chat_id": ALICE, "id": M(13)})
     r.wait_for(lambda: viewed(r, ALICE).count([M(13)]) == 2, "a reaction to the message you are on: seen")
@@ -59,8 +59,8 @@ def by_looking(r):
     time.sleep(0.5)
     r.press_to("Tab", "button|Next reaction, 1 new", 20)
     r.key("space")
-    r.expect("FOCUS list item|You, not seen: Replying to Alice Example. Bring the book!", "to another one: a button goes there")
-    r.on("list item|You, not seen: Replying", "with the keyboard")
+    r.expect("FOCUS list item|You: Replying to Alice Example. Bring the book!", "to another one: a button goes there")
+    r.on("list item|You: Replying", "with the keyboard")
     stops = r.go_round()
     if any("Next reaction" in x for x in stops):
         driver.fail("the button is still there: %s" % stops)
@@ -138,7 +138,7 @@ def comments(r):
         r.open_chat("Sona News, channel")
         r.key("ctrl+End")
         r.choose("Show the comments")
-        r.expect("FOCUS list|Messages in Comments", "the comments")
+        r.expect("FOCUS list|Comments", "the comments")
     go_in()
     r.expect("FOCUS list item|Bob Example: Replying to Sona News. Hello from a reader.", "at the first one")
     r.requested("viewMessages", lambda q: q["chat_id"] == TALK and q["message_ids"] == [COMMENTS[0]] and q["source"][

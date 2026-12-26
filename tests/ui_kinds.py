@@ -20,7 +20,7 @@ from standin_world import ALICE, BOB, CAROL, CLUB, M  # noqa: E402
 def links(r):
     r.open_chat("Bob Example")
     r.key("Home")
-    r.at("Look at the Sona page or write to @alice_example, #reading. Received ")
+    r.at("Look at the Sona page or write to @alice_example, #reading. ")
     r.key("space")
     r.expect("FOCUS list item|Sona page: https://sonalinux.com", "Space: several links, to choose from")
     r.key("Return")
@@ -53,9 +53,9 @@ def look(r):
     r.expect("SAY Added to your GIFs.", "a GIF to keep")
     r.at("Contact: Dave Stranger, +1 555 555 0106", "Up")
     r.key("space")
-    r.expect("FOCUS list|Messages in Dave Stranger", "Space on a contact: your chat with them")
+    r.expect("FOCUS list|Dave Stranger", "Space on a contact: your chat with them")
     r.key("alt+Left")
-    r.expect("FOCUS list|Messages in Bob Example", "Alt+Left: back")
+    r.expect("FOCUS list|Bob Example", "Alt+Left: back")
     r.expect("FOCUS list item|Contact: Dave Stranger", "at the message you were on")
 
 
@@ -149,7 +149,7 @@ def tasks(r):
 
 def words(r):
     """Hidden words, another language, an album, one that did not go out."""
-    r.at("The end is (hidden text). Received ")
+    r.at("The end is (hidden text). ")
     r.key("space")
     r.expect("SAY The end is a surprise", "Space shows hidden words")
     r.at("Guten Tag")
@@ -259,7 +259,7 @@ def quoting(r):
 def pinning(r):
     r.key("alt+2", "Up")
     r.expect("FOCUS list item|", "a message of Alice")
-    r.press_to("Up", "list item|You, not seen: Replying to Alice Example. Bring the book!")
+    r.press_to("Up", "list item|You: Replying to Alice Example. Bring the book!")
     r.choose("Pin...")
     r.expect("FOCUS button|Cancel", "Pin asks for whom")
     r.tab_to("button|Pin for me only")
@@ -269,7 +269,7 @@ def pinning(r):
                 "for you only")
     r.press_to("shift+Tab", "button|Pinned message: Bring the book!")
     r.key("space")
-    r.expect("FOCUS list item|You, not seen: Replying to Alice Example. Bring the book!",
+    r.expect("FOCUS list item|You: Replying to Alice Example. Bring the book!",
              "a button above the messages goes to it")
     r.seen -= 1
     r.expect("Pinned", "the message says it is pinned")

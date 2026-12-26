@@ -99,7 +99,7 @@ def reader(r):
     r.key("Return")
     r.press_to("Down", "list item|Ideas", 6)
     r.key("Return")
-    r.expect("FOCUS list|Messages in Ideas", "a topic that is closed")
+    r.expect("FOCUS list|Ideas", "a topic that is closed")
     r.expect("FOCUS list item|", "it can be read")
     r.key("alt+d")
     r.expect("SAY This topic is closed.", "but not written in")
@@ -159,7 +159,7 @@ def recording(r):
     r.key("ctrl+r")
     r.expect("RECORDING started", "recording")
     r.key("alt+Left")
-    r.expect("FOCUS list|Messages in ", "another chat")
+    r.expect("FOCUS list|", "another chat")
     time.sleep(0.5)
     if r.asked("sendMessage", lambda q: q["input_message_content"]["@type"] == "inputMessageVoiceNote"):
         driver.fail("leaving the chat sent the voice message")

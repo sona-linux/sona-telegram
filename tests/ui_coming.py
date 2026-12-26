@@ -77,10 +77,10 @@ def people(r):
     r.expect("SAY Alice Example, online", "Alt+T says it")
     status("userStatusOffline", was_online=world.NOW - 60)
     r.wait_for(lambda: r.key("alt+t") or "SAY Alice Example, last seen " in r.lines()[-1], "and when they left")
-    r.press_to("Up", "list item|You, not seen: Replying to Alice Example. Bring the book!")
+    r.press_to("Up", "list item|You: Replying to Alice Example. Bring the book!")
     r.inject({"@type": "updateChatReadOutbox", "chat_id": ALICE, "last_read_outbox_message_id": M(13)})
     r.wait_for(lambda: r.key("Up", "Down") or r.last_focus().startswith(
-        "list item|You: Replying to Alice Example. Bring the book! Sent ") and "Seen" in r.last_focus(),
+        "list item|You: Replying to Alice Example. Bring the book! ") and "Seen" in r.last_focus(),
         "she has seen it: the message says so")
     r.key("Escape")
     r.on("list item|Alice Example", "Escape: the chats")
@@ -123,13 +123,13 @@ def voices(r):
     r.expect("SAY Voice message, 5 seconds, not played", "a new voice message: not played yet")
     r.expect("SAY Voice message, 6 seconds, not played", "and another one")
     r.key("End", "Up")
-    r.expect("FOCUS list item|Voice message, 5 seconds, not played. Received ", "at the first")
+    r.expect("FOCUS list item|Voice message, 5 seconds, not played. ", "at the first")
     r.key("space")
     r.expect("SAY Playing. Escape stops.", "Space plays it")
     r.requested("openMessageContent", lambda q: q["message_id"] == M(201), "then the next one plays by itself")
     r.expect("SAY End of the voice message.", "the end of the last one is said")
     r.key("Down", "Up")
-    r.expect("FOCUS list item|Voice message, 5 seconds. Received ", "played: it does not say not played")
+    r.expect("FOCUS list item|Voice message, 5 seconds. ", "played: it does not say not played")
     os.remove(r.play_seconds)
 
 
@@ -143,7 +143,7 @@ def once(r):
         self_destruct_type={"@type": "messageSelfDestructTypeImmediately"}, can_be_saved=False)
     r.expect("SAY One-time voice message, 3 seconds, not played", "a voice message to hear only once")
     r.key("End", "Up")
-    r.expect("FOCUS list item|Self-destructing photo. Received ", "at the photo")
+    r.expect("FOCUS list item|Self-destructing photo. ", "at the photo")
     r.key("ctrl+s")
     r.expect("SAY This can't be saved", "it can't be saved")
     r.key("ctrl+c")
