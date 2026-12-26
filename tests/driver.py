@@ -104,6 +104,8 @@ class Run:
         self.inject_file = os.path.join(self.tmp, "inject.json")
         self.seen = 0
         self.app = None
+        self.title = "Sona Telegram"    # of the window
+        self.whose = 1                  # the account that what comes from Telegram is for
 
     # ----- a place of its own -----
     def environment(self):
@@ -279,6 +281,12 @@ class Run:
             with open(os.path.join(self.config, "settings.json"), "w") as f:
                 json.dump(settings, f)
 
+    def another_login(self, number):
+        """As if you had logged in to one more account before."""
+        base = os.path.join(self.data, "accounts", str(number), "database")
+        os.makedirs(base, mode=0o700)
+        open(os.path.join(base, "standin-logged-in"), "w").close()
+
     def open(self, *args, **settings):
         """The program, logged in, at the list of chats."""
         self.setup()
@@ -323,7 +331,8 @@ class Run:
         return subprocess.run(["xdotool"] + list(args), env=self.env, check=False,
                               capture_output=True, text=True).stdout.strip()
 
-    def focus(self, title="^Sona Telegram$"):
+    def focus(self, title=""):
+        title = title or "^%s$" % self.title
         deadline = time.time() + TIMEOUT
         while time.time() < deadline:
             ids = self.xdo("search", "--onlyvisible", "--name", title).split()
@@ -435,7 +444,7 @@ class Run:
 
     def inject(self, obj):
         with open(self.inject_file, "a", encoding="utf-8") as f:
-            f.write(json.dumps(obj) + "\n")
+            f.write(json.dumps(dict({"@account": self.whose}, **obj)) + "\n")
 
     # ----- Telegram's side -----
     def new(self, chat_id, number, words, sender=world.ALICE, **more):
@@ -480,11 +489,12 @@ class Run:
     def last_focus(self):
         return next((x[6:] for x in reversed(self.lines()) if x.startswith("FOCUS ")), "")
 
-    def on(self, name, what, window="Sona Telegram"):
+    def on(self, name, what, window=""):
         """The keyboard is on name now, however it got there."""
         deadline = time.time() + TIMEOUT
         while time.time() < deadline:
-            if self.last_focus().startswith(name) and self.xdo("getwindowfocus", "getwindowname") == window:
+            if self.last_focus().startswith(name) and self.xdo("getwindowfocus", "getwindowname") == (
+                    window or self.title):
                 print("ok: " + what)
                 self.seen = len(self.lines())
                 return
@@ -505,7 +515,13 @@ class Run:
                 print("ok:", what or "%s reaches %s" % (key, name))
                 self.seen = len(self.lines())
                 return
+            before = len(self.lines())
             self.key(key)
+            # A busy computer is slow to answer: a second press then would
+            # go one too far.
+            late = time.time() + 0.5
+            while len(self.lines()) == before and time.time() < late:
+                time.sleep(0.02)
         print("\n".join(self.lines()[-30:]), file=sys.stderr)
         fail("%s never reached %r, the keyboard is on %r" % (key, name, self.last_focus()))
 

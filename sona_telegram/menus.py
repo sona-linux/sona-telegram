@@ -15,7 +15,7 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, Gtk  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 from . import notices  # noqa: E402
 
@@ -48,18 +48,39 @@ def build(entries):
     for entry in clean(entries):
         menu.append(item_of(entry))
     menu.show_all()
+    known_to_readers(menu)
     return menu
+
+
+def known_to_readers(menu):
+    """GTK makes what a screen reader sees of a menu only when it is asked
+    for, and what was chosen before that is never told: the menu opened in
+    silence, and its next entry was not read either (Orca on Fedora). The
+    tests' log is written from what a screen reader is told, for that."""
+    last = []
+
+    def told(_accessible):
+        item = menu.get_selected_item()     # also told when the one before it is left
+        if item is not None and last != [item]:
+            last[:] = [item]
+            notices.test_log("FOCUS", "menu item|" + words_of(item))
+    for item in menu.get_children():
+        item.get_accessible()
+    menu.get_accessible().connect("selection-changed", told)
+
+
+def words_of(item):
+    return getattr(item, "words", None) or item.get_accessible().get_name() or ""
 
 
 def extend(menu, entries):
     """Entries more for a menu that GTK made (the one of a text box)."""
-    for item in menu.get_children():
-        item.connect("select", lambda i: notices.test_log("FOCUS", "menu item|" + i.get_label().replace("_", "")))
     menu.connect("hide", lambda _m: notices.test_log("MENU", "closed"))
     for entry in entries:
         item = item_of(entry)
         item.show_all()
         menu.append(item)
+    known_to_readers(menu)
 
 
 def item_of(entry):
@@ -96,7 +117,7 @@ def item_of(entry):
             item.get_accessible().set_name(words)
             item.get_accessible().set_description("Shortcut: %s." % key)
             words += "|" + key
-    item.connect("select", lambda _i: notices.test_log("FOCUS", "menu item|" + words))
+    item.words = words
     return item
 
 
@@ -107,15 +128,21 @@ def popup(entries, widget, event=None):
     if not menu.get_children():
         return None
     menu.attach_to_widget(widget, None)
-    menu.connect("hide", lambda m: notices.test_log("MENU", "closed"))
-    # Kept until it closes: nothing else holds it.
-    widget.open_menu = menu
+    menu.connect("hide", closed)
     if event is not None and event.type == Gdk.EventType.BUTTON_PRESS:
         menu.popup_at_pointer(event)
     else:
         menu.popup_at_widget(widget, Gdk.Gravity.SOUTH_WEST, Gdk.Gravity.NORTH_WEST, Gtk.get_current_event())
         menu.select_first(False)
     return menu
+
+
+def closed(menu):
+    """Each menu is made anew, and GTK keeps what is attached to a widget:
+    without this, all that were ever open would stay. Not at once, for
+    what was chosen in it is only done after it has closed."""
+    notices.test_log("MENU", "closed")
+    GLib.idle_add(menu.destroy)
 
 
 def on_menu_key(widget, entries):

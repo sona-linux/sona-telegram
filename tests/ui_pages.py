@@ -59,7 +59,11 @@ def downloads(r):
 def storage(r):
     r.settings_page("Data and storage")
     r.tab_to("toggle button|Keep files that you don't open for")
-    r.key("space", "Down", "Return")
+    r.key("space")
+    r.expect("FOCUS menu item|", "the list of the choices, at the one of now")
+    r.key("Down")
+    r.expect("FOCUS menu item|", "the next choice")
+    r.key("Return")
     r.requested("setOption", lambda q: q["name"] == "use_storage_optimizer" and q["value"]["value"], "how long files stay")
     r.expect("SAY Saved.", "said")
     for name in ("storage_max_files_size", "storage_max_file_count"):

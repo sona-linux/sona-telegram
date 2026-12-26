@@ -240,8 +240,10 @@ class SharedScreens:
 
     def screens_clear(self):
         self.media = None
-        self.media_chat = 0
+        self.media_chat = self.counting = 0
         self.info_chat = 0
+        self.info_gen += 1
+        self.info_loading = self.members_loading = False
         for lst in (self.kind_list, self.media_list, self.member_list):
             for row in lst.get_children():
                 lst.remove(row)
@@ -953,7 +955,7 @@ class SharedScreens:
             names = (user.get("usernames") or {}).get("active_usernames") or []
             born = SettingsPages.birthday_words(result.get("birthdate") or {})
             extra = ["Username: " + ", ".join("@" + n for n in names) if names else "",
-                     "Phone: " + wording.phone_words(phone, self.app.client.td.execute) if phone else "",
+                     "Phone: " + wording.phone_words(phone, self.app.client.execute) if phone else "",
                      "Birthday: " + born if born else "",
                      "" if self.model.is_bot(chat_id) else wording.big(wording.status_words(user.get("status"))),
                      "Blocked" if (self.model.chats.get(chat_id) or {}).get("block_list") else ""]

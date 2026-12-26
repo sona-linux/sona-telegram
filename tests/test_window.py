@@ -28,7 +28,8 @@ class Away(unittest.TestCase):
         settings = dict({"lock_after": 5, "passcode": "a hash"}, **more.pop("settings", {}))
         w = SimpleNamespace(
             app=SimpleNamespace(settings=settings, player=SimpleNamespace(playing=more.pop("playing", False)),
-                                recorder=SimpleNamespace(recording=more.pop("recording", False))),
+                                recorder=SimpleNamespace(recording=more.pop("recording", False)),
+                                account=SimpleNamespace(adding=more.pop("adding", False))),
             locked=more.pop("locked", False), last_used=time.monotonic() - minutes * 60,
             outer=SimpleNamespace(get_visible_child_name=lambda page=more.pop("page", "main"): page),
             lock=lambda: locked.append(True))
@@ -51,6 +52,10 @@ class Away(unittest.TestCase):
         self.assertFalse(self.away(600, dialog=object()))
         self.assertFalse(self.away(600, page="login"))
         self.assertFalse(self.away(600, locked=True))
+
+    def test_also_on_the_login_page_of_one_more_account(self):
+        # Escape there goes back to your chats.
+        self.assertTrue(self.away(600, page="login", adding=True))
 
 
 @unittest.skipUnless(HAVE, "GTK is not here")

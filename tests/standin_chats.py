@@ -6,7 +6,7 @@ import json
 import time
 
 import standin_world as world
-from standin_world import CLUB, DAVE, ME, NOW
+from standin_world import ALICE, BOB, CLUB, DAVE, ME, NOW
 
 MAIN, ARCHIVE = "main", "archive"
 PAGE = 20           # at most this many found messages at a time
@@ -42,6 +42,20 @@ class Chats:
         self.main_place = 0     # where "All chats" stands among the folders
         self.basic_groups = world.basic_groups()
         self.supergroups = world.supergroups()
+
+    def other_chats(self):
+        """Those of another account of yours: Alice, whose messages have the
+        same numbers there, but say something else, and Bob."""
+        self.place = {ALICE: MAIN, BOB: MAIN}
+        self.pins, self.folders = {MAIN: [], ARCHIVE: []}, {}
+        self.messages = {
+            ALICE: [world.msg(world.M(12), ALICE, ALICE, world.plain("Is the report ready?"), 30),
+                    world.msg(world.M(13), ALICE, ME, world.plain("Nearly."), 20, True),
+                    world.msg(world.M(14), ALICE, ALICE, world.plain("Send it to me, please"), 10)],
+            BOB: [world.msg(world.M(20), BOB, BOB, world.plain("Lunch at one?"), 200)]}
+        self.chats[ALICE].update(unread_count=1, last_read_inbox_message_id=world.M(13))
+        self.chats[BOB].update(unread_count=0, last_read_inbox_message_id=world.M(20),
+                               notification_settings=world.notify())
 
     def ready_chats(self):
         self.after("updateChatFolders", chat_folders=self.folder_infos(), main_chat_list_position=self.main_place)

@@ -223,7 +223,7 @@ class ChatList:
             for chat_id in self.model.listed(key):
                 self.update_chat(chat_id)
             self.chat_list.invalidate_sort()
-            self.app.load_list(key)
+            self.app.account.load_list(key)
         name = "Archived chats" if key == ARCHIVE else dict(self.model.lists()).get(key, "Chats")
         self.chat_list.get_accessible().set_name("Chats" if key == MAIN else name)
         if key in self.folder_tabs.tabs:

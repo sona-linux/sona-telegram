@@ -83,11 +83,12 @@ class Playing:
                 self.announce("The %s can't be played: GStreamer is missing." % what)
         self.with_file(m, play)
 
-    def was_opened(self, m):
+    def was_opened(self, m, account=None):
         """Telegram hears it, and who sent it can see it. (A story has no
         number here: that you saw it was told already.)"""
         if m["id"]:
-            self.app.client.request({"@type": "openMessageContent", "chat_id": m["chat_id"], "message_id": m["id"]})
+            (account or self.app.account).client.request({
+                "@type": "openMessageContent", "chat_id": m["chat_id"], "message_id": m["id"]})
 
     def plays_now(self, m):
         """Whether this message, or story, is the one that plays, or is
@@ -201,7 +202,9 @@ class Playing:
             self.announce(wording.duration_words(self.app.player.jump(by)))
 
     # ----- the file of a message -----
-    def with_file(self, m, then):
+    def with_file(self, m, then, stays=False):
+        """then(path, name) when the file is here. stays: also when you have
+        gone to another of your accounts meanwhile."""
         f, name = attachment(m)
         if not f:
             self.announce("This message has no attachment.")
@@ -212,10 +215,12 @@ class Playing:
             return
         size = f.get("size") or f.get("expected_size") or 0
         self.announce("Downloading%s." % (", " + wording.size_words(size) if size > 5e6 else ""))
-        self.watch_download(f.get("id"), size)
+        account, number = self.app.account, f.get("id")
+        if size > 5e6:
+            self.watch_download(account, number, size, stays)
 
         def answer(result):
-            self.downloading.pop(f.get("id"), None)
+            self.downloading.pop((account, number), None)
             if result.get("@type") == "error":
                 self.announce("It could not be downloaded. " + wording.error_words(result))
                 return
@@ -224,25 +229,26 @@ class Playing:
                 then(path, name)
             else:
                 self.announce("It could not be downloaded.")
-        self.app.client.request({"@type": "downloadFile", "file_id": f.get("id"), "priority": 16,
-                                 "offset": 0, "limit": 0, "synchronous": True}, answer)
+        (account.client if stays else self.app.client).request({
+            "@type": "downloadFile", "file_id": number, "priority": 16, "offset": 0, "limit": 0, "synchronous": True},
+            answer)
 
-    def watch_download(self, file_id, size):
+    def watch_download(self, account, number, size, stays):
         """Says how far a large download is, now and then."""
-        self.downloading[file_id] = [size, 0]
+        key = account, number
+        self.downloading[key] = 0           # as many percent were told
 
         def tell():
-            going = self.downloading.get(file_id)
-            if going is None:
+            if account not in self.app.accounts or not stays and account is not self.app.account:
+                self.downloading.pop(key, None)
+            if key not in self.downloading:
                 return False
-            now = self.model.files.get(file_id) or {}
-            got = (now.get("local") or {}).get("downloaded_size", 0)
-            if size and got * 100 // size > going[1]:
-                going[1] = got * 100 // size
-                self.announce("%d percent downloaded." % going[1])
+            got = ((account.model.files.get(number) or {}).get("local") or {}).get("downloaded_size", 0) * 100 // size
+            if got > self.downloading[key]:
+                self.downloading[key] = got
+                self.announce("%d percent downloaded." % got)
             return True
-        if size > 5e6:
-            GLib.timeout_add_seconds(10, tell)
+        GLib.timeout_add_seconds(10, tell)
 
     def key_open_attachment(self):
         """The Open button: of a video, that shows its picture too."""
@@ -251,6 +257,8 @@ class Playing:
             (self.open_attachment if can_play(m) else self.open_message)(m)
 
     def open_attachment(self, m):
+        account = self.app.account
+
         def opened(path, name):
             notices.test_log("OPEN", name)
             if notices.start(["xdg-open", path]):
@@ -262,7 +270,7 @@ class Playing:
                 self.announce("There is no program to open it.")
 
         def tell():
-            self.was_opened(m)
+            self.was_opened(m, account)
             return False
         self.with_file(m, opened)
 
@@ -296,4 +304,4 @@ class Playing:
             notices.test_log("SAVED", target)
             self.app.downloads.add(target)
             self.announce("Saved in %s as %s." % (os.path.basename(folder) or folder, os.path.basename(target)))
-        self.with_file(m, save)
+        self.with_file(m, save, stays=True)

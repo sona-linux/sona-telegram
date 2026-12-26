@@ -4,7 +4,7 @@ with Orca, by keyboard, and what is heard written down.
 
     python3 tools/test-fedora-speech.py --rpm sona-telegram-2.0.0-1.noarch.rpm
                                         [--release 45] [--iso FILE] [--keep]
-                                        [--parts login,chats,pages,away]
+                                        [--parts login,chats,pages,away,accounts]
 
 To listen again and again without starting the machine every time:
 
@@ -23,7 +23,7 @@ Nothing appears on this computer's screen, and nothing sounds. Then:
   4. The same with the stand-in Telegram (tests/standin_td.py): logging
      in, the chats, reading and writing messages, a new message, menus,
      folders, the search, the settings, closing the window and hearing a
-     message after that.
+     message after that, and a second account.
 
 At every step the keys are typed on the machine's own keyboard, its sound
 card is recorded (QEMU's wavcapture), and whisper turns the recording into
@@ -455,7 +455,7 @@ class MadeUp:
             "XDG_DATA_HOME=/home/liveuser/%s-data" % name, "XDG_CONFIG_HOME=/home/liveuser/%s-config" % name,
             "XDG_STATE_HOME=/home/liveuser/%s-state" % name, "WAYLAND_DISPLAY=wayland-0"))
         if not keep:
-            m.run("pkill -u liveuser -f sona_telegram; sleep 2; rm -rf /home/liveuser/%s-*" % name, check=False)
+            m.run("pkill -u liveuser -f 'sona_telegram|bin/sona-telegram|standin_td'; sleep 2; rm -rf /home/liveuser/%s-*" % name, check=False)
 
     def launch(self):
         self.m.run(self.m.person("systemd-run --user --quiet --collect %s sona-telegram" % self.environment))
@@ -470,9 +470,9 @@ class MadeUp:
     def log(self):
         self.m.run("tail -60 %s 2>/dev/null" % self.said, check=False)
 
-    def log_in(self):
+    def log_in(self, number="+15555550100"):
         """Without listening."""
-        for words, pause in (("+15555550100", 2), ("12345", 2), ("banana", 3)):
+        for words, pause in ((number, 2), ("12345", 2), ("banana", 3)):
             self.m.type(words)
             self.m.key("Return")
             time.sleep(pause)
@@ -535,8 +535,8 @@ def pages(m, w, version):
     m.key("Escape")
     time.sleep(3)
     w.step("Control+comma: the settings", lambda: m.key("ctrl+comma"), [("profile", "settings")])
-    w.step("Down, and Enter: a page of them", lambda: (m.key("Down"), time.sleep(2), m.key("Return")),
-           [("reading and playing",)])
+    w.step("Down, Down, and Enter: a page of them", lambda: (m.key("Down"), m.key("Down"), time.sleep(2),
+                                                              m.key("Return")), [("reading and playing",)])
     w.step("Tab: what is next on it", lambda: m.key("Tab"), [("who sent", "sender", "sent each")])
     w.step("Escape: back in the settings", lambda: m.key("Escape"), [("reading and playing", "reading")])
     m.key("Escape")
@@ -545,6 +545,39 @@ def pages(m, w, version):
            [("about", "info", "private chat", "group")])
     m.key("Escape")
     time.sleep(2)
+    p.log()
+
+
+def accounts(m, w, version):
+    """One more account, and from one to the other."""
+    p = MadeUp(m, version, "accounts")
+    p.launch()
+    p.log_in()
+    w.step("F10: the main menu, and its first entry", lambda: m.key("F10"), ["menu", ("profile", "file")])
+    w.step("Down: it can add an account", lambda: m.key("Down"), ["account"])
+    w.step("Enter: a login page for it", lambda: m.key("Return"), [("phone number",)])
+    w.step("Tab, Tab: the way back to the one that you have", lambda: (m.key("Tab"), time.sleep(1), m.key("Tab")),
+           [("to sam", "back to")])
+    m.key("shift+Tab")
+    m.key("shift+Tab")
+    time.sleep(2)
+    p.log_in("+15555550202")
+    time.sleep(3)
+    w.step("Control+Shift+1: the first account, by name", lambda: m.key("ctrl+shift+1"),
+           [("sam tester", "tester"), ("book club",)])
+    w.step("Control+Shift+2: the second", lambda: m.key("ctrl+shift+2"), [("sam work", "work"), ("alice",)])
+    w.step("a new message of the first one: whose it is",
+           lambda: p.inject(**{"@type": "standinNewMessage", "chat_id": 2, "id": 2000 << 20, "sender": 2,
+                               "text": "The train is late"}),
+           [("for sam tester", "sam tester", "tester"), ("train is late", "train")])
+    w.step("F10: the main menu; Down, Down: the accounts in it",
+           lambda: (m.key("F10"), time.sleep(2), m.key("Down"), time.sleep(3), m.key("Down")),
+           [("sam tester", "tester"), ("unread", "red chat"), ("sam work", "work")])
+    m.key("Escape")
+    time.sleep(2)
+    w.step("the settings, Accounts", lambda: (m.key("ctrl+comma"), time.sleep(2), m.key("Down"), time.sleep(1),
+                                              m.key("Return")), [("accounts",), ("sam tester", "tester")])
+    m.key("ctrl+q")
     p.log()
 
 
@@ -562,7 +595,8 @@ def away(m, w, version):
     p.log()
 
 
-PARTS = {"orca": orca_on, "first": first_start, "login": login, "chats": chats, "pages": pages, "away": away}
+PARTS = {"orca": orca_on, "first": first_start, "login": login, "chats": chats, "pages": pages, "away": away,
+         "accounts": accounts}
 
 
 def prepare(m, rpm):

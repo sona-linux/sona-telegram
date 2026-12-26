@@ -100,6 +100,25 @@ plain words. A code can also be sent again, and a new password can be
 made with a code from your recovery email.
 
 
+Several accounts
+----------------
+
+You can be logged in to more than one account, with a phone number for
+each: three, and one more for each that has Premium, as in Telegram's
+own programs. In the main menu (F10), Add an account opens the login
+page. Escape goes back to the account that you have.
+
+The window shows one account at a time, and its title says whose it is.
+The main menu lists them all, with how many chats have new messages in
+each; Enter on one goes to it. Control+Shift+1 is the first account,
+Control+Shift+2 the second, and so on.
+
+New messages of the others are said too, with the name of the account
+first: "For Sam Work. Message from Alice: ...". Settings, Accounts, has a
+box to be told only those of the account that you see. There you can
+also log out of one, and the others stay.
+
+
 The window
 ----------
 
@@ -138,6 +157,7 @@ Keys everywhere
   Control+Tab: the chat you were in before.
 - Control+1 to Control+8: a chat folder. Control+9: the archive.
   Control+0: Saved Messages.
+- Control+Shift+1 to Control+Shift+6: another of your accounts.
 - Alt+Left and Alt+Right: back to where you were, and forward again.
 - Alt+P: pause what plays, and go on. Alt+S: faster. Alt+E: stop it.
 - Control+comma: the settings. Control+J: your downloads. Control+L:
@@ -291,17 +311,18 @@ numbers Telegram counts.
 Settings
 --------
 
-Control+comma. Your profile; reading and playing (what is read by
-itself, how messages say who sent them, the speed of voice messages, the
-language to translate to); notifications; privacy, blocked people, the
-two-step password, a passcode for this window; storage, downloads and
-proxies; chat folders; your devices; stickers; and the keys.
+Control+comma. Your profile; your accounts; reading and playing (what is
+read by itself, how messages say who sent them, the speed of voice
+messages, the language to translate to); notifications; privacy, blocked
+people, the two-step password, a passcode for this window; storage,
+downloads and proxies; chat folders; your devices; stickers; and the
+keys.
 
 
 What it does not have
 ---------------------
 
-- Not yet: calls and voice chats, and several accounts at once.
+- Not yet: calls and voice chats.
 - Of stories: a video can't be posted from here, and live streams need
   one of Telegram's own programs.
 - Not planned: paying for things (Premium, Stars, gifts), and small
@@ -340,7 +361,9 @@ Privacy
 -------
 
 - TDLib's database (your login and your chats) is in
-  ~/.local/share/sona-telegram, which only you can read (mode 700).
+  ~/.local/share/sona-telegram, which only you can read (mode 700). More
+  accounts have folders of their own in it, under accounts. When you log
+  out of one, its folder is deleted.
 - Nothing is logged with message text. TDLib's own log is off, unless
   SONA_TELEGRAM_DEBUG is set.
 - Settings are in ~/.config/sona-telegram/settings.json; where you were

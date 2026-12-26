@@ -8,6 +8,8 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Atk", "1.0")
 from gi.repository import Atk, Gtk  # noqa: E402
 
+from . import menus  # noqa: E402
+
 
 def label(text, mnemonic=False, wrap=True):
     lab = Gtk.Label.new_with_mnemonic(text) if mnemonic else Gtk.Label(label=text)
@@ -168,7 +170,7 @@ def take_row(listbox, row):
 def choice_box(name, choices, active):
     """A box to choose one of a few things from. The keyboard really
     lands on a button inside it, which GTK leaves without a name: it
-    gets the box's name and what is chosen."""
+    gets the box's name and what is chosen. Its list is a menu."""
     combo = Gtk.ComboBoxText()
     for key, words in choices:
         combo.append(key, words)
@@ -188,6 +190,7 @@ def choice_box(name, choices, active):
             b.get_accessible().set_name("%s: %s" % (name, combo.get_active_text() or "nothing chosen"))
     combo.connect("changed", named)
     named()
+    menus.known_to_readers(combo.get_popup_accessible().get_widget())
     return combo
 
 

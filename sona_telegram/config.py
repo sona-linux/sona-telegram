@@ -23,6 +23,7 @@ import hmac
 import json
 import os
 import re
+import shutil
 import ssl
 import urllib.error
 import urllib.parse
@@ -46,9 +47,59 @@ def data_dir():
     return os.path.join(base, "sona-telegram")
 
 
+def account_dir(number):
+    """TDLib's folder of an account. The first one's is the program's own,
+    as it was before there could be several."""
+    return data_dir() if number == 1 else os.path.join(data_dir(), "accounts", str(number))
+
+
+def has_login(number):
+    """Whether TDLib has something of an account here."""
+    try:
+        return bool(os.listdir(os.path.join(account_dir(number), "database")))
+    except OSError:
+        return False
+
+
+def accounts_here():
+    """The numbers of the accounts that have a login on this computer."""
+    try:
+        more = [int(name) for name in os.listdir(os.path.join(data_dir(), "accounts"))
+                if re.fullmatch(r"[2-9]|[1-9][0-9]", name)]
+    except OSError:
+        more = []
+    return [number for number in [1] + sorted(more) if has_login(number)]
+
+
+def free_number(used):
+    """A number for one more account, that nothing is there of yet."""
+    number = 1
+    while number in used or has_login(number) or number != 1 and os.path.exists(account_dir(number)):
+        number += 1
+    return number
+
+
+def remove_account(number):
+    """What is left of an account that is logged out: nothing. (TDLib has
+    deleted its own files by then.)"""
+    for name in ("database", "files"):
+        shutil.rmtree(os.path.join(account_dir(number), name), ignore_errors=True)
+    if number != 1:
+        shutil.rmtree(account_dir(number), ignore_errors=True)
+    try:
+        os.remove(positions_path(number))
+    except OSError:
+        pass
+
+
 def state_dir():
     base = os.environ.get("XDG_STATE_HOME") or home(".local", "state")
     return os.path.join(base, "sona-telegram")
+
+
+def positions_path(number=1):
+    """Where you were in the chats of an account."""
+    return os.path.join(state_dir(), "positions.json" if number == 1 else "positions-%d.json" % number)
 
 
 def cache_dir():
@@ -292,7 +343,9 @@ DEFAULTS = {
     "speed": 1.0,               # of voice messages
     "translate_to": "",         # a language code; empty: this computer's
     "recent_emoji": "",         # the emoji you used last, spaces between
-    "asked_to_join": [],        # groups whose admins have to let you in: [number, name, when]
+    "asked_to_join": [],        # groups whose admins have to let you in: [number, name, when, account]
+    "account": 1,               # the number of the one that the window showed last
+    "all_accounts": True,       # notices of all accounts, or only of the one that is shown
     "passcode": "",             # its hash (passcode_hash), when there is one
     "lock_after": 0,            # minutes away until it locks by itself; 0: never
 }
@@ -353,8 +406,9 @@ class Settings:
         return self.values[key]
 
     def __setitem__(self, key, value):
-        self.values[key] = value
-        self.save()
+        if value != self.values[key]:
+            self.values[key] = value
+            self.save()
 
     def save(self):
         write_json(self.path, self.values)
@@ -401,7 +455,7 @@ class Positions:
     """Where you were in each chat: message numbers only, never text."""
 
     def __init__(self, path=None):
-        self.path = path or os.path.join(state_dir(), "positions.json")
+        self.path = path or positions_path()
         try:
             with open(self.path, encoding="utf-8") as f:
                 self.values = {str(k): int(v) for k, v in json.load(f).items()}

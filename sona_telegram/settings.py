@@ -23,7 +23,8 @@ from .playing import SPEEDS  # noqa: E402
 from .widgets import TextRow, scrolled  # noqa: E402
 
 PAGES = [
-    ("profile", "My profile"), ("reading", "Reading and playing"), ("notifications", "Notifications and sounds"),
+    ("profile", "My profile"), ("accounts", "Accounts"), ("reading", "Reading and playing"),
+    ("notifications", "Notifications and sounds"),
     ("privacy", "Privacy and security"), ("data", "Data and storage"), ("folders", "Chat folders"),
     ("devices", "Devices"), ("stickers", "Stickers"), ("keys", "Keys"), ("about", "About Sona Telegram"),
     ("logout", "Log out"),
@@ -130,7 +131,7 @@ class SettingsPages:
     def open_settings(self, name):
         """One page of the settings."""
         self.settings_row(name)
-        {"profile": self.profile_settings, "reading": self.reading_settings,
+        {"profile": self.profile_settings, "accounts": self.accounts_settings, "reading": self.reading_settings,
          "notifications": self.notification_settings, "privacy": self.privacy_settings,
          "data": self.data_settings, "folders": self.folder_settings, "devices": self.device_settings,
          "stickers": self.sticker_settings, "keys": self.key_help, "about": self.about,
@@ -156,7 +157,7 @@ class SettingsPages:
                 u = self.model.users.get(me) or {}
                 names = (u.get("usernames") or {}).get("editable_username") or ""
                 born = full.get("birthdate") or {}
-                phone = wording.phone_words(u.get("phone_number"), self.app.client.td.execute)
+                phone = wording.phone_words(u.get("phone_number"), self.app.client.execute)
                 about = wording.text_of(full.get("bio"))
                 self.add_button(box, "Name: %s..." % self.model.my_name(), lambda: self.my_name(u))
                 self.add_button(box, "Username: %s..." % ("@" + names if names else "none"),
@@ -264,7 +265,7 @@ class SettingsPages:
 
         def sent(info):
             code = self.ask_text("Another phone number", "Code", ok="_Save",
-                                 about=wording.code_type_words(info, self.app.client.td.execute))
+                                 about=wording.code_type_words(info, self.app.client.execute))
             if code and code.strip():
                 self.ask({"@type": "checkPhoneNumberCode", "code": code.strip()}, self.profile_again,
                          done="Your account has the new number.")
@@ -1081,11 +1082,16 @@ class SettingsPages:
         self.ask({"@type": "getChatsForChatFolderInviteLink", "chat_folder_id": number}, got)
 
     # ----- logging out -----
-    def log_out(self):
-        if (self.model.auth or {}).get("@type") != "authorizationStateReady":
+    def log_out(self, account=None):
+        """This account, or another one of yours."""
+        account = account or self.app.account
+        if not account.ready():
             self.announce("You are not logged in.")
             return
-        if self.question("Log out of Telegram on this computer?", "Your chats stay on Telegram, and on your other "
-                         "devices. To use Telegram here again, you log in again.", (("_Log out", 1),)):
-            self.leave_chat()
-            self.app.log_out()
+        several = len(self.app.accounts) > 1
+        if self.question("Log out of %s on this computer?" % (account.name() if several else "Telegram"),
+                         "Your chats stay on Telegram, and on your other devices. To use %s here again, you log in again."
+                         % ("this account" if several else "Telegram"), (("_Log out", 1),)):
+            if account is self.app.account:
+                self.leave_chat()
+            account.log_out()

@@ -111,7 +111,7 @@ class Sending:
         """Typed words with **bold** and the like."""
         formatted = entities.make(text, [])
         try:
-            got = self.app.client.td.execute({"@type": "parseMarkdown", "text": formatted})
+            got = self.app.client.execute({"@type": "parseMarkdown", "text": formatted})
         except Exception:  # noqa: BLE001
             got = None
         return got if (got or {}).get("@type") == "formattedText" else formatted
