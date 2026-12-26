@@ -411,7 +411,7 @@ F2, or Alt+T: say who it is, how long you talk already, and whether the micropho
 Escape: to your chats; the call goes on. While it rings, Escape stops the ringing and puts this window away. You can still take the call in the window with your chats.
 Control+W, or closing this window: hang up.
 Tab goes from one button to the next.
-Microphone and speaker: which ones are used. You can change them in the middle of the call.
+Microphone and speaker: which ones are used. You can change them in the middle of the call. With headphones, the other person does not hear your screen reader.
 Write to them: opens your chat, to send something while you talk.
 Emoji to compare: four small pictures that both of you see. Say them to each other. When they are the same, nobody else can listen, not even Telegram.
 For the first second, and while you go on typing something else, the keys do nothing here, so that you don't take a call by accident."""

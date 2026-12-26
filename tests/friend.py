@@ -88,7 +88,7 @@ def main():
     ap.add_argument("--hears", default="")
     args = ap.parse_args()
     os.environ["SONA_TELEGRAM_CALL_SOURCE"] = (
-        'multifilesrc location="%s" loop=true ! wavparse ignore-length=true' % args.says if args.says
+        'multifilesrc location="%s" loop=true ! wavparse ignore-length=true ! identity sync=true' % args.says if args.says
         else "audiotestsrc is-live=true freq=440 volume=0.5")
     os.environ["SONA_TELEGRAM_CALL_SINK"] = "level interval=100000000 ! " + (
         'wavenc ! filesink location="%s"' % args.hears if args.hears else "fakesink sync=true")

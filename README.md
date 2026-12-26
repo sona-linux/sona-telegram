@@ -241,7 +241,8 @@ keys do nothing, so that you don't take a call by accident.
   the top, and the same keys work there. While it rings, Escape stops the
   ringing and puts the window away.
 - Microphone and speaker: which ones are used, also in the middle of the
-  call.
+  call. With headphones, the other person does not hear your screen
+  reader.
 - Write to them: opens your chat, to send something while you talk.
 - Emoji to compare: four small pictures, by name. When the other person
   has the same four, nobody else can listen, not even Telegram.

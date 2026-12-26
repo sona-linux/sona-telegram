@@ -45,8 +45,9 @@ NEEDED = ("webrtcbin", "nicesrc", "nicesink", "dtlsenc", "dtlsdec", "srtpenc", "
 SOUND = "audio/x-raw,format=S16LE,layout=interleaved,rate=48000,channels=1"
 SILENCE = "audiotestsrc is-live=true wave=silence"
 # So many seconds without anything from the other side: something is wrong;
-# and so many, and the call is lost.
-SILENT, PATIENCE = 4, 25
+# and so many, and the call is lost. Who sends no sound for a while (a call
+# on hold) still says every 7.5 seconds at the latest that it is there.
+SILENT, PATIENCE = 9, 25
 
 
 def missing():

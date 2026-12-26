@@ -18,7 +18,10 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from gi.repository import GLib  # noqa: E402
+import gi  # noqa: E402
+
+gi.require_version("Gst", "1.0")
+from gi.repository import GLib, Gst  # noqa: E402
 
 from sona_telegram import callengine, callsetup  # noqa: E402
 from standin_relay import Relay  # noqa: E402
@@ -82,11 +85,16 @@ class CallTest(unittest.TestCase):
             other = self.called if side is self.caller else self.caller
             other.engine.take(packet)
 
-    def call(self, keys=None, sources=(TONE, TONE), **more):
+    def call(self, keys=None, sources=(TONE, TONE), tune=None, **more):
+        """tune(kind, part): what is set on the parts of GStreamer."""
         keys = keys or [os.urandom(256)] * 2
         self.caller = Side(self, keys[0], True, **more)
         self.called = Side(self, keys[1], False, **more)
         for side, source in zip((self.caller, self.called), sources):
+            if tune:
+                usual = side.engine.tune
+                side.engine.tune = lambda pipe, box, part, usual=usual: (
+                    tune(part.get_factory().get_name() if part.get_factory() else "", part), usual(pipe, box, part))
             os.environ["SONA_TELEGRAM_CALL_SOURCE"] = source
             self.addCleanup(side.engine.stop)
             side.start()
@@ -175,13 +183,30 @@ class CallTest(unittest.TestCase):
         self.assertEqual(self.called.states(), ["connecting", "connected"])
 
     def test_the_other_side_is_gone(self):
-        self.addCleanup(setattr, callengine, "PATIENCE", callengine.PATIENCE)
+        for name, seconds in (("SILENT", 2), ("PATIENCE", 4)):
+            self.addCleanup(setattr, callengine, name, getattr(callengine, name))
+            setattr(callengine, name, seconds)
         self.call()
         self.connected()
-        callengine.PATIENCE = callengine.SILENT + 2
         self.called.engine.stop()
         self.until(lambda: self.caller.states()[-1] == "lost", "it was not noticed", 12)
         self.assertEqual(self.caller.states(), ["connecting", "connected", "trouble", "lost"])
+
+    def test_no_sound_for_a_while(self):
+        """The other side is on hold: it sends nothing but that it is still
+        there. That comes every second here, instead of every five."""
+        self.addCleanup(setattr, callengine, "SILENT", callengine.SILENT)
+        self.assertGreater(callengine.SILENT, 5 * 1.5)
+        callengine.SILENT = 2.5
+        self.call(tune=lambda kind, element: kind == "rtpsession" and element.set_property(
+            "rtcp-min-interval", 1000000000))
+        self.connected()
+        self.called.engine.microphone_part.get_static_pad("src").add_probe(
+            Gst.PadProbeType.BUFFER, lambda *_a: Gst.PadProbeReturn.DROP)
+        self.until(lambda: self.caller.loudness < QUIET, "it was still heard")
+        end = time.monotonic() + 6
+        self.until(lambda: time.monotonic() > end, "")
+        self.assertEqual(self.caller.states(), ["connecting", "connected"])
 
     def test_a_gap(self):
         """The network is away for a moment."""
@@ -190,7 +215,7 @@ class CallTest(unittest.TestCase):
         self.connected()
         callengine.SILENT = 0
         self.until(lambda: self.caller.states()[-1] == "trouble", "it was not noticed")
-        callengine.SILENT = 4
+        callengine.SILENT = 9
         self.until(lambda: self.caller.states()[-1] == "connected", "it did not see that all is well again")
 
     def test_nobody_there(self):
