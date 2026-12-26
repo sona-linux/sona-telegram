@@ -553,7 +553,7 @@ def accounts(m, w, version):
     p = MadeUp(m, version, "accounts")
     p.launch()
     p.log_in()
-    w.step("F10: the main menu, and its first entry", lambda: m.key("F10"), ["menu", ("profile", "microfile")])
+    w.step("F10: the main menu, and its first entry", lambda: m.key("F10"), ["menu", ("profile", "file")])
     w.step("Down: it can add an account", lambda: m.key("Down"), ["account"])
     w.step("Enter: a login page for it", lambda: m.key("Return"), [("phone number",)])
     w.step("Tab, Tab: the way back to the one that you have", lambda: (m.key("Tab"), time.sleep(1), m.key("Tab")),
