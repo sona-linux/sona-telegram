@@ -110,7 +110,7 @@ def calling(r):
     r.on("list item|", "they have the keyboard: the row for the call, where it was, is gone")
     r.open_chat("Alice Example")
     r.key("ctrl+End")
-    r.on("list item|You, not seen: Call, ", "a message about it is in the chat")
+    r.on("list item|You: Call, ", "a message about it is in the chat")
     r.press("Call them")
     r.requested("createCall", lambda q: len(r.asked("createCall")) == 2, "its button calls them again")
     r.on("button|Hang up", "the window of the next call", "Calling Alice Example")

@@ -334,7 +334,7 @@ class ChatView:
         self.search_bar.hide()
         self.target = target
         name, _status = self.title_of_chat()
-        self.message_list.get_accessible().set_name("Messages in " + name)
+        self.message_list.get_accessible().set_name(name)
         self.message_placeholder.set_text("Loading messages.")
         self.update_header()
         self.show_right("chat")

@@ -124,17 +124,17 @@ class Messages(unittest.TestCase):
         return wording.message_words(m, N, find, NOW, **how)
 
     def test_plain_text(self):
-        self.assertEqual(self.words(message(text("Hi there!"))), "Alice Example: Hi there! Received 3:05 PM")
+        self.assertEqual(self.words(message(text("Hi there!"))), "Alice Example: Hi there! 3:05 PM")
         # One that has just come needs no time, and in your own chats with
         # one person the name can be left out.
         self.assertEqual(self.words(message(text("Hi")), when=False), "Alice Example: Hi")
-        self.assertEqual(self.words(message(text("Hi")), sender=False), "Hi. Received 3:05 PM")
+        self.assertEqual(self.words(message(text("Hi")), sender=False), "Hi. 3:05 PM")
 
     def test_own_message(self):
         m = message(text("On my way"), is_outgoing=True)
-        self.assertEqual(self.words(m, seen=False), "You, not seen: On my way. Sent 3:05 PM")
-        self.assertEqual(self.words(m, seen=True), "You: On my way. Sent 3:05 PM. Seen")
-        self.assertEqual(self.words(m), "You: On my way. Sent 3:05 PM")
+        self.assertEqual(self.words(m, seen=False), "You: On my way. 3:05 PM. Not seen")
+        self.assertEqual(self.words(m, seen=True), "You: On my way. 3:05 PM. Seen")
+        self.assertEqual(self.words(m), "You: On my way. 3:05 PM")
         pending = message(text("On my way"), is_outgoing=True, sending_state={"@type": "messageSendingStatePending"})
         self.assertEqual(self.words(pending, seen=False), "You: On my way. Sending")
         failed = message(text("On my way"), is_outgoing=True, sending_state={"@type": "messageSendingStateFailed"})
@@ -154,38 +154,38 @@ class Messages(unittest.TestCase):
                         {"type": {"@type": "reactionTypeEmoji", "emoji": "❤"}, "total_count": 1}]}})
         self.assertEqual(
             self.words(m, {4: first}.get),
-            "Alice Example: Replying to Alice Example. Forwarded from Bob Example. Yes. Edited. Received 3:05 PM. "
+            "Alice Example: Replying to Alice Example. Forwarded from Bob Example. Yes. Edited. 3:05 PM. "
             "Reactions: \U0001F44D 2, yours; ❤ 1")
 
     def test_replies_to_what_is_not_there(self):
         m = message(text("Yes"), reply_to={"@type": "messageReplyToMessage", "chat_id": 2, "message_id": 99})
-        self.assertEqual(self.words(m), "Alice Example: Replying to an earlier message. Yes. Received 3:05 PM")
+        self.assertEqual(self.words(m), "Alice Example: Replying to an earlier message. Yes. 3:05 PM")
         elsewhere = message(text("Yes"), reply_to={
             "@type": "messageReplyToMessage", "chat_id": -100, "message_id": 4,
             "origin": {"@type": "messageOriginUser", "sender_user_id": 3},
             "quote": {"@type": "textQuote", "text": {"@type": "formattedText", "text": "on Friday"},
                       "is_manual": True}})
         self.assertEqual(self.words(elsewhere), "Alice Example: Replying to Bob Example: on Friday. Yes. "
-                                                "Received 3:05 PM")
+                                                "3:05 PM")
 
     def test_attachments(self):
         voice = message({"@type": "messageVoiceNote", "voice_note": {"duration": 7}})
-        self.assertEqual(self.words(voice), "Alice Example: Voice message, 7 seconds. Received 3:05 PM")
+        self.assertEqual(self.words(voice), "Alice Example: Voice message, 7 seconds. 3:05 PM")
         doc = message({"@type": "messageDocument", "caption": {"text": "For you"},
                        "document": {"file_name": "list.pdf", "document": {"size": 2_100_000}}})
-        self.assertEqual(self.words(doc), "Alice Example: File: list.pdf, 2.1 megabytes: For you. Received 3:05 PM")
+        self.assertEqual(self.words(doc), "Alice Example: File: list.pdf, 2.1 megabytes: For you. 3:05 PM")
         photo = message({"@type": "messagePhoto", "photo": {"sizes": []}})
-        self.assertEqual(self.words(photo), "Alice Example: Photo. Received 3:05 PM")
+        self.assertEqual(self.words(photo), "Alice Example: Photo. 3:05 PM")
         hidden = message({"@type": "messagePhoto", "photo": {"sizes": []}, "has_spoiler": True})
-        self.assertEqual(self.words(hidden), "Alice Example: Hidden photo. Received 3:05 PM")
+        self.assertEqual(self.words(hidden), "Alice Example: Hidden photo. 3:05 PM")
         sticker = message({"@type": "messageSticker", "sticker": {"emoji": "\U0001F600"}})
-        self.assertEqual(self.words(sticker), "Alice Example: Sticker \U0001F600. Received 3:05 PM")
+        self.assertEqual(self.words(sticker), "Alice Example: Sticker \U0001F600. 3:05 PM")
         call = message({"@type": "messageCall", "discard_reason": {"@type": "callDiscardReasonMissed"}})
-        self.assertEqual(self.words(call), "Alice Example: Missed call. Received 3:05 PM")
+        self.assertEqual(self.words(call), "Alice Example: Missed call. 3:05 PM")
         self.assertEqual(wording.notice_words({"title": "Alice Example"}, True, call, N),
                          "Missed call from Alice Example.")
         place = message({"@type": "messageVenue", "venue": {"title": "Library", "address": "Main Street 1"}})
-        self.assertEqual(self.words(place), "Alice Example: Place: Library, Main Street 1. Received 3:05 PM")
+        self.assertEqual(self.words(place), "Alice Example: Place: Library, Main Street 1. 3:05 PM")
 
     def test_calls(self):
         def call(reason, mine=False, **more):
@@ -217,12 +217,12 @@ class Messages(unittest.TestCase):
 
     def test_hidden_words(self):
         m = message(text("The end is a surprise", entity(11, 10, "textEntityTypeSpoiler")))
-        self.assertEqual(self.words(m), "Alice Example: The end is (hidden text). Received 3:05 PM")
-        self.assertEqual(self.words(m, revealed=True), "Alice Example: The end is a surprise. Received 3:05 PM")
+        self.assertEqual(self.words(m), "Alice Example: The end is (hidden text). 3:05 PM")
+        self.assertEqual(self.words(m, revealed=True), "Alice Example: The end is a surprise. 3:05 PM")
 
     def test_a_link_with_its_page(self):
         m = message(dict(text("See https://sonalinux.com"), link_preview={"title": "Sona Linux"}))
-        self.assertEqual(self.words(m), "Alice Example: See https://sonalinux.com. Link: Sona Linux. Received 3:05 PM")
+        self.assertEqual(self.words(m), "Alice Example: See https://sonalinux.com. Link: Sona Linux. 3:05 PM")
 
     def test_what_happened_in_a_group(self):
         m = message({"@type": "messageChatAddMembers", "member_user_ids": [3, 2]}, chat_id=-100)
@@ -244,7 +244,7 @@ class Messages(unittest.TestCase):
     def test_a_bots_buttons_are_counted(self):
         m = message(text("Choose"), reply_markup={"@type": "replyMarkupInlineKeyboard", "rows": [
             [{"text": "Yes"}, {"text": "No"}], [{"text": "Maybe"}]]})
-        self.assertEqual(self.words(m), "Alice Example: Choose. Received 3:05 PM. 3 buttons")
+        self.assertEqual(self.words(m), "Alice Example: Choose. 3:05 PM. 3 buttons")
 
 
 class Chats(unittest.TestCase):

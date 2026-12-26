@@ -18,7 +18,7 @@ from standin_world import ALICE, BOT, M, TALK, USERS  # noqa: E402
 def message(r):
     r.follow("https://t.me/sonausers/421")
     r.requested("getMessageLinkInfo", lambda q: q["url"].endswith("sonausers/421"), "a link to a message")
-    r.expect("FOCUS list|Messages in Sona Users", "opens its chat")
+    r.expect("FOCUS list|Sona Users", "opens its chat")
     r.expect("FOCUS list item|Bob Example: My sound is gone", "at the message")
     r.requested("openChat", lambda q: q["chat_id"] == USERS, "it is open")
 
@@ -28,7 +28,7 @@ def bot(r):
     bots that Telegram says may start by themselves."""
     link = "https://t.me/quiz_test_bot?start="
     r.follow(link + "level1")
-    r.expect("FOCUS list|Messages in Quiz Bot", "a link to a bot opens its chat")
+    r.expect("FOCUS list|Quiz Bot", "a link to a bot opens its chat")
     r.expect("FOCUS button|Cancel", "and asks")
     if r.asked("sendBotStartMessage"):
         driver.fail("the bot was started before you said so")
@@ -51,7 +51,7 @@ def person(r):
     """A link that somebody made of themselves."""
     r.follow("https://t.me/contact/erin-token")
     r.requested("searchUserByToken", lambda q: q["token"] == "erin-token", "a link to a person")
-    r.expect("FOCUS list|Messages in Erin Public", "opens the chat with them")
+    r.expect("FOCUS list|Erin Public", "opens the chat with them")
     r.key("alt+t")
     r.expect("SAY Erin Public", "it is Erin")
     r.follow("https://t.me/contact/old-token")
@@ -106,7 +106,7 @@ def numbers(r):
     r.expect("FOCUS list item|Call +1 555 555 0102", "at it")
     r.key("space")
     r.requested("searchUserByPhoneNumber", lambda q: q["phone_number"] == number, "Space on a phone number")
-    r.expect("FOCUS list|Messages in Alice Example", "opens the chat with who has it")
+    r.expect("FOCUS list|Alice Example", "opens the chat with who has it")
     r.key("alt+t")
     r.expect("SAY Alice Example", "it is Alice")
     r.requested("createPrivateChat", lambda q: q["user_id"] == ALICE, "their chat")

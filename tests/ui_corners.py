@@ -46,7 +46,7 @@ def nothing_yet(r):
     r.key("Tab")
     r.expect("FOCUS button|Open chat", "the button Open chat")
     r.key("space")
-    r.expect("FOCUS list|Messages in Quiz Bot", "opens it")
+    r.expect("FOCUS list|Quiz Bot", "opens it")
 
 
 def one_chat(r):
@@ -319,7 +319,7 @@ def bot_buttons(r):
     r.choose("Buttons", "Pay")
     r.expect("SAY This button needs one of Telegram's own programs.", "one that can't be done here")
     r.choose("Buttons", "Who made it")
-    r.expect("FOCUS list|Messages in Alice Example", "one that opens a chat")
+    r.expect("FOCUS list|Alice Example", "one that opens a chat")
 
 
 def not_so(r):
@@ -389,7 +389,7 @@ def links(r):
     r.follow("tg://new")
     r.expect("TITLE New message", "to a new message")
     r.follow("tg://saved")
-    r.expect("FOCUS list|Messages in Saved Messages", "to your notes")
+    r.expect("FOCUS list|Saved Messages", "to your notes")
     r.follow("tg://boost")
     r.expect("OPEN https://t.me/sonanews?boost", "one for the browser")
     r.follow("tg://premium_offer")
@@ -398,14 +398,14 @@ def links(r):
     r.expect("FOCUS list item|", "words to send: to whom")
     r.press_to("Down", "list item|Bob Example")
     r.key("Return")
-    r.expect("FOCUS list|Messages in Bob Example", "their chat")
+    r.expect("FOCUS list|Bob Example", "their chat")
     r.key("alt+d")
     r.expect("FOCUS text|Message", "the message box")
     r.key("Return")
     r.requested("sendMessage", lambda q: q["chat_id"] == BOB and q["input_message_content"]["text"]["text"] == "Hello",
                 "the words were in the box, not sent by themselves")
     r.follow("https://t.me/sonanews/9999")
-    r.expect("FOCUS list|Messages in Sona News", "a message that is not there: its chat")
+    r.expect("FOCUS list|Sona News", "a message that is not there: its chat")
 
 
 def in_words(r):
@@ -436,9 +436,9 @@ def replies(r):
     r.expect("FOCUS text|Message, replying to Bob Example", "a reply")
     r.type("Gut")
     r.key("alt+Up")
-    r.expect("FOCUS list|Messages in ", "another chat, before it is sent")
+    r.expect("FOCUS list|", "another chat, before it is sent")
     r.key("ctrl+Tab")
-    r.expect("FOCUS list|Messages in Bob Example", "back again")
+    r.expect("FOCUS list|Bob Example", "back again")
     r.key("alt+d")
     r.expect("FOCUS text|Message, replying", "the message box still replies")
     r.key("Return")

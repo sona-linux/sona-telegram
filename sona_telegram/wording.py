@@ -577,7 +577,9 @@ def state_words(message):
     return ""
 
 
-def when_words(message, now=None):
+def when_words(message, now=None, brief=False):
+    """When it was sent or received, or will be. brief: only the time of one
+    that is there, for a row, which says who sent it already."""
     plan = message.get("scheduling_state") or {}
     if plan.get("@type") == "messageSchedulingStateSendAtDate":
         return "Will be sent " + time_words(plan.get("send_date"), now)
@@ -585,7 +587,7 @@ def when_words(message, now=None):
         return "Will be sent when they are online"
     if state_words(message):
         return state_words(message)
-    if message.get("is_channel_post"):
+    if brief or message.get("is_channel_post"):
         return time_words(message.get("date"), now)
     return ("Sent " if message.get("is_outgoing") else "Received ") + time_words(message.get("date"), now)
 
@@ -599,7 +601,7 @@ def buttons_of(message):
 
 
 def message_words(message, names, find=lambda _id: None, now=None, seen=None, sender=True, revealed=False, when=True):
-    """A message row: "Alice: text. Received 3:05 PM". find(id) gives
+    """A message row: "Alice: text. 3:05 PM". find(id) gives
     another message of the same chat, if it is loaded. seen: whether your
     own message was seen (None: not known, or not your own). when: with
     its time, which a message that has just come does not need."""
@@ -618,18 +620,17 @@ def message_words(message, names, find=lambda _id: None, now=None, seen=None, se
         "By " + message["author_signature"] if message.get("author_signature") else "",
         "Via " + names.user(message["via_bot_user_id"]) if message.get("via_bot_user_id") else "",
         "Edited" if message.get("edit_date") else "",
-        when_words(message, now) if when else "",
-        "Seen" if own and seen else "",
+        when_words(message, now, brief=True) if when else "",
+        {True: "Seen", False: "Not seen"}.get(seen, "") if own else "",
         plural(info.get("view_count", 0), "view") if message.get("is_channel_post") and info.get("view_count") else "",
         plural(replies, "comment" if message.get("is_channel_post") else "reply",
                None if message.get("is_channel_post") else "replies") if replies else "",
         "Pinned" if message.get("is_pinned") else "",
         reaction_words(message),
         plural(len(buttons), "button") if buttons else ""])
-    head = who + ", not seen" if own and seen is False else who
     if not sender and not message.get("is_outgoing"):
         return body
-    return "%s: %s" % (head, body)
+    return "%s: %s" % (who, body)
 
 
 # ---------- stories ----------
