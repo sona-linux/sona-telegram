@@ -454,7 +454,7 @@ class Voice:
             return
         if was and (was != ssrc or not p.get("order")):
             chat.room.forget(voicesetup.unsigned(was))
-        if ssrc and p.get("order") and loud(p) != (loud(old) if was == ssrc else 1.0):
+        if ssrc and p.get("order") and (was != ssrc or loud(p) != loud(old)):
             chat.room.volume(voicesetup.unsigned(ssrc), loud(p))
 
     def about_me(self, chat, old, p):

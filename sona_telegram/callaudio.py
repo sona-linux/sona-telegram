@@ -77,6 +77,7 @@ class Audio:
 
     CHANNELS = 1                # of what the speaker plays
     LATENCY = 80                # milliseconds, for packets that come late
+    ENDS = ("lost", "wrong", "stream")      # states after which there is no other
 
     def __init__(self, changed, ssrc, microphone="", speaker="", clean=True):
         self.changed, self.ssrc = changed, ssrc     # the number of the sound that we send
@@ -105,7 +106,7 @@ class Audio:
         GLib.idle_add(now)
 
     def now(self, state):
-        if state != self.state:
+        if state != self.state and self.state not in self.ENDS:
             self.state = state
             self.changed("state", state)
 

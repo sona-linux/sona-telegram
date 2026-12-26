@@ -35,6 +35,7 @@ except (ImportError, ValueError):
 LOUD = -34              # decibels: from here on it is somebody who speaks
 STILL = 1.0             # so many seconds without that, and they stopped
 LOOK = 200              # milliseconds between two looks at how loud everybody is
+EMPTY = 5.0             # so many seconds without a packet of somebody who left, and no more will come
 FIRST, AGAIN = 20, 5    # so many seconds there is to find the server, and to find it again
 
 
@@ -43,8 +44,12 @@ class Voice:
 
     def __init__(self, pad, chain):
         self.pad, self.chain = pad, chain
+        self.came = time.monotonic()    # when there was any sound of theirs last, also a quiet one
         self.heard = 0.0                # when they were loud last
         self.speaks = False
+
+    def volume(self, factor):
+        self.chain.get_by_name("volume").set_property("volume", factor)
 
 
 class Room(Audio):
@@ -58,6 +63,7 @@ class Room(Audio):
         self.waiting = None             # until webrtcbin wants to begin
         self.places = []                # the parts of our description
         self.voices = {}                # number of a sound: Voice
+        self.gone = {}                  # ... of those who left, and are taken apart a little later
         self.volumes = {}               # ... how loud it is for you; 1 as it comes, 0 not at all
         self.own = Voice(None, None)
         self.lost_at = 0.0              # when we stop looking for the server; 0: it is there
@@ -72,7 +78,7 @@ class Room(Audio):
 
     def stop(self):
         super().stop()
-        self.voices = {}
+        self.voices, self.gone = {}, {}
 
     def offer(self):
         if self.waiting:
@@ -136,21 +142,33 @@ class Room(Audio):
         chain = super().hear(pad, "volume name=volume volume=%f" % self.volumes.get(ssrc, 1.0),
                              "level name=heard-%d interval=%d" % (ssrc, LOOK * Gst.MSECOND))
         self.voices[ssrc] = Voice(pad, chain)
+        # You may have changed it in the meantime.
+        self.voices[ssrc].volume(self.volumes.get(ssrc, 1.0))
 
     def volume(self, ssrc, factor):
-        """How loud somebody is for you."""
+        """How loud somebody is for you, who is there (again)."""
         self.volumes[ssrc] = factor
-        voice = self.voices.get(ssrc)
+        voice = self.gone.pop(ssrc, None)
         if voice is not None:
-            voice.chain.get_by_name("volume").set_property("volume", factor)
+            self.voices[ssrc] = voice
+        if ssrc in self.voices:
+            self.voices[ssrc].volume(factor)
 
     def forget(self, ssrc):
-        """They have left."""
+        """They have left: from now on they are silent. Some of their packets
+        can still be on the way, and when GStreamer has to take a source
+        apart while one comes in, it receives nothing at all any more. So
+        that waits."""
         self.volumes.pop(ssrc, None)
         voice = self.voices.pop(ssrc, None)
-        if voice is None:
-            return
-        self.still(ssrc, voice)
+        if voice is not None:
+            self.still(ssrc, voice)
+            voice.volume(0)
+            voice.came = time.monotonic()
+            self.gone[ssrc] = voice
+
+    def take_apart(self, ssrc, voice):
+        self.rtc.get_by_name("rtpbin").emit("clear-ssrc", 0, ssrc)
         way = voice.pad.get_peer()
         voice.pad.unlink(way)
         voice.chain.set_state(Gst.State.NULL)
@@ -160,7 +178,6 @@ class Room(Audio):
         self.mix.release_request_pad(place)
         self.speaker_part.remove_pad(way)
         self.speaker_part.remove(voice.chain)
-        self.rtc.get_by_name("rtpbin").emit("clear-ssrc", 0, ssrc)
 
     # ----- who speaks, and how it is -----
     def message(self, bus, msg):
@@ -172,9 +189,12 @@ class Room(Audio):
             return
         name = msg.src.get_name()
         ssrc = 0 if name == "own" else int(name[6:]) if name.startswith("heard-") else None
-        voice = self.own if ssrc == 0 else self.voices.get(ssrc)
-        if voice is not None and max(about.get_value("peak")) > LOUD:
-            voice.heard = time.monotonic()
+        voice = self.own if ssrc == 0 else self.voices.get(ssrc) or self.gone.get(ssrc)
+        if voice is None:
+            return
+        voice.came = time.monotonic()
+        if max(about.get_value("peak")) > LOUD and ssrc not in self.gone:
+            voice.heard = voice.came
             if not voice.speaks:
                 voice.speaks = True
                 self.changed("speaks", (ssrc, True))
@@ -203,5 +223,8 @@ class Room(Audio):
         for ssrc, voice in [(0, self.own)] + list(self.voices.items()):
             if now - voice.heard > STILL:
                 self.still(ssrc, voice)
+        for ssrc, voice in list(self.gone.items()):
+            if now - voice.came > EMPTY:
+                self.take_apart(ssrc, self.gone.pop(ssrc))
         self.look()
         return True

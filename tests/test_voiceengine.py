@@ -9,12 +9,14 @@ network."""
 import gc
 import math
 import os
+import random
 import struct
 import sys
 import threading
 import time
 import unittest
 import weakref
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -175,6 +177,53 @@ class VoiceTest(unittest.TestCase):
             p.room.mute(False)
         self.until(lambda: alice.tones() == {"Bob", "Carol"} and again.tones() == {"Alice", "Carol"},
                    "they don't hear each other")
+        # What was made for the first Bob is given back.
+        self.until(lambda: not alice.room.gone, "that stays for ever", 10)
+        self.wait(0.5)
+        self.assertEqual((alice.tones(), alice.states()), ({"Bob", "Carol"}, ["connecting", "connected"]))
+
+    def test_somebody_leaves_while_they_speak(self):
+        """Some of their packets still come after we know that they left.
+        They are not heard any more, and the others are all the same."""
+        alice, bob, carol = self.come(*TONES)
+        for p in (bob, carol):
+            p.room.mute(False)
+        self.until(lambda: alice.tones() == {"Bob", "Carol"}, "they are not heard")
+        alice.room.forget(bob.ssrc)
+        self.until(lambda: alice.tones() == {"Carol"}, "Bob is still heard")
+        self.wait(voiceengine.EMPTY + 1)
+        self.assertEqual((alice.tones(), alice.states()), ({"Carol"}, ["connecting", "connected"]))
+        self.assertIs(alice.speaks(bob), False)
+        # They did not leave after all: Telegram told us of them once more.
+        alice.room.volume(bob.ssrc, 1)
+        self.until(lambda: alice.tones() == {"Bob", "Carol"} and alice.speaks(bob), "Bob is not heard any more")
+
+    def test_many_come_and_go(self):
+        """One after the other: a few packets of each, and they leave again.
+        Carol is heard all the time."""
+        alice, bob, carol = self.come(*TONES)
+        for p in (bob, carol):
+            p.room.mute(False)
+        self.until(lambda: alice.tones() == {"Bob", "Carol"}, "they are not heard")
+        hand_on, others = self.server.hand_on, []
+
+        def as_others(place, data):
+            """What Bob says, somebody else says every time."""
+            if place.who == "Bob" and others:
+                data = data[:8] + struct.pack("!I", others[-1]) + data[12:]
+            hand_on(place, data)
+        self.server.hand_on = as_others
+        with mock.patch.object(voiceengine, "EMPTY", 0.2):
+            alice.room.forget(bob.ssrc)
+            for number in range(1, 31):
+                others.append(number)
+                self.until(lambda number=number: number in alice.room.voices, "%d is not heard" % number, 5)
+                self.wait(0.1 * random.random())
+                alice.room.forget(number)
+            others.append(99)
+            self.until(lambda: 99 in alice.room.voices and not alice.room.gone, "they stay for ever", 10)
+            self.until(lambda: alice.tones() == {"Bob", "Carol"}, "somebody is not heard any more")
+        self.assertEqual(set(alice.room.voices), {99, carol.ssrc})
         self.assertEqual(alice.states(), ["connecting", "connected"])
 
     def test_the_loudness_is_told(self):
@@ -245,6 +294,16 @@ class VoiceTest(unittest.TestCase):
         self.until(lambda: alice.states()[-1] == "lost", "nobody noticed")
         self.until(lambda: any(what == "sound" for what, _value in bob.told), "nobody said it")
         self.assertEqual(bob.states()[-1], "connected")
+
+    def test_a_speaker_that_breaks(self):
+        """As when the computer's sound starts anew: that is said, and the
+        voice chat is begun again."""
+        os.environ["SONA_TELEGRAM_CALL_SINK"] = "identity error-after=100 ! fakesink sync=true"
+        alice, bob = self.come("Alice", "Bob")
+        bob.room.mute(False)
+        self.until(lambda: alice.states()[-1] == "lost", "it goes on without a speaker")
+        self.assertIn(("sound", "The speaker does not work, so you can't hear them."), alice.told)
+        self.assertIn("connected", alice.states())
 
     def test_nothing_is_left(self):
         """What was made for a voice chat is given back when it is over."""
