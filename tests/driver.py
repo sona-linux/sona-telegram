@@ -484,13 +484,13 @@ class Run:
             time.sleep(0.05)
         fail("no stand-in was asked for %r (%s)" % (text, what))
 
-    def inject(self, obj):
-        """Something for the stand-in TDLib; when this is over, it has it,
-        and the program too."""
+    def inject(self, *objects):
+        """Something for the stand-in TDLib, or several things at the same
+        moment; when this is over, it has them, and the program too."""
         self.stall()
         with open(self.inject_file, "a", encoding="utf-8") as f:
-            f.write(json.dumps(dict({"@account": self.whose}, **obj)) + "\n")
-        self.injected += 1
+            f.write("".join(json.dumps(dict({"@account": self.whose}, **obj)) + "\n" for obj in objects))
+        self.injected += len(objects)
         deadline = time.time() + TIMEOUT
         while time.time() < deadline and not all(n >= self.injected for n in self.taken()):
             time.sleep(0.02)
