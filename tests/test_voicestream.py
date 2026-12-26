@@ -222,7 +222,7 @@ class StreamTest(unittest.TestCase):
             self.studio.away = True
             self.until(lambda: self.states()[-1] == "trouble", "it was not noticed")
             self.assertEqual(self.stream.ahead(), 0, "all that is there is heard first")
-            self.wait(0.5)
+            self.wait(self.stream.plan() / 1000 + 0.4)
             self.assertEqual(self.tones(), set())
             self.studio.away = False
             self.until(lambda: self.states()[-1] == "connected", "it did not come back")

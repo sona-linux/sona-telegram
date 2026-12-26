@@ -252,7 +252,9 @@ class Room(Voices, Audio):
     def message(self, bus, msg):
         super().message(bus, msg)
         if msg.type == Gst.MessageType.ERROR and not self.stopped and msg.src.has_as_ancestor(self.rtc):
-            self.now("lost")            # nothing is received any more, although the server is there
+            # Nothing is received any more, although the server is there. (When
+            # that is because of the speaker, that is said first.)
+            self.soon(self.now, "lost")
 
     def look(self):
         """How it is with the way to the server."""

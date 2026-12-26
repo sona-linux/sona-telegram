@@ -39,9 +39,10 @@ SILENCE = "audiotestsrc is-live=true wave=silence"
 # there at all, and then nobody knows whether what comes next is there in time.
 # So it is a tone, much less loud than the smallest number: all of it is zero.
 NOTHING = "audiotestsrc is-live=true volume=0.00001 samplesperbuffer=480"
-# Here the sound waits for the speaker (enough() in Speaker).
+# Here the sound waits for the speaker.
 WAITS = "queue name=waits max-size-buffers=0 max-size-bytes=0 max-size-time=%d" % (10 * 10 ** 9)
-LOOKS = 250             # milliseconds between two looks at how much of it does
+MIXED = 20              # milliseconds: so long it takes to put together what is heard
+LOOKS = 250             # ... between two looks whether it is there in time (enough() in Speaker)
 IN_VAIN = 5             # so often it gets more time without any help, and then something else must be wrong
 
 
@@ -73,17 +74,14 @@ def devices():
     return out
 
 
-def more_time(waited, ahead):
-    """At the last looks, so many milliseconds of sound waited for the
-    speaker, and it should be about as many as ahead says. So many
-    milliseconds later everything has to be heard, or, below 0, earlier."""
-    if len(waited) >= 3 and max(waited[-3:]) < ahead / 4:
-        return ahead                    # it comes too late, or soon will
-    for looks, much in (4, 10 * ahead), (40, 2 * ahead):
-        least = min(waited[-looks:])
-        if len(waited) >= looks and least > much:
-            return ahead - least        # everything is heard later than it has to be
-    return 0
+def more_time(left, ahead):
+    """At the last looks, the sound was so many milliseconds early at the
+    speaker, and it should be as many as ahead says. So many milliseconds
+    later everything has to be heard, or, below 0, earlier. A little more or
+    less does not matter: each change can be heard."""
+    if len(left) < 3 or max(left) >= ahead / 4 and min(left) <= ahead + 100:
+        return 0
+    return ahead - sorted(left)[1]
 
 
 def log(*words):
@@ -97,8 +95,9 @@ class Speaker:
     main thread; "sound" with words is what is wrong with the speaker."""
 
     CHANNELS = 1                # of what the speaker plays
-    STORE = 60                  # so many milliseconds of sound the computer's sound system takes at once
-    AHEAD = 40                  # ... and so many should wait for it to take them
+    LATENCY = 0                 # so many milliseconds may a packet be late
+    AHEAD = 40                  # ... and so many earlier than it has to be there is even a sound that is so late
+    STORE = 60                  # ... and so many of sound the computer's sound system takes at once
     ENDS = ("lost", "wrong", "stream")      # states after which there is no other
 
     def __init__(self, changed, speaker=""):
@@ -108,7 +107,7 @@ class Speaker:
         self.state = ""
         self.stopped = False
         self.watch = self.clock = self.looks = None
-        self.waited, self.handed = [], 0        # how much waited at the last looks, and how many pieces went on
+        self.lefts, self.handed = [], 0         # what left() said at the last looks, and how many pieces were played
         self.given, self.in_vain = 0, 0         # what enough() gave, in milliseconds; and so often that did not help
 
     # ----- for all that comes from another thread -----
@@ -129,9 +128,15 @@ class Speaker:
             self.changed("state", state)
 
     # ----- the pipeline -----
+    def plan(self):
+        """So many milliseconds after its own time is each sound heard. That
+        never changes, whoever is heard and whoever goes."""
+        return self.LATENCY + MIXED + self.AHEAD + self.STORE
+
     def set_up(self):
         self.pipe = Gst.Pipeline.new(None)
         self.pipe.use_clock(Gst.SystemClock.obtain())       # not the one of a sound card, whichever is first
+        self.pipe.set_latency(self.plan() * Gst.MSECOND)
         self.pipe.connect("deep-element-added", self.tune)
         bus = self.pipe.get_bus()
         bus.add_signal_watch()
@@ -237,44 +242,58 @@ class Speaker:
             # need a quarter of a second for it, like many with Bluetooth, all
             # of it would come too late then, and the sound system throws that
             # away without a word. So how long the way is does not count here;
-            # that there is always some sound waiting does (enough()).
+            # that the sound is there when it is taken does (enough()).
             Gst.util_set_object_arg(element, "slave-method", "none")
             element.set_property("alignment-threshold", 10 * Gst.MSECOND)
             element.set_property("discont-wait", 0)
             element.set_property("ts-offset", self.given * Gst.MSECOND)
+            element.set_property("enable-last-sample", True)
             self.out = element
 
-    def enough(self):
-        """Is there always sound waiting for the speaker? When there is none,
-        it comes too late, or soon will: the clock of a sound card is always a
-        little faster or slower than ours."""
-        if self.out is None:
-            return True
+    def left(self):
+        """So many milliseconds too early is the sound at the speaker now,
+        also when it comes there as late as it may. None when nothing is
+        played."""
         before, self.handed = self.handed, self.out.get_property("stats").get_value("rendered")
-        if self.handed == before:
-            return True                 # nothing is played now
-        waits = self.waits.get_property("current-level-time") // Gst.MSECOND
-        self.waited = self.waited[-39:] + [waits]
-        more = more_time(self.waited, self.AHEAD)
-        if waits >= self.AHEAD / 4:
-            self.in_vain = 0
-        if more > 0 and self.in_vain < IN_VAIN:
-            more <<= self.in_vain
-            self.in_vain += 1
-        elif more >= 0:
+        played = self.out.get_property("last-sample")
+        if self.handed == before or played is None:
+            return None
+        about = Gst.Query.new_latency()
+        self.waits.get_static_pad("sink").peer_query(about)
+        needs = max((self.LATENCY + MIXED) * Gst.MSECOND, about.parse_latency()[1])
+        taken = self.pipe.get_current_running_time() - played.get_buffer().pts
+        # When nothing waits, it comes too late, whatever the plan says.
+        return min(self.waits.get_property("current-level-time"), taken - needs) // Gst.MSECOND
+
+    def enough(self):
+        """Is the sound there in time, always? A speaker does not begin at
+        once, and the clock of a sound card is always a little faster or
+        slower than ours."""
+        left = None if self.out is None else self.left()
+        if left is None:
             return True
-        self.given += more
-        log("everything is heard %d milliseconds later now; what waited was %s" % (self.given, self.waited))
-        self.waited = []
-        self.out.set_property("ts-offset", self.given * Gst.MSECOND)
+        self.lefts = self.lefts[-2:] + [left]
+        more = more_time(self.lefts, self.AHEAD)
+        if left >= self.AHEAD / 4:
+            self.in_vain = 0
+        elif more > 0:
+            more = more << self.in_vain if self.in_vain < IN_VAIN else 0
+            self.in_vain += 1
+        if more:
+            self.given += more
+            log("everything is heard %d milliseconds later than planned now; it was early by %s" % (
+                self.given, self.lefts))
+            self.lefts = []
+            self.out.set_property("ts-offset", self.given * Gst.MSECOND)
         return True
 
     def late(self):
-        """So many milliseconds later than the pipeline knows does the sound
-        come out of the speaker, as far as the sound system tells."""
+        """So many milliseconds later than planned does the sound come out of
+        the speaker, as far as the sound system tells. None when that is not
+        known: it is not open."""
         clock = self.out and self.out.provide_clock()
         if not clock:
-            return 0                    # it is not open
+            return None
         there, here, _times, _parts = clock.get_calibration()       # the same moment, for both clocks
         passed = self.pipe.get_pipeline_clock().get_time() - here
         return self.given + (passed - (clock.get_internal_time() - there)) // Gst.MSECOND
@@ -305,8 +324,7 @@ class Audio(Speaker):
     """With the microphone, and webrtcbin. microphone: a name from devices()
     too. clean: whether echo and noise are taken out of what it hears."""
 
-    LATENCY = 80                # milliseconds, for packets that come late
-    FINDS = 100                 # so many later than it was told may the echo come; the filter copes with 250
+    LATENCY = 100
 
     def __init__(self, changed, ssrc, microphone="", speaker="", clean=True):
         super().__init__(changed, speaker)
@@ -314,7 +332,8 @@ class Audio(Speaker):
         self.microphone, self.clean = microphone, clean
         self.rtc = self.way_out = self.mine = self.microphone_part = None
         self.probe = "heard%d" % id(self)
-        self.echo_late = 0              # so many milliseconds later is the echo, as the filter was told
+        self.late_before = None         # what late() said at the last look
+        self.echo_late = None           # so many milliseconds later is the echo, as the filter was told
         self.begins = random.randrange(1 << 32)     # where the time of our packets begins
         self.muted = False
         self.theirs = None              # callsetup.Parts of the other side
@@ -380,23 +399,33 @@ class Audio(Speaker):
         return ["webrtcechoprobe name=" + self.probe] if self.cleans() else []
 
     def enough(self):
-        """The echo is as late as the sound that comes out of the speaker.
-        When that is much later than the pipeline says, like with a box that
-        is connected by Bluetooth, the filter would not find it by itself."""
+        """The echo is as late as the sound that comes out of the speaker,
+        and that can be much later than planned, like with a box that is
+        connected by Bluetooth. The filter does not find it by itself then.
+        But whenever it is told, it has to begin anew, and for some seconds
+        there can be an echo: so that is best before anybody is heard, and
+        later only when it would not find it."""
         super().enough()
-        late = max(0, self.late() - self.FINDS)
-        probe = self.pipe.get_by_name(self.probe) if abs(late - self.echo_late) > 30 else None
-        about = Gst.Query.new_latency()
-        if probe is not None and self.pipe.query(about):
-            log("the echo is %d milliseconds later than usual" % late)
+        before, late = self.late_before, self.late()
+        self.late_before = late
+        if None in (before, late) or abs(late - before) > 20:
+            return True                 # the speaker is just being opened, or another one is
+        if self.echo_late is None or not -60 < late - self.echo_late < 150:
+            log("the echo is %d milliseconds late" % late)
             self.echo_late = late
-            probe.get_static_pad("src").send_event(Gst.Event.new_latency(about.parse_latency()[1] + late * Gst.MSECOND))
+            self.tell_filter()
         return True
+
+    def tell_filter(self):
+        probe = self.pipe.get_by_name(self.probe)
+        if probe is not None and self.echo_late is not None:
+            late = max(0, self.plan() + self.echo_late)
+            probe.get_static_pad("src").send_event(Gst.Event.new_latency(late * Gst.MSECOND))
 
     def message(self, bus, msg):
         super().message(bus, msg)
         if msg.type == Gst.MessageType.LATENCY:
-            self.echo_late = 0          # the pipeline has just told all of its parts something else
+            self.tell_filter()          # the pipeline has just told all of its parts only what is planned
 
     def coded(self):
         """What the microphone's sound goes through before it is packed. A
@@ -448,13 +477,18 @@ class Audio(Speaker):
     def hear(self, pad, *more):
         """From webrtcbin to the speaker. more: what the sound goes through
         on its way."""
-        chain = self.play("queue", "rtpopusdepay", "opusdec use-inband-fec=true plc=true", "audioconvert",
+        # A lost packet leaves a gap that opusdec fills. It could do better with
+        # what the next one says of it (use-inband-fec). But then it waits for
+        # the next one always, and Telegram's own programs send 60 milliseconds
+        # in each, and 120 in a voice chat.
+        chain = self.play("queue", "rtpopusdepay", "opusdec plc=true", "audioconvert",
                           "audioresample", 'capsfilter caps="%s"' % (SOUND % self.CHANNELS), *more)
         way = Gst.GhostPad.new(None, chain.get_static_pad("sink"))
         way.set_active(True)
         self.speaker_part.add_pad(way)
         chain.sync_state_with_parent()
         pad.link(way)
+        self.pipe.post_message(Gst.Message.new_latency(self.pipe))      # so the mixer waits for what comes late, too
         return chain
 
     def tune(self, pipe, inside, element):

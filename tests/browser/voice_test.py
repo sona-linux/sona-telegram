@@ -91,7 +91,9 @@ def main():
         return bool(samples) and part(samples, tone) > 1000
     server = standin_sfu.Server()
     browser = Browser(sys.argv[1], lambda m: states.append(m["state"]) if m["what"] == "state" else None)
-    room = voiceengine.Room(lambda _ssrc, words: room.joined(server.join("us", words)), lambda *what: told.append(what))
+    # What takes out echo and noise is made for voices, not for tones.
+    room = voiceengine.Room(lambda _ssrc, words: room.joined(server.join("us", words)), lambda *what: told.append(what),
+                            clean=False)
     try:
         ask("begin", hz=THEIRS)
         print("the other one: " + ask("version"))

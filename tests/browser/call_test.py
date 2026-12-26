@@ -315,8 +315,9 @@ def run(chromium, role):
     us = None
     try:
         print("the other side: " + them.browser.ask("version"))
+        # What takes out echo and noise is made for voices, not for tones.
         us = sides["us"] = callengine.Engine(key, role == "caller", lambda data: threading.Timer(
-            0.02, lambda: them.take(data)).start(), lambda *what: changes.append(what))
+            0.02, lambda: them.take(data)).start(), lambda *what: changes.append(what), clean=False)
         us.start()
         threading.Thread(target=them.begin, daemon=True).start()
         go_on(lambda: ("state", "connected") in changes and "connected" in them.states, "they are connected")

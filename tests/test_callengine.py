@@ -9,6 +9,7 @@ them with a network of their own (checks.calls)."""
 
 import fcntl
 import gc
+import inspect
 import math
 import os
 import random
@@ -30,7 +31,7 @@ import gi  # noqa: E402
 gi.require_version("Gst", "1.0")
 from gi.repository import GLib, Gst  # noqa: E402
 
-from sona_telegram import callaudio, callengine, callsetup  # noqa: E402
+from sona_telegram import callaudio, callengine, callsetup, voiceengine, voicestream  # noqa: E402
 from standin_relay import Relay  # noqa: E402
 
 TONE = "audiotestsrc is-live=true freq=440 volume=0.5"
@@ -377,8 +378,8 @@ def voice(seconds, chance):
 
 
 class Room:
-    """Where somebody makes a call. late: so many milliseconds after its
-    time does the sound come out of the loudspeaker; None: they have
+    """Where somebody makes a call. late: so many milliseconds later than
+    planned does the sound come out of the loudspeaker; None: they have
     headphones."""
 
     PIECE = 480                 # samples: 10 milliseconds
@@ -396,12 +397,11 @@ class Room:
         self.gone = True
 
     def plays(self, _pad, info):
-        piece, about = info.get_buffer(), Gst.Query.new_latency()
-        if self.engine.pipe is not None and self.engine.pipe.query(about):
-            at = (piece.pts + about.parse_latency()[1]) * 48 // 10 ** 6 + 48 * self.late
-            sound = array("h", piece.extract_dup(0, piece.get_size()))
-            if at + len(sound) <= len(self.air):
-                self.air[at:at + len(sound)] = sound
+        piece = info.get_buffer()
+        at = piece.pts * 48 // 10 ** 6 + 48 * (self.engine.plan() + self.late)
+        sound = array("h", piece.extract_dup(0, piece.get_size()))
+        if at + len(sound) <= len(self.air):
+            self.air[at:at + len(sound)] = sound
         return Gst.PadProbeReturn.OK
 
     def heard(self, at):
@@ -428,20 +428,46 @@ class Room:
             time.sleep(0.004)
 
 
-class WaitingTest(unittest.TestCase):
-    """There has to be some sound waiting for the speaker, always."""
+@unittest.skipIf(callaudio.Gst is None, "GStreamer is missing")
+class NamesTest(unittest.TestCase):
+    def test_no_name_is_taken_twice(self):
+        """The engines share so much that one of them could take a name that
+        means something else in another."""
+        for engine in (callengine.Engine(bytes(256), True, None, None), voiceengine.Room(None, None),
+                       voicestream.Stream(None, 1, None)):
+            kind = type(engine)
+            self.assertEqual([name for name in vars(engine) if hasattr(kind, name)], [], kind)
+            for name, function in inspect.getmembers(kind, inspect.isfunction):
+                for other in [vars(one)[name] for one in kind.__mro__ if name in vars(one) and name != "__init__"]:
+                    with self.subTest(kind=kind.__name__, name=name):
+                        self.assertEqual(*[len(inspect.signature(f).parameters) for f in (function, other)])
+
+
+@unittest.skipIf(callaudio.Gst is None, "GStreamer is missing")
+class InTimeTest(unittest.TestCase):
+    """The sound has to be at the speaker when it is taken, always."""
 
     def setUp(self):
         self.speaker = callaudio.Speaker(lambda *what: None)
-        self.level, self.played, self.waits = 0, 0, mock.Mock()
-        self.waits.get_property = lambda _name: self.level * Gst.MSECOND
-        self.speaker.waits, self.speaker.out = self.waits, mock.Mock()
-        self.speaker.out.get_property = lambda _name: mock.Mock(get_value=lambda _what: self.played)
+        self.speaker.out, self.speaker.pipe, self.speaker.waits = mock.Mock(), mock.Mock(), mock.Mock()
+        self.speaker.pipe.get_current_running_time = lambda: self.now * Gst.MSECOND
+        self.speaker.waits.get_property = lambda _name: self.waiting * Gst.MSECOND
+        self.speaker.waits.get_static_pad.return_value.peer_query = self.needs
+        self.speaker.out.get_property = lambda name: {
+            "stats": mock.Mock(get_value=lambda _what: self.played),
+            "last-sample": mock.Mock(**{"get_buffer.return_value.pts": self.at * Gst.MSECOND})}[name]
+        self.now, self.at, self.played, self.waiting, self.slow = 1000, 0, 0, 1000, 0
 
-    def look(self, *levels, plays=True):
-        """So much is waiting at the next looks; and then: so many
-        milliseconds later is everything heard."""
-        for self.level in levels:
+    def needs(self, about):
+        about.set_latency(True, self.slow * Gst.MSECOND, Gst.CLOCK_TIME_NONE)
+        return True
+
+    def look(self, *lefts, plays=True):
+        """At the next looks, the sound is so many milliseconds too early.
+        And then: so much later than planned is everything heard."""
+        for left in lefts:
+            self.now += 250
+            self.at = self.now - callaudio.MIXED - left
             self.played += 25 if plays else 0
             self.assertTrue(self.speaker.enough())
         if self.speaker.out.set_property.called:
@@ -449,7 +475,7 @@ class WaitingTest(unittest.TestCase):
         return self.speaker.given
 
     def test_all_is_well(self):
-        self.assertEqual(self.look(*[50, 70, 0, 60, 0, 0, 40, 80] * 20), 0)
+        self.assertEqual(self.look(*[40, 60, 130, 5, 0, 20, 135, 300, 90] * 20), 0)
         self.speaker.out.set_property.assert_not_called()
 
     def test_it_comes_too_late(self):
@@ -459,18 +485,72 @@ class WaitingTest(unittest.TestCase):
         self.assertEqual(self.look(*[0] * 100), 40 + 80 + 160 + 320 + 640)
         self.assertEqual(self.look(30, 0, 0, 0), 1240 + 40)
 
-    def test_too_much_waits(self):
-        """A little of that is seen after ten seconds, much of it at once."""
-        self.assertEqual(self.look(*[100] * 39), 0)
-        self.assertEqual(self.look(100), -60)
-        self.assertEqual(self.look(*[40] * 100), -60)
-        self.assertEqual(self.look(5000, 5000, 5000, 5000), -60 - 4960)
+    def test_so_late_that_nothing_waits(self):
+        """What is played now would have been early. But when nothing waits
+        after it, the next one does not come in time."""
+        self.waiting = 0
+        self.assertEqual(self.look(150, 150, 150), 40)
+
+    def test_somebody_needs_more_time(self):
+        """A part that takes longer than others: the sound gets that."""
+        self.assertEqual(self.look(40, 40, 40), 0)
+        self.slow = 120
+        self.assertEqual(self.look(40, 40, 40), 100)
+
+    def test_too_early(self):
+        """The speaker began late, or its clock is slow."""
+        self.assertEqual(self.look(150, 200, 170), -130)
+        self.assertEqual(self.look(*[40] * 100), -130)
 
     def test_nothing_is_played(self):
         """The speaker is not open yet, or it was unplugged."""
-        self.assertEqual(self.look(*[0] * 50, plays=False), 0)
+        self.assertEqual(self.look(*[-500] * 50, plays=False), 0)
         self.speaker.out = None
         self.assertTrue(self.speaker.enough())
+
+
+@unittest.skipIf(callaudio.Gst is None, "GStreamer is missing")
+class TellingTest(unittest.TestCase):
+    """What takes out the echo has to know how late it comes."""
+
+    def setUp(self):
+        self.audio = callaudio.Audio(lambda *what: None, 1)
+        self.audio.pipe, self.told = mock.Mock(), []
+        self.audio.pipe.get_by_name.return_value.get_static_pad.return_value.send_event = self.event
+
+    def event(self, event):
+        self.told.append(event.parse_latency() // Gst.MSECOND - self.audio.plan())
+
+    def look(self, *lates):
+        for late in lates:
+            self.audio.late = lambda late=late: late
+            self.assertTrue(self.audio.enough())
+        told, self.told = self.told, []
+        return told
+
+    def test_once_at_the_beginning(self):
+        """Not before the speaker is open: then its clock stands still, and it
+        seems to be later and later."""
+        self.assertEqual(self.look(None, None, 60, 310, 330, 328, 340, 360, 390), [330])
+
+    def test_only_when_it_matters(self):
+        self.assertEqual(self.look(50, 50, 70, 100, 150, 190), [50])
+        self.assertEqual(self.look(195, 199, 200, 201, 201), [200])
+        self.assertEqual(self.look(150, 141, 140, 139), [140])
+        self.assertEqual(self.look(None, None, 145, 142), [])
+
+    def test_another_speaker(self):
+        self.assertEqual(self.look(50, 50, 300, 302, 302, 48, 50, 50), [50, 302, 50])
+
+    def test_again_after_a_new_plan(self):
+        """All the parts of the pipeline are told what is planned then."""
+        message = mock.Mock(type=Gst.MessageType.LATENCY)
+        self.audio.message(None, message)
+        self.assertEqual(self.told, [])
+        self.assertEqual(self.look(80, 80), [80])
+        self.audio.message(None, message)
+        self.audio.pipe.recalculate_latency.assert_called_with()
+        self.assertEqual(self.told, [80])
 
 
 if __name__ == "__main__":

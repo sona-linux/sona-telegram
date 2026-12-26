@@ -137,7 +137,7 @@ class Heard(Voice):
 
 class Stream(Voices):
     # Nobody waits for an answer here: better too much in store than too little.
-    STORE, AHEAD = 200, 300
+    AHEAD, STORE = 300, 200
 
     def __init__(self, request, number, changed, speaker="", film=False):
         super().__init__(changed, speaker)
@@ -156,7 +156,6 @@ class Stream(Voices):
         self.sends = None if film else True     # whether there is anything to hear; that is not known yet
         self.decoder = None
         self.sound = None               # the Heard of a film
-        self.given = self.AHEAD
         self.cant = False               # it can't be decoded here, and that was said
 
     def start(self):

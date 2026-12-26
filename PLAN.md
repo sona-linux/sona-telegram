@@ -158,6 +158,43 @@ GroupInstanceCustomImpl.cpp of tgcalls):
   nobody takes apart: threads and open files stay behind. So stop() lets go of
   everything (test_nothing_is_left).
 
+And how the sound gets to the ear (December 26, 2026; found on the desktop of
+Fedora 45, in calls, voice chats and streams):
+
+- PipeWire throws away, without a word, what comes too late for its next block
+  of sound. GStreamer's speaker by itself wants each sound to be heard at a
+  certain time, and sets itself right by what the sound card says. So with a
+  long way from there to the ear nothing was heard (headphones by Bluetooth need
+  a quarter of a second), and there were gaps on a busy computer.
+- So in callaudio.py the way does not count: the system's clock, slave-method
+  none, and a queue before the speaker. Each sound is played a fixed time after
+  its own: plan(). In it are how late a packet may be, what the mixer needs, a
+  reserve for a busy computer, and what the sound system takes at once. The
+  pipeline gets it as its latency. So nothing moves when somebody comes or goes.
+- The mixer waits for everybody until the last moment. When somebody turns off
+  their microphone, nothing comes from them any more, and then all the others are
+  as late as a packet may be. So it says nothing how much sound waits just now;
+  what counts is how much time would be left then: left(). enough() looks at that
+  four times a second, and changes ts-offset only when it must. The clock of a
+  sound card is always a little faster or slower than ours. (render-delay is no
+  help: it is for the other parts, not for the one that it is set on. A larger
+  buffer makes the way longer, too.)
+- opusdec with use-inband-fec always waits for the next packet, and plans 120
+  milliseconds for that. It is right to: Telegram's own programs send 60 in each,
+  and 120 in a voice chat. So we don't use it. What is lost is filled in by the
+  decoder, and everybody is heard sooner.
+- What GStreamer calls silence (GAP) does not go to the speaker at all. So
+  something else runs all the time: a tone so quiet that all of it is zero.
+- What takes out the echo (webrtcdsp) has to get the sound of the others before
+  it is heard: so the queue comes after webrtcechoprobe. It finds an echo that
+  is up to 250 milliseconds later than it was told, but never an earlier one; so
+  it is told how late the sound really is (enough() in Audio). Whenever it is
+  told, it begins anew, and for some seconds they can hear themselves: so that
+  happens once, before anybody speaks, and later only when it has to. It is made
+  for voices: a steady tone it may take out.
+- To try that in a hidden machine: "pactl set-port-latency-offset" makes the way
+  of a card as long as you like. The walk with Orca does it.
+
 And for those that come as one stream (December 26, 2026; the page
 core.telegram.org/api/group-calls, StreamingMediaContext.cpp,
 AudioStreamingPartInternal.cpp and VideoStreamingPart.cpp of tgcalls):
