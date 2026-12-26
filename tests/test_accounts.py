@@ -272,6 +272,19 @@ class Several(Folders):
         self.assertFalse(a.accounts[1].wanted())
         self.assertTrue(a.accounts[0].wanted())
 
+    def test_a_message_of_yours_that_could_not_go_out(self):
+        a = self.program(1, 2)
+        a.window.events = lambda events: a.said.append("the window says it")
+        for one in a.accounts:
+            one.model.users[5]["first_name"] = "Work"
+            one.model.chat = lambda _c: "Club"
+            one.model.apply = lambda _u: [("failed", -5, 1, {}, {"code": 400, "message": "CHAT_WRITE_FORBIDDEN"})]
+            one.name = lambda: "Work"
+            one.on_update({"@type": "updateMessageSendFailed"})
+        self.assertEqual(a.said[0], "the window says it")
+        self.assertRegex(a.said[1], "^For Work. Your message in Club was not sent. .+")
+        self.assertEqual(len(a.said), 2)
+
     def test_two_with_one_name(self):
         a = self.program(1, 2)
         with mock.patch("sona_telegram.wording.phone_words", lambda phone, _execute: "+" + phone):

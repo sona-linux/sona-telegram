@@ -98,6 +98,10 @@ class Account:
                 self.want_scheduled(event[1])
             elif event[0] == "service":
                 self.service_notice(event[1])
+            elif event[0] == "failed" and self.app.window is not None and not self.shown():
+                # (Of the one that it shows, the window says it.)
+                self.tell("Your message in %s was not sent. %s" % (self.model.chat(event[1]),
+                                                                   wording.error_words(event[4])))
         if self.app.settings["asked_to_join"] and kind in ("updateSupergroup", "updateBasicGroup", "updateNewChat"):
             for chat_id in {event[1] for event in events}:
                 self.look_let_in(chat_id)

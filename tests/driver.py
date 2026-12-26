@@ -515,7 +515,13 @@ class Run:
                 print("ok:", what or "%s reaches %s" % (key, name))
                 self.seen = len(self.lines())
                 return
+            before = len(self.lines())
             self.key(key)
+            # A busy computer is slow to answer: a second press then would
+            # go one too far.
+            late = time.time() + 0.5
+            while len(self.lines()) == before and time.time() < late:
+                time.sleep(0.02)
         print("\n".join(self.lines()[-30:]), file=sys.stderr)
         fail("%s never reached %r, the keyboard is on %r" % (key, name, self.last_focus()))
 
