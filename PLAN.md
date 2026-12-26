@@ -119,6 +119,16 @@ What was found out for it (December 25, 2026):
   so that port can't be on 127.0.0.1.
 - All of this was compared line by line with Telegram's library, the state of
   December 21, 2026 (TelegramMessenger/tgcalls, 4f025c6).
+- webrtcbin does not listen to who has another certificate than the one that
+  was told, but would send your voice there. So callengine.py compares the
+  certificate itself, and the microphone is off until that is done
+  (test_somebody_in_between).
+- A side that sends no sound, like a call on hold, still says every 2.5 to 7.5
+  seconds that it is there. Telegram takes a call for lost after 20 seconds
+  without anything; here it is 9 for "the connection is gone" and 25 for the
+  end.
+- Programs that announce only 4.0.0, like Telegram in a web browser, can't be
+  called with this. Telegram says so when you try.
 
 ## Not planned
 
@@ -151,9 +161,17 @@ the window: these open in the browser or need Telegram's own app.
   Account (account.py) for each, and the window shows one.
 - Step 6: stories are there with version 2.1.0. Left out of them: posting
   videos, Premium's stealth mode, albums of stories, live streams, and
-  posting somebody else's story again. Calls are not started; step 6 has
-  the plan for them.
+  posting somebody else's story again.
+  Calls between two people are there with version 2.3.0: the first two of the
+  three steps. callengine.py is the sound, callsetup.py, callkeys.py and
+  callrelay.py what the two programs say to each other and how it gets there,
+  calls.py what becomes of a call, callwindow.py and callpages.py what you
+  see. Tested between two of our own, with Chromium's WebRTC in both roles
+  (tests/browser), by keyboard, and on the desktop of Fedora 45 with Orca,
+  where two programs talked with real sound and both were understood. Not
+  tested: with one of Telegram's own programs, and through its real relays.
+  The voice chats of groups are not started.
 - From Unigram, and not here: recording video messages, drawing on photos,
-  making stickers, themes and other looks, QR code login, calls, video
-  chats, gifts and paid things, mini apps, topics of a bot's chat, business
-  tools.
+  making stickers, themes and other looks, QR code login, video in calls,
+  the voice chats of groups, gifts and paid things, mini apps, topics of a
+  bot's chat, business tools.

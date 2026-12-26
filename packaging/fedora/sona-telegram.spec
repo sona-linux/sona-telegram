@@ -10,7 +10,7 @@
 %bcond_without updates
 
 Name:           sona-telegram
-Version:        2.2.1
+Version:        2.3.0
 Release:        1
 Summary:        Telegram, made for screen readers
 License:        GPL-3.0-or-later
@@ -55,8 +55,8 @@ Recommends:     xdg-user-dirs
 %description
 A Telegram program that is made to be used with a screen reader and the
 keyboard: a plain window with lists that Orca reads, a key and a button for
-everything, voice messages, and new messages said aloud. Telegram's own
-library, TDLib, does all of Telegram's work.
+everything, voice messages, calls, and new messages said aloud. Telegram's
+own library, TDLib, does all of Telegram's work.
 
 It comes from the Sona team (sonalinux.com) and is not made by Telegram.
 
@@ -115,6 +115,11 @@ systemd-run --quiet --no-block --collect --unit=sona-packages-key --property=Run
 %endif
 
 %changelog
+* Sat Dec 26 2026 The Sona team <packages@sonalinux.com> - 2.3.0-1
+- Calls between two people. They need two more parts of GStreamer, webrtcbin
+  and the one of libnice.
+- "Do not disturb" of GNOME, KDE, MATE and Cinnamon is kept.
+
 * Sat Dec 26 2026 The Sona team <packages@sonalinux.com> - 2.2.1-1
 - New versions come with Fedora's own updates: the package says where they
   are, in /etc/yum.repos.d/sona.repo.

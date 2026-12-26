@@ -21,9 +21,9 @@
       and a menu on everything.
     </p>
     <p>
-      It plays and records voice messages, sends photos, files, polls and
-      stickers, runs groups and channels, and has all the settings of your
-      account.
+      It makes calls, plays and records voice messages, sends photos, files,
+      polls and stickers, runs groups and channels, and has all the settings
+      of your account.
     </p>
     <p>It uses the Telegram API. It is not made by Telegram.</p>
   </description>
@@ -39,6 +39,20 @@
     <content_attribute id="social-audio">intense</content_attribute>
   </content_rating>
   <releases>
+    <release version="2.3.0" date="2026-12-26">
+      <description>
+        <p>
+          Calls: talk with the people you know. Call, beside the name of a
+          person, or Alt and Shift with C, calls them. When somebody calls
+          you, it rings, and your screen reader says who it is. Alt and Y
+          takes the call, Alt and N does not.
+        </p>
+        <p>
+          When you switch on Do Not Disturb in your desktop, Sona Telegram is
+          quiet too.
+        </p>
+      </description>
+    </release>
     <release version="2.2.1" date="2026-12-26">
       <description>
         <p>
