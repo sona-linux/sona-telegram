@@ -47,8 +47,8 @@ def running(r):
     r.on("button|Go to the voice chat|", "Escape: the topics, and the button now leads to it")
     r.key("space")
     r.on("button|Unmute|", "like this", "Reading evening, voice chat of Sona Users")
-    for who in (ALICE, BOB, CAROL):
-        r.voice("comes", USERS, who=who, mic="not allowed" if who == CAROL else "on")
+    r.inject(*({"@type": "standinVoice", "what": "comes", "chat_id": USERS, "who": who, "mic": mic} for who, mic in (
+        (ALICE, "on"), (BOB, "on"), (CAROL, "not allowed"))))
     r.expect("SAY Alice Example, Bob Example and Carol Sample came.", "people come")
     r.voice("is", USERS, who=CAROL, hand=True)
     r.expect("SAY Carol Sample wants to speak.", "one of them may not speak, and wants to")

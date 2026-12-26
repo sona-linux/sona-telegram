@@ -117,15 +117,15 @@ def gone_messages(r):
     r.expect("About that one", "a reply to a message that is gone", kind="SAY")
     r.key("alt+2", "Left")
     r.expect("SAY The message it replies to is not there any more.", "Left says so")
-    r.key("Left")
-    r.expect("SAY That message is not in the chat any more.", "Left again too")
+    r.twice("Left")
+    r.expect("SAY That message is not in the chat any more.", "Left twice too")
     r.wait_for(lambda: number(r) in (20, 22), "at the message beside where it was")
     r.new(TALK, 1101, "Like in the club", ALICE, reply_to={"@type": "messageReplyToMessage", "chat_id": CLUB,
                                                           "message_id": M(37)})
     r.expect("Like in the club", "a reply to a message of another chat", kind="SAY")
     r.key("alt+2")
     r.expect("Like in the club", "at it", kind="FOCUS")
-    r.key("Left", "Left")
+    r.twice("Left")
     r.expect("FOCUS list|Messages in Book Club", "Left twice opens that chat")
     r.expect("FOCUS list item|", "at the message")
     r.new(CLUB, 1102, "Well said", ALICE, reply_to={

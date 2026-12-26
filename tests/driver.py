@@ -20,9 +20,11 @@ checks each request), and that it wrote no error.
 """
 
 import base64
+import glob
 import http.server
 import json
 import os
+import random
 import re
 import shutil
 import signal
@@ -50,10 +52,12 @@ os.environ["TZ"] = clock_at(*map(int, os.environ.get("TEST_CLOCK", "15:00").spli
 time.tzset()
 
 import standin_world as world  # noqa: E402
+import x11  # noqa: E402
 
 FUNCTION_KEYS = [67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 95, 96]     # F1 to F12
 TIMEOUT = 20
-SETTLED = 0.08          # no new line in the log for so long: a key is dealt with
+SETTLED = 0.08          # no new line in the log for so long: it has said all it says about a key
+STALLS = random.Random(int(os.environ["TEST_STALLS"])) if os.environ.get("TEST_STALLS") else None
 API_ANSWER = {"api_id": 12345, "api_hash": "0123456789abcdef0123456789abcdef"}
 # What GTK says that is not about this program: no accessibility bus here,
 # no icon theme, no settings daemon.
@@ -103,6 +107,7 @@ class Run:
         self.problems = os.path.join(self.tmp, "problems.log")
         self.errors = os.path.join(self.tmp, "errors.log")
         self.inject_file = os.path.join(self.tmp, "inject.json")
+        self.injected = 0       # lines in it
         self.room_file = os.path.join(self.tmp, "room.txt")
         self.seen = 0
         self.app = None
@@ -202,6 +207,7 @@ class Run:
             fail("this computer has /etc/sona/telegram-api.json; the test needs none")
         self.display = self.hidden_display()
         self.env["DISPLAY"] = self.display
+        self.windows = x11.Display(self.display)
         bus = os.path.join(self.env["XDG_RUNTIME_DIR"], "bus")
         conf = os.path.join(self.tmp, "session.conf")
         with open(conf, "w") as f:
@@ -362,17 +368,47 @@ class Run:
                 return
             time.sleep(0.02)
 
+    def done(self):
+        """Until the program has dealt with the keys, and said all it says
+        about them. Without this, what it said before a key would count as
+        its answer when the computer has much to do."""
+        self.windows.done(TIMEOUT)
+        self.settle()
+
     def key(self, *keys):
         for k in keys:
             # By number: with some keyboard descriptions (Fedora 44's),
             # xdotool sends Alt+F2 when it is asked for F2.
             k = re.sub(r"\bF(\d+)$", lambda m: str(FUNCTION_KEYS[int(m.group(1)) - 1]), k)
+            self.stall()
             self.xdo("key", "--clearmodifiers", k)
-            self.settle()
+            self.done()
+
+    def twice(self, key):
+        """Presses a key twice, quickly: some do something else then. (A
+        press before that is forgotten after a second.)"""
+        time.sleep(1.1)
+        self.stall()
+        self.xdo("key", "--clearmodifiers", key, key)
+        self.done()
 
     def type(self, text):
+        self.stall()
         self.xdo("type", "--delay", "15", text)
-        self.settle()
+        self.done()
+
+    def stall(self):
+        """TEST_STALLS=NUMBER: now and then the program stands still for a
+        moment, as on a computer that has far too much to do; the number
+        says when. A test must go the same way then."""
+        if STALLS and self.app and self.app.poll() is None and STALLS.random() < 0.2:
+            self.app.send_signal(signal.SIGSTOP)
+            threading.Timer(STALLS.uniform(0.2, 1.5), self.app.send_signal, (signal.SIGCONT,)).start()
+
+    def close_window(self):
+        """Closes the window that has the keyboard, as Alt+F4 does."""
+        self.windows.close(int(self.focus()))
+        self.done()
 
     def lines(self):
         try:
@@ -448,9 +484,31 @@ class Run:
             time.sleep(0.05)
         fail("no stand-in was asked for %r (%s)" % (text, what))
 
-    def inject(self, obj):
+    def inject(self, *objects):
+        """Something for the stand-in TDLib, or several things at the same
+        moment; when this is over, it has them, and the program too."""
+        self.stall()
         with open(self.inject_file, "a", encoding="utf-8") as f:
-            f.write(json.dumps(dict({"@account": self.whose}, **obj)) + "\n")
+            f.write("".join(json.dumps(dict({"@account": self.whose}, **obj)) + "\n" for obj in objects))
+        self.injected += len(objects)
+        deadline = time.time() + TIMEOUT
+        while time.time() < deadline and not all(n >= self.injected for n in self.taken()):
+            time.sleep(0.02)
+        self.done()
+
+    def taken(self):
+        """How many of these lines each stand-in has that still runs."""
+        out = []
+        for path in glob.glob(self.inject_file + ".taken-*"):
+            try:
+                with open("/proc/%s/stat" % path.rsplit("-", 1)[1]) as f:
+                    runs = f.read().rsplit(")", 1)[1].split()[0] not in "ZX"
+                with open(path) as f:
+                    if runs:
+                        out.append(int(f.read() or 0))
+            except OSError:
+                pass            # it ended
+        return out
 
     # ----- Telegram's side -----
     def new(self, chat_id, number, words, sender=world.ALICE, **more):

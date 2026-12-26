@@ -8,7 +8,6 @@ and quitting in the middle of one. The sound is a stand-in
 """
 
 import os
-import subprocess
 import sys
 import time
 
@@ -50,7 +49,7 @@ def closed(r):
     time.sleep(1.5)
     r.key("Escape")
     r.on("list item|", "in the chats")
-    subprocess.run([sys.executable, os.path.join(driver.HERE, "x11_close.py"), r.focus()], env=r.env, check=True)
+    r.close_window()
     r.on("button|Unmute|", "the window with the chats is closed: that of the voice chat is there", CLUB_VOICE)
     r.voice("comes", who=CAROL)
     r.expect("SAY Carol Sample came.", "and says what happens")

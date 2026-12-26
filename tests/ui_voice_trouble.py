@@ -221,6 +221,7 @@ def links(r):
     r.inject({"@type": "updateSupergroup", "supergroup": dict(
         world.supergroups()[201], usernames=world.usernames("sonatalk"))})
     r.voice("starts", TALK, people=[ALICE], mute_new_participants=True)
+    r.expect("SAY Sona News Chat: Alice Example started a voice chat", "one that has a name, for links")
     r.follow("https://t.me/sonatalk?voicechat")
     r.requested("joinVideoChat", lambda q: not q["invite_hash"], "a link takes you in")
     r.expect("SAY You are in. 2 people. You may only listen.", "to listen")
