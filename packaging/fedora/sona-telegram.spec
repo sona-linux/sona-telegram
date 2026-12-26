@@ -4,13 +4,13 @@
 # GStreamer come from Fedora itself. tools/test-fedora.py builds it,
 # installs it and tries it on a real Fedora.
 
-# rpmbuild --with updates: the package also says where its updates come
-# from (packaging/fedora/publish.sh puts them there). Without it, a new
-# version is installed by hand, from the releases on GitHub.
-%bcond_with updates
+# The package also says where its updates come from: Sona's package source on
+# sonalinux.com, where packaging/fedora/publish.sh puts new versions. For a
+# package of your own, without that: rpmbuild --without updates.
+%bcond_without updates
 
 Name:           sona-telegram
-Version:        2.2.0
+Version:        2.2.1
 Release:        1
 Summary:        Telegram, made for screen readers
 License:        GPL-3.0-or-later
@@ -83,6 +83,18 @@ desktop-file-validate %{buildroot}%{_sysconfdir}/xdg/autostart/%{name}.desktop
 appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/org.sona.Telegram.metainfo.xml
 HOME=$PWD/test-home NO_AT_BRIDGE=1 %{python3} -m unittest discover -s tests
 
+%if %{with updates}
+%posttrans
+# Fedora has to know the key before the first update comes: its Software
+# program can't ask about keys, and then installs no updates at all. The list
+# of keys is locked until this installation is done, so this starts beside it
+# and tries until it may, for ten minutes at most.
+systemd-run --quiet --no-block --collect --unit=sona-packages-key --property=RuntimeMaxSec=600 /bin/sh -c \
+    'cd %{_sysconfdir}/pki/rpm-gpg || exit
+    while [ -e RPM-GPG-KEY-sona ] && ! rpmkeys --import RPM-GPG-KEY-sona 2>/dev/null; do sleep 1; done' \
+    >/dev/null 2>&1 || :
+%endif
+
 %files
 %license LICENSE
 %doc README.md
@@ -98,6 +110,10 @@ HOME=$PWD/test-home NO_AT_BRIDGE=1 %{python3} -m unittest discover -s tests
 %endif
 
 %changelog
+* Sat Dec 26 2026 The Sona team <packages@sonalinux.com> - 2.2.1-1
+- New versions come with Fedora's own updates: the package says where they
+  are, in /etc/yum.repos.d/sona.repo.
+
 * Sat Dec 26 2026 The Sona team <packages@sonalinux.com> - 2.2.0-1
 - Several accounts: three, and one more for each with Premium. The window
   shows one of them, and new messages of all are told.

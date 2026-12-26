@@ -80,9 +80,21 @@ the window: these open in the browser or need Telegram's own app.
 ## How far it is
 
 - Step 1: done with 1.3.0 (December 25, 2026). Tested on Fedora 44 and 45,
-  and heard with Orca on the desktop of Fedora 45. It does not update by
-  itself yet: that needs a place for the packages on sonalinux.com
-  (packaging/fedora/publish.sh is ready for it).
+  and heard with Orca on the desktop of Fedora 45. Since 2.2.1 it updates
+  with Fedora's own updates, from https://sonalinux.com/fedora/
+  (packaging/fedora/publish.sh puts new versions there, and
+  tests/fedora_updates.py tries that they arrive).
+  The way of a person was tried on the desktop of Fedora 45: the file from
+  the README's address, opened from Files, installed with Fedora's Software
+  program (Alt+I, then the password), started from the search. Orca reads
+  all of it, up to the page that asks for the phone number. Later the update,
+  with the same program: Download, then Restart & Update.
+  Found on the way: that program can't ask about the key of a package source.
+  With the dnf of the discs (5.4.1 on Fedora 44, 5.4.6 on 45) it then waits
+  five minutes, or installs no updates at all, not even Fedora's own. So the
+  package makes the key known itself (%posttrans in the recipe). To switch
+  the check of the packages off instead is no way out: then every update asks
+  for a password. Tried with the oldest and the newest dnf of both Fedoras.
 - Steps 2 to 5: written, in version 2.0.0. All that the window does was
   compared with the source of TDLib 1.8.72: what counts as read, which
   messages you are told of, topics, comments, deleting. The stand-in in tests/
