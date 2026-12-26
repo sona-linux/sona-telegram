@@ -345,7 +345,9 @@ class CallTest(unittest.TestCase):
                     return time.monotonic() > end
                 self.until(listen, "time stands still")
                 if clean:
-                    self.assertLess(sum(loud) / len(loud), 0.05, "Alice hears herself")
+                    # (While it learns the room, a syllable may get through, more so on a busy computer: up to
+                    # 0.06 was seen. Told a wrong time it was 0.37 and more, and 0.64 without the filter.)
+                    self.assertLess(sum(loud) / len(loud), 0.15, "Alice hears herself")
                 else:
                     self.assertGreater(sum(loud) / len(loud), 0.3, "there is no echo in this room")
                 there.speaks, room.speaks = False, True

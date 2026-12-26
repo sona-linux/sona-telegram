@@ -751,7 +751,7 @@ def voice(m, w, version):
     the_other_side(m, p, "people", "%d --after /home/liveuser/speak" % CLUB)
     time.sleep(6)
     w.step("the group in the list says that there is a voice chat",
-           lambda: (m.key("Down"), time.sleep(3), m.key("Up")), [("voice chat now", "chat now", "voice cat")])
+           lambda: (m.key("Down"), time.sleep(3), m.key("Up")), [("voice chat now", "chat now", "chat ow", "voice cat")])
     w.step("Alt+Shift+C: you are in, with the microphone off", lambda: m.key("alt+shift+c"),
            [("you are in",), ("2 people", "two people"), ("microphone is off", "microphone off")], longest=25)
     stays_awake(m, w, True, "in a voice chat")
