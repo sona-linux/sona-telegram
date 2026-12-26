@@ -16,7 +16,7 @@ import time
 
 from gi.repository import GLib
 
-from . import callsetup, callsounds, config, notices, wording
+from . import awake, callsetup, callsounds, config, notices, wording
 
 PROTOCOL = {"@type": "callProtocol", "udp_p2p": True, "udp_reflector": True, "min_layer": 65, "max_layer": 92,
             "library_versions": list(callsetup.VERSIONS)}
@@ -75,6 +75,7 @@ class Calls:
         self.now = None             # the Call that goes on
         self.over = {}              # (account's number, call's number): the Call, of those that ended
         self.sounds = callsounds.Sounds()
+        self.awake = awake.Awake(app)
 
     # ----- in words -----
     def who(self, call):
@@ -243,6 +244,7 @@ class Calls:
             self.drop(call, lost=True)
             self.end("The sound of the call could not start: %s." % str(e).rstrip("."))
             return
+        self.awake.on(call.window or self.app.window, "You are in a call")
         call.engine.mute(call.muted)
         early, call.early = call.early, []
         for data in early:
@@ -350,6 +352,7 @@ class Calls:
         call.here = any(w is not None and w.is_active() for w in (self.app.window, call.window))
         self.keep(call)
         notices.test_log("CALL", "over")
+        self.awake.off()
         if call.engine is not None:
             call.engine.stop()
         if sound:
