@@ -332,7 +332,7 @@ class CallTest(unittest.TestCase):
             with self.subTest(late=late, clean=clean):
                 self.call(sources=(mouth, mouth), clean=clean)
                 alice, robert = self.caller, self.called
-                robert.engine.late = lambda late=late: late         # that the sound system tells
+                robert.engine.lag = lambda late=late: late          # that the sound system tells
                 room, there = Room(robert.engine, late), Room(alice.engine)
                 self.addCleanup(room.leave)
                 self.addCleanup(there.leave)
@@ -475,32 +475,35 @@ class InTimeTest(unittest.TestCase):
         return self.speaker.given
 
     def test_all_is_well(self):
-        self.assertEqual(self.look(*[40, 60, 130, 5, 0, 20, 135, 300, 90] * 20), 0)
+        self.assertEqual(self.look(*[40, 60, 130, 5, 0, 20, 145, 300, 90] * 20), 0)
         self.speaker.out.set_property.assert_not_called()
 
     def test_it_comes_too_late(self):
         """Then it gets more time, and still more when that is no help; but
         not without an end."""
-        self.assertEqual([self.look(0) for _i in range(9)], [0, 0, 40, 40, 40, 120, 120, 120, 280])
-        self.assertEqual(self.look(*[0] * 100), 40 + 80 + 160 + 320 + 640)
-        self.assertEqual(self.look(30, 0, 0, 0), 1240 + 40)
+        self.assertEqual([self.look(0) for _i in range(9)], [0, 0, 50, 50, 50, 150, 150, 150, 350])
+        self.assertEqual(self.look(*[0] * 100), 50 + 100 + 200 + 400 + 800)
+        self.assertEqual(self.look(30, 0, 0, 0), 1550 + 50)
 
     def test_so_late_that_nothing_waits(self):
         """What is played now would have been early. But when nothing waits
         after it, the next one does not come in time."""
         self.waiting = 0
-        self.assertEqual(self.look(150, 150, 150), 40)
+        self.assertEqual(self.look(150, 150, 150), 50)
 
     def test_somebody_needs_more_time(self):
         """A part that takes longer than others: the sound gets that."""
-        self.assertEqual(self.look(40, 40, 40), 0)
+        self.assertEqual(self.look(50, 50, 50), 0)
         self.slow = 120
-        self.assertEqual(self.look(40, 40, 40), 100)
+        self.assertEqual(self.look(50, 50, 50), 110)
 
-    def test_too_early(self):
-        """The speaker began late, or its clock is slow."""
-        self.assertEqual(self.look(150, 200, 170), -130)
-        self.assertEqual(self.look(*[40] * 100), -130)
+    def test_set_right_at_the_beginning(self):
+        """A speaker does not begin at once. That is put right exactly, once.
+        Later only much of it counts."""
+        self.assertEqual(self.look(20, 95, 95), -45)
+        self.assertEqual(self.look(*[50, 95, 140, 60] * 20), -45)
+        self.assertEqual(self.look(200), -45)
+        self.assertEqual(self.look(160), -45 - 110)
 
     def test_nothing_is_played(self):
         """The speaker is not open yet, or it was unplugged."""
@@ -521,9 +524,9 @@ class TellingTest(unittest.TestCase):
     def event(self, event):
         self.told.append(event.parse_latency() // Gst.MSECOND - self.audio.plan())
 
-    def look(self, *lates):
-        for late in lates:
-            self.audio.late = lambda late=late: late
+    def look(self, *lags):
+        for lag in lags:
+            self.audio.lag = lambda lag=lag: lag
             self.assertTrue(self.audio.enough())
         told, self.told = self.told, []
         return told
@@ -538,6 +541,14 @@ class TellingTest(unittest.TestCase):
         self.assertEqual(self.look(195, 199, 200, 201, 201), [200])
         self.assertEqual(self.look(150, 141, 140, 139), [140])
         self.assertEqual(self.look(None, None, 145, 142), [])
+
+    def test_when_the_sound_is_moved(self):
+        """What enough() gives counts, too."""
+        self.assertEqual(self.look(80, 80), [80])
+        self.audio.given = -50
+        self.assertEqual(self.look(80, 80), [])
+        self.audio.given = -110
+        self.assertEqual(self.look(80, 80), [-30])
 
     def test_another_speaker(self):
         self.assertEqual(self.look(50, 50, 300, 302, 302, 48, 50, 50), [50, 302, 50])

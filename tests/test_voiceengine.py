@@ -167,6 +167,7 @@ class VoiceTest(unittest.TestCase):
     def test_somebody_leaves(self):
         """And comes back, with another number; and somebody comes late."""
         alice, bob = self.both()
+        self.until(lambda: alice.speaks(bob), "nobody noticed that Bob speaks")
         self.server.leave("Bob")
         bob.room.stop()
         alice.room.forget(bob.ssrc)
@@ -189,7 +190,7 @@ class VoiceTest(unittest.TestCase):
         alice, bob, carol = self.come(*TONES)
         for p in (bob, carol):
             p.room.mute(False)
-        self.until(lambda: alice.tones() == {"Bob", "Carol"}, "they are not heard")
+        self.until(lambda: alice.tones() == {"Bob", "Carol"} and alice.speaks(bob), "they are not heard")
         alice.room.forget(bob.ssrc)
         self.until(lambda: alice.tones() == {"Carol"}, "Bob is still heard")
         self.wait(voiceengine.EMPTY + 1)

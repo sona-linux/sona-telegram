@@ -41,7 +41,7 @@ SILENCE = "audiotestsrc is-live=true wave=silence"
 NOTHING = "audiotestsrc is-live=true volume=0.00001 samplesperbuffer=480"
 # Here the sound waits for the speaker.
 WAITS = "queue name=waits max-size-buffers=0 max-size-bytes=0 max-size-time=%d" % (10 * 10 ** 9)
-MIXED = 20              # milliseconds: so long it takes to put together what is heard
+MIXED = 10              # milliseconds: so long it takes to put together what is heard
 LOOKS = 250             # ... between two looks whether it is there in time (enough() in Speaker)
 IN_VAIN = 5             # so often it gets more time without any help, and then something else must be wrong
 
@@ -74,14 +74,15 @@ def devices():
     return out
 
 
-def more_time(left, ahead):
+def more_time(left, ahead, much):
     """At the last looks, the sound was so many milliseconds early at the
     speaker, and it should be as many as ahead says. So many milliseconds
-    later everything has to be heard, or, below 0, earlier. A little more or
-    less does not matter: each change can be heard."""
-    if len(left) < 3 or max(left) >= ahead / 4 and min(left) <= ahead + 100:
+    later everything has to be heard, or, below 0, earlier. Each change can be
+    heard: so when it is a little early, but not by so much more, it stays."""
+    if len(left) < 3:
         return 0
-    return ahead - sorted(left)[1]
+    middle = sorted(left)[1]
+    return ahead - middle if max(left) < ahead / 4 or middle > ahead + much else 0
 
 
 def log(*words):
@@ -96,7 +97,7 @@ class Speaker:
 
     CHANNELS = 1                # of what the speaker plays
     LATENCY = 0                 # so many milliseconds may a packet be late
-    AHEAD = 40                  # ... and so many earlier than it has to be there is even a sound that is so late
+    AHEAD = 50                  # ... and so many earlier than it has to be there is even a sound that is so late
     STORE = 60                  # ... and so many of sound the computer's sound system takes at once
     ENDS = ("lost", "wrong", "stream")      # states after which there is no other
 
@@ -108,6 +109,7 @@ class Speaker:
         self.stopped = False
         self.watch = self.clock = self.looks = None
         self.lefts, self.handed = [], 0         # what left() said at the last looks, and how many pieces were played
+        self.exact = False              # that it was set right once, at the beginning
         self.given, self.in_vain = 0, 0         # what enough() gave, in milliseconds; and so often that did not help
 
     # ----- for all that comes from another thread -----
@@ -267,13 +269,15 @@ class Speaker:
 
     def enough(self):
         """Is the sound there in time, always? A speaker does not begin at
-        once, and the clock of a sound card is always a little faster or
-        slower than ours."""
+        once: that is set right before there is much to hear. And the clock of
+        a sound card is always a little faster or slower than ours: that
+        matters after an hour or so."""
         left = None if self.out is None else self.left()
         if left is None:
             return True
         self.lefts = self.lefts[-2:] + [left]
-        more = more_time(self.lefts, self.AHEAD)
+        more = more_time(self.lefts, self.AHEAD, 100 if self.exact else 20)
+        self.exact = self.exact or len(self.lefts) == 3
         if left >= self.AHEAD / 4:
             self.in_vain = 0
         elif more > 0:
@@ -287,16 +291,16 @@ class Speaker:
             self.out.set_property("ts-offset", self.given * Gst.MSECOND)
         return True
 
-    def late(self):
-        """So many milliseconds later than planned does the sound come out of
-        the speaker, as far as the sound system tells. None when that is not
-        known: it is not open."""
+    def lag(self):
+        """So many milliseconds later than planned does the sound card play,
+        as far as the sound system tells. What enough() gave comes on top.
+        None when that is not known: it is not open."""
         clock = self.out and self.out.provide_clock()
         if not clock:
             return None
         there, here, _times, _parts = clock.get_calibration()       # the same moment, for both clocks
         passed = self.pipe.get_pipeline_clock().get_time() - here
-        return self.given + (passed - (clock.get_internal_time() - there)) // Gst.MSECOND
+        return (passed - (clock.get_internal_time() - there)) // Gst.MSECOND
 
     def message(self, _bus, msg):
         if msg.type in (Gst.MessageType.ERROR, Gst.MessageType.WARNING):
@@ -324,7 +328,7 @@ class Audio(Speaker):
     """With the microphone, and webrtcbin. microphone: a name from devices()
     too. clean: whether echo and noise are taken out of what it hears."""
 
-    LATENCY = 100
+    LATENCY = 80
 
     def __init__(self, changed, ssrc, microphone="", speaker="", clean=True):
         super().__init__(changed, speaker)
@@ -332,7 +336,7 @@ class Audio(Speaker):
         self.microphone, self.clean = microphone, clean
         self.rtc = self.way_out = self.mine = self.microphone_part = None
         self.probe = "heard%d" % id(self)
-        self.late_before = None         # what late() said at the last look
+        self.lagged = None              # what lag() said at the last look
         self.echo_late = None           # so many milliseconds later is the echo, as the filter was told
         self.begins = random.randrange(1 << 32)     # where the time of our packets begins
         self.muted = False
@@ -406,10 +410,10 @@ class Audio(Speaker):
         there can be an echo: so that is best before anybody is heard, and
         later only when it would not find it."""
         super().enough()
-        before, late = self.late_before, self.late()
-        self.late_before = late
-        if None in (before, late) or abs(late - before) > 20:
+        before, self.lagged = self.lagged, self.lag()
+        if None in (before, self.lagged) or abs(self.lagged - before) > 20:
             return True                 # the speaker is just being opened, or another one is
+        late = self.lagged + self.given
         if self.echo_late is None or not -60 < late - self.echo_late < 150:
             log("the echo is %d milliseconds late" % late)
             self.echo_late = late

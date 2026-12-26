@@ -175,14 +175,15 @@ Fedora 45, in calls, voice chats and streams):
   their microphone, nothing comes from them any more, and then all the others are
   as late as a packet may be. So it says nothing how much sound waits just now;
   what counts is how much time would be left then: left(). enough() looks at that
-  four times a second, and changes ts-offset only when it must. The clock of a
-  sound card is always a little faster or slower than ours. (render-delay is no
-  help: it is for the other parts, not for the one that it is set on. A larger
-  buffer makes the way longer, too.)
+  four times a second. Once, at the beginning, it sets ts-offset exactly, since a
+  speaker does not begin at once. Later it changes that only when it must: the
+  clock of a sound card is always a little faster or slower than ours.
+  (render-delay is no help: it is for the other parts, not for the one that it is
+  set on. A larger buffer makes the way longer, too.)
 - opusdec with use-inband-fec always waits for the next packet, and plans 120
   milliseconds for that. It is right to: Telegram's own programs send 60 in each,
-  and 120 in a voice chat. So we don't use it. What is lost is filled in by the
-  decoder, and everybody is heard sooner.
+  and 120 in a voice chat. So we don't use it: that would make every answer in a
+  talk come later. What is lost is filled in by the decoder.
 - What GStreamer calls silence (GAP) does not go to the speaker at all. So
   something else runs all the time: a tone so quiet that all of it is zero.
 - What takes out the echo (webrtcdsp) has to get the sound of the others before
