@@ -1,0 +1,197 @@
+# Voice chats without a window, a sound or Telegram: what is said of who is
+# there, and what becomes of the connection.
+
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+import helpers  # noqa: F401
+from standin_world import ALICE, BOB, CLUB, ME, user_id
+
+try:
+    import gi
+    gi.require_version("Gtk", "3.0")
+    from sona_telegram import voicechat
+    HAVE = True
+except (ImportError, ValueError):
+    HAVE = False
+
+
+def person(who=ALICE, **more):
+    return dict({"participant_id": user_id(who), "audio_source_id": 2000 + who, "is_current_user": who == ME,
+                 "is_muted_for_all_users": True, "can_unmute_self": True, "volume_level": 10000, "order": "1"}, **more)
+
+
+@unittest.skipUnless(HAVE, "GTK is not here")
+class Words(unittest.TestCase):
+    def test_who_is_there(self):
+        for more, words in (
+                ({}, "Alice, microphone off"),
+                ({"is_muted_for_all_users": False}, "Alice, microphone on"),
+                ({"is_muted_for_all_users": False, "is_speaking": True}, "Alice, speaks now, microphone on"),
+                ({"can_unmute_self": False}, "Alice, only listens"),
+                ({"can_unmute_self": False, "is_hand_raised": True}, "Alice, wants to speak, only listens"),
+                ({"volume_level": 5000}, "Alice, microphone off, volume 50 percent"),
+                ({"volume_level": 0}, "Alice, microphone off"),
+                ({"volume_level": 5000, "is_muted_for_current_user": True}, "Alice, microphone off, muted for you"),
+                ({"video_info": {}, "screen_sharing_video_info": None}, "Alice, microphone off"),
+                ({"video_info": {"x": 1}, "screen_sharing_video_info": {"x": 1}},
+                 "Alice, microphone off, camera on, shows their screen")):
+            self.assertEqual(voicechat.person_words("Alice", person(**more)), words)
+        self.assertEqual(voicechat.person_words("Alice", person(is_speaking=True), speaks=False),
+                         "Alice, microphone off")
+
+    def test_how_loud(self):
+        self.assertEqual([voicechat.loud(person(**more)) for more in (
+            {}, {"volume_level": 20000}, {"volume_level": 100}, {"volume_level": 0},
+            {"is_muted_for_current_user": True})], [1.0, 2.0, 0.01, 1.0, 0.0])
+
+
+class Room:
+    """The sound: it writes down what it is told."""
+
+    def __init__(self, test, ready, changed, **_more):
+        self.test, self.ready, self.changed, self.told = test, ready, changed, []
+        test.rooms.append(self)
+
+    def start(self):
+        self.ready(4000000001, "{}")
+
+    def __getattr__(self, name):
+        return lambda *what: self.told.append((name,) + what)
+
+
+@unittest.skipUnless(HAVE, "GTK is not here")
+class Connection(unittest.TestCase):
+    def setUp(self):
+        self.rooms, self.asked, self.said, self.timers, self.now = [], [], [], [], 1000.0
+        client = SimpleNamespace(request=lambda q, then: self.asked.append((q, then)))
+        model = SimpleNamespace(voice_words=lambda _c: "voice chat", chat=lambda _c: "Book Club",
+                                sender=lambda s: {ALICE: "Alice", BOB: "Bob", ME: "You"}[s["user_id"]])
+        self.account = SimpleNamespace(number=1, client=client, model=model, tell=self.said.append, shown=lambda: True)
+        app = SimpleNamespace(window=None, tell=self.said.append, closed_to_others=lambda: False, settings={
+            "microphone": "", "speaker": "", "clean_sound": True, "voice_people": True, "voice_messages": True})
+        self.voice = voicechat.Voice(app)
+        self.voice.sounds = self.voice.awake = mock.Mock()
+        self.voice.show = lambda: None
+
+        def timeout(_milliseconds, do, *more):
+            self.timers.append((do, more))
+            return len(self.timers)
+        for one in (mock.patch.object(voicechat, "engine", lambda _name: SimpleNamespace(
+                Room=lambda *a, **more: Room(self, *a, **more))),
+                mock.patch.object(voicechat, "GLib", SimpleNamespace(
+                    timeout_add=timeout, source_remove=lambda _n: None, Error=OSError)),
+                mock.patch.object(voicechat.time, "monotonic", lambda: self.now)):
+            one.start()
+            self.addCleanup(one.stop)
+
+    def asks(self, kind):
+        return [q for q, _then in self.asked if q["@type"] == kind]
+
+    def answer(self, result, number=-1):
+        """What the last one that wants to come in gets."""
+        [then for q, then in self.asked if q["@type"] == "joinVideoChat"][number](result)
+
+    def time_goes(self, seconds):
+        self.now += seconds
+        timers, self.timers = self.timers, []
+        for do, more in timers:
+            do(*more)
+
+    def come(self, *people):
+        """You are in, with these."""
+        self.voice.known[1, 7] = {"id": 7, "is_active": True, "is_joined": True, "participant_count": 1 + len(people)}
+        self.voice.begin(self.account, CLUB, 7)
+        for p in (person(ME),) + people:
+            self.voice.person(self.account, 7, p)
+        self.answer({"@type": "text", "text": "{}"})
+        self.assertEqual(self.rooms[-1].told[-1], ("joined", "{}"))
+        self.rooms[-1].changed("state", "connected")
+        self.assertEqual(self.voice.now.state, "in")
+        self.said.clear()
+
+    def test_the_way_is_looked_for_for_two_minutes(self):
+        self.come()
+        self.rooms[-1].changed("state", "lost")
+        self.assertEqual(self.said, ["The connection is gone. Trying to get it back."])
+        for _ in range(50):
+            if self.voice.now is None:
+                break
+            self.time_goes(8)
+            if self.voice.now is not None:
+                self.answer({"@type": "error", "code": 500, "message": "Request aborted"})
+        self.assertEqual(self.now, 1000 + 16 * 8)
+        self.time_goes(0.6)
+        self.assertEqual(self.said, ["The connection is gone. Trying to get it back.",
+                                     "The connection to the voice chat was lost."])
+        self.assertEqual(len(self.asks("leaveGroupCall")), 1)
+
+    def test_it_never_was_there(self):
+        self.voice.known[1, 7] = {"id": 7, "is_active": True}
+        self.voice.begin(self.account, CLUB, 7)
+        while self.voice.now is not None:
+            self.answer({"@type": "error", "code": 500, "message": "Request aborted"})
+            self.time_goes(8)
+        self.time_goes(0.6)
+        self.assertEqual(self.said, ["The voice chat could not be reached."])
+        # First at once, then ever more slowly: no more than that is asked.
+        self.assertLess(len(self.asks("joinVideoChat")), 20)
+
+    def test_the_microphone_can_always_be_switched_off(self):
+        self.come()
+        self.voice.mute()
+        self.assertEqual(self.said.pop(), "Microphone on.")
+        self.rooms[-1].changed("state", "lost")
+        self.said.clear()
+        self.voice.mute()
+        self.assertEqual(self.said, ["Microphone off."])
+        self.time_goes(0)
+        self.assertEqual(self.asks("joinVideoChat")[-1]["join_parameters"]["is_muted"], True)
+        self.assertEqual(self.rooms[-1].told[0], ("mute", True))
+
+    def test_an_answer_that_comes_too_late(self):
+        """You chose somebody else to be there as, meanwhile."""
+        self.come()
+        self.voice.speak_as(user_id(ME))
+        self.voice.speak_as(user_id(ME))
+        first, second = self.rooms[-2:]
+        self.answer({"@type": "error", "code": 400, "message": "GROUPCALL_FORBIDDEN"}, -2)
+        self.assertIsNotNone(self.voice.now, "the old one took us out")
+        self.answer({"@type": "text", "text": "new"})
+        self.assertIn(("stop",), first.told)
+        self.assertNotIn("joined", [t[0] for t in first.told])
+        self.assertEqual(second.told[-1], ("joined", "new"))
+        first.changed("state", "lost")
+        self.assertEqual(self.voice.now.room, second)
+
+    def test_who_comes_and_goes(self):
+        self.come(person(ALICE))
+        self.voice.person(self.account, 7, person(BOB))
+        self.time_goes(1)
+        self.assertEqual(self.said, [], "Bob was there before, and is only told now")
+        self.voice.person(self.account, 7, person(BOB, order=""))
+        self.time_goes(5)
+        self.voice.person(self.account, 7, person(BOB))
+        self.voice.person(self.account, 7, person(ALICE, order=""))
+        self.assertEqual(self.said, [])
+        self.time_goes(1.5)
+        self.assertEqual(self.said, ["Bob came. Alice left."])
+        self.assertIn(("forget", 2000 + ALICE), self.rooms[-1].told)
+
+    def test_an_admin_switches_your_microphone_off(self):
+        self.come()
+        self.voice.mute()
+        self.voice.person(self.account, 7, person(ME, is_muted_for_all_users=False))
+        self.said.clear()
+        self.voice.person(self.account, 7, person(ME, can_unmute_self=False))
+        self.assertEqual(self.said, ["An admin has switched your microphone off. Alt+A raises your hand."])
+        self.assertEqual(self.rooms[-1].told[-1], ("mute", True))
+        self.assertTrue(self.voice.now.muted)
+        self.voice.mute()
+        self.assertTrue(self.asks("toggleGroupCallParticipantIsHandRaised")[0]["is_hand_raised"])
+        self.assertTrue(self.voice.now.muted)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -172,8 +172,9 @@ Keys everywhere
 - Control+Shift+1 to Control+Shift+6: another of your accounts.
 - Alt+Left and Alt+Right: back to where you were, and forward again.
 - Alt+P: pause what plays, and go on. Alt+S: faster. Alt+E: stop it.
-- Alt+Shift+C: call the person of this chat. Alt+Y, Alt+N and Alt+A are
-  for a call that goes on; see Calls.
+- Alt+Shift+C: call the person of this chat; in a group, go to its voice
+  chat. Alt+Y, Alt+N and Alt+A are for a call, or a voice chat, that goes
+  on; see Calls and Voice chats.
 - Control+comma: the settings. Control+J: your downloads. Control+L:
   lock the window, when it has a passcode.
 - Escape: stops what is going on, or goes one step back.
@@ -264,6 +265,58 @@ Calls are new (version 2.3.0). They were tried between two of these
 programs, and with the part for calls of a web browser, which is the same
 as in Telegram's own programs. If one does not work for you, please tell
 the Sona team who had which program.
+
+
+Voice chats
+-----------
+
+In a group, many people can talk with each other: that is its voice chat.
+In a channel it is called a live stream. The list of chats says "voice
+chat now" when one goes on. Open the group, and the button Join the voice
+chat, above the messages, takes you in. So do Alt+Shift+C, the menu of the
+group, the message that somebody started it, and a link to it.
+
+You come in with your microphone off. A window shows the voice chat, with
+a button for everything; F1 there says its keys.
+
+- Alt+A: your microphone on, or off again. Where you may only listen, it
+  raises your hand, and an admin can let you speak.
+- Alt+N: leave. So do Control+W, and closing the window.
+- F2, or Alt+T: how many people are there, who speaks now, and whether
+  your microphone is on.
+- Tab goes to the people. Each row says whether the microphone is on, and
+  who wants to speak. While you are on somebody, your screen reader is not
+  told again and again that they speak, or it would talk over them.
+- Left and Right arrows, on somebody: quieter or louder, for you. Enter:
+  mute them for you, write to them, and more.
+- Alt+D: the box for a message to everybody there. What others write is
+  said, and kept in a list.
+- Escape: to your chats, and the voice chat goes on. They have a row for
+  it at the top.
+
+Who comes and who goes is said, as long as there are at most 30 people.
+Voice chat options, or F10, switches that off, and also that messages are
+said.
+
+In a group or channel that you run, Start a voice chat, beside its name,
+starts one, now or up to 8 days later. As an admin you can let people
+speak and mute them, invite people, copy a link, give it a title, let new
+people only listen, stop the messages, record it (Telegram puts that into
+your Saved Messages), and end it for everybody. Where you may also speak
+as the group, or as a channel of yours, you are asked as whom.
+
+When somebody calls you meanwhile, you can take the call, and leave the
+voice chat with that. When the connection goes, the program looks for it
+again for two minutes, and your microphone stays as it was.
+
+The sound goes to Telegram's servers, and from there to everybody. It is
+encrypted on the way; but, unlike in a call between two people, Telegram
+could listen.
+
+Voice chats are new (version 2.4.0). They were tried between several of
+these programs and with the part for calls of a web browser, with a server
+of our own in the middle, but not yet with Telegram's. If one does not
+work for you, please tell the Sona team.
 
 
 The messages
@@ -373,16 +426,19 @@ Settings
 
 Control+comma. Your profile; your accounts; reading and playing (what is
 read by itself, how messages say who sent them, the speed of voice
-messages, the language to translate to); notifications; calls; privacy,
-blocked people, the two-step password, a passcode for this window;
-storage, downloads and proxies; chat folders; your devices; stickers; and
-the keys.
+messages, the language to translate to); notifications; calls and voice
+chats; privacy, blocked people, the two-step password, a passcode for
+this window; storage, downloads and proxies; chat folders; your devices;
+stickers; and the keys.
 
 
 What it does not have
 ---------------------
 
-- Not yet: video in calls, and the voice chats of groups.
+- Not yet: video in calls and voice chats. Live streams that somebody
+  sends with another program (mostly with a picture), and voice chats with
+  so many listeners that Telegram makes one stream of all voices. The
+  program says so when you come to one.
 - Of stories: a video can't be posted from here, and live streams need
   one of Telegram's own programs.
 - Not planned: paying for things (Premium, Stars, gifts), and small

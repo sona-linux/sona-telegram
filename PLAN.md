@@ -85,7 +85,7 @@ Voice calls, in three steps, each a version of its own:
    the speaker to use, the four emoji by name, how long it lasts, and hanging
    up. Tested by keyboard, on Fedora, and heard with Orca and with Linda.
 3. Voice chats of groups: joining, muting yourself, raising a hand, who is
-   there and who speaks.
+   there and who speaks; and running one.
 
 What was found out for it (December 25, 2026):
 
@@ -130,6 +130,25 @@ What was found out for it (December 25, 2026):
 - Programs that announce only 4.0.0, like Telegram in a web browser, can't be
   called with this. Telegram says so when you try.
 
+And for voice chats (December 26, 2026; TDLib's GroupCallManager.cpp, and
+GroupInstanceCustomImpl.cpp of tgcalls):
+
+- One line goes to Telegram's server, which hands on the sound of everybody,
+  each with a number of its own (SSRC); TDLib says whose it is. We say ufrag,
+  pwd, ssrc and fingerprint in JSON (joinVideoChat), and it answers with the
+  same and its addresses. The server is ICE-lite and begins the encryption.
+- webrtcbin takes all of them on one audio line, a pad for each number, though
+  only one was agreed on. While the microphone is off nothing is sent, and each
+  packet says how loud it is, as the server chooses by that whom to hand on.
+- The answer {"stream": true} means that there are no single voices, but one
+  stream in parts of a second: with very many listeners, or when somebody sends
+  with another program ("rtmp"). getGroupCallStreams and
+  getGroupCallStreamSegment fetch the parts: Ogg Opus, or MP4 for the latter.
+- TDLib tells of the people one after the other when you come in, and says
+  loaded_all_participants only after loadGroupCallParticipants found no more.
+- Group calls that belong to no chat are encrypted between their members
+  (joinGroupCall, encryptGroupCallData): something of its own.
+
 ## Not planned
 
 Paying for things (Premium, Stars, gifts, the wallet), and mini apps inside
@@ -170,8 +189,14 @@ the window: these open in the browser or need Telegram's own app.
   (tests/browser), by keyboard, and on the desktop of Fedora 45 with Orca,
   where two programs talked with real sound and both were understood. Not
   tested: with one of Telegram's own programs, and through its real relays.
-  The voice chats of groups are not started.
+  Voice chats of groups, and live streams of channels, are there with version
+  2.4.0, the third step. voiceengine.py is the sound, voicesetup.py what we and
+  the server tell each other, voicechat.py what becomes of it, voicewindow.py
+  and voicepages.py what you see. Tested with three of our own and with
+  Chromium's WebRTC, through a stand-in for Telegram's server
+  (tests/standin_sfu.py). Not tested: with Telegram's real server. Left out of
+  them: pictures, and those that come as one stream.
 - From Unigram, and not here: recording video messages, drawing on photos,
-  making stickers, themes and other looks, QR code login, video in calls,
-  the voice chats of groups, gifts and paid things, mini apps, topics of a
-  bot's chat, business tools.
+  making stickers, themes and other looks, QR code login, pictures in calls
+  and voice chats, group calls without a group, gifts and paid things, mini
+  apps, topics of a bot's chat, business tools.
