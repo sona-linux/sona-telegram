@@ -3,7 +3,7 @@
 virtual machine that is thrown away afterwards.
 
     python3 tools/test-fedora.py [--release 45] [--keep] [--rpm-out FOLDER]
-                                 [--skip-window] [--rpm FILE] [--updates]
+                                 [--skip-window] [--rpm FILE]
 
 It needs only qemu-system-x86_64, qemu-img, ssh, scp, ssh-keygen, git and
 Python. On NixOS:
@@ -27,6 +27,10 @@ What it does, in this order:
      keyboard, on a hidden display, with the stand-in TDLib.
   7. The installed program starts as a person would start it, with the
      real TDLib, and must reach the page that asks for the phone number.
+  8. A made-up newer version is put into a package source of the test's
+     own, and has to arrive through each program that updates a Fedora
+     (tests/fedora_updates.py), at last with a restart, as Fedora's Software
+     program does it.
 
 Steps 4 to 7 run at the same time.
 
@@ -56,6 +60,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 MIRROR = "https://dl.fedoraproject.org/pub/fedora/linux/releases/%s/Cloud/x86_64/images/"
 CACHE = os.path.expanduser("~/.cache/sona-telegram-fedora")
+KEY = "02C0CA37DAB0A236A024829D5012C26FA4DA0243"    # packaging/fedora/RPM-GPG-KEY-sona
 
 
 def say(words):
@@ -190,10 +195,26 @@ class Machine:
             fail("this did not work in the machine (%d): %s" % (code, command))
         return code
 
-    def read(self, command):
+    def read(self, command, timeout=600):
         args = ["ssh"] + self.ssh_options() + ["-p", str(self.port), "fedora@127.0.0.1", command]
-        return subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                              timeout=600, check=False).stdout.strip()
+        try:
+            return subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                  timeout=timeout, check=False).stdout.strip()
+        except subprocess.TimeoutExpired:
+            return ""
+
+    def restart(self):
+        """Restarts the machine, and waits until people can log in again. While
+        updates are installed nobody can: after them it restarts once more."""
+        boot = "cat /proc/sys/kernel/random/boot_id"
+        before = self.read(boot)
+        self.run("sudo systemctl reboot", check=False, quiet=True, timeout=30)
+        deadline = time.time() + 300
+        while time.time() < deadline:
+            time.sleep(2)
+            if self.read(boot, timeout=15) not in ("", before):
+                return
+        fail("the machine did not come back from its restart (see console.log)")
 
     def together(self, checks):
         """Runs commands at the same time, {what: command}. Says how each
@@ -260,7 +281,6 @@ def main():
     ap.add_argument("--rpm-out", default="")
     ap.add_argument("--rpm", default="", help="try this finished RPM, instead of building one")
     ap.add_argument("--skip-window", action="store_true")
-    ap.add_argument("--updates", action="store_true", help="the package says where its updates come from")
     args = ap.parse_args()
     m = Machine(args.release)
     ok = False
@@ -278,8 +298,8 @@ def main():
             say("building the RPM")
             m.run("sudo dnf -y -q install rpm-build rpmlint dnf5-plugins >/dev/null")
             m.run("sudo dnf -y -q builddep %s/packaging/fedora/sona-telegram.spec >/dev/null" % top)
-            m.run("rpmbuild --quiet -bb %s--define '_sourcedir %%{getenv:HOME}' --define '_rpmdir %%{getenv:HOME}/rpms' "
-                  "%s/packaging/fedora/sona-telegram.spec" % ("--with updates " if args.updates else "", top))
+            m.run("rpmbuild --quiet -bb --define '_sourcedir %%{getenv:HOME}' --define '_rpmdir %%{getenv:HOME}/rpms' "
+                  "%s/packaging/fedora/sona-telegram.spec" % top)
             m.run("cp rpms/noarch/*.rpm . && rpmlint --ignore-unused-rpmlintrc "
                   "-r %s/packaging/fedora/rpmlintrc sona-telegram-*.noarch.rpm" % top)
             rpm = os.path.basename(m.read("ls sona-telegram-%s-*.noarch.rpm" % version))
@@ -290,6 +310,9 @@ def main():
         m.run("sudo dnf -y -q install ./%s >/dev/null" % shlex.quote(rpm))
         m.run("rpm -q sona-telegram tdlib gtk3 python3-gobject")
         m.run("rpm -V sona-telegram")
+        if not m.read("for i in $(seq 30); do rpmkeys --list | grep -i %s && break; sleep 1; done" % KEY):
+            fail("Fedora does not know Sona's key after the installation")
+        say("ok: Fedora knows Sona's key now")
         said = m.read("sona-telegram --version")
         if said != "sona-telegram " + version:
             fail("it says %r, not version %s" % (said, version))
@@ -309,6 +332,13 @@ def main():
         wrong = m.together({what: "cd %s && %s" % (top, how) for what, how in checks.items()})
         if wrong:
             fail("; ".join(wrong))
+        say("do new versions arrive?")
+        m.run("sudo touch /run/sona-telegram-test-machine; cd %s && python3 -u tests/fedora_updates.py" % top)
+        m.restart()
+        if m.read("rpm -q --qf '%{release}' sona-telegram") != "99":
+            m.run("sudo journalctl -b -1 --no-pager | grep -i 'dnf\\|offline\\|update' | tail -40", check=False)
+            fail("the new version was not installed at the restart")
+        say("ok: the new version was installed at the restart")
         ok = True
         say("PASS: Sona Telegram %s on Fedora %s" % (version, args.release))
     finally:

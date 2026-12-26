@@ -74,9 +74,10 @@ photo.
 Voice calls, in three steps, each a version of its own:
 
 1. The engine, with nothing to see yet. Done when two of ours talk to each
-   other through the stand-in, a tone sent on one side is heard on the other,
-   and the same works with a program that is not ours (ntgcalls, in a closed
-   box without a network), both when we call and when we are called.
+   other, directly and through a relay, a tone sent on one side is heard on
+   the other, and the same works with a program that is not ours (the WebRTC
+   of a browser, which is the one inside Telegram's programs), both when we
+   call and when we are called.
 2. Calls between two people. Done when a call can be made from a chat, its
    menu, its profile and a key; when somebody calls, it rings, the screen
    reader says who it is, and it can be answered or declined from wherever
@@ -106,10 +107,18 @@ What was found out for it (December 25, 2026):
   gzip. Who calls says "actpass" and sends InitialSetup and NegotiateChannels
   first; the other one answers with "passive". 12.0.0 and 13.0.0 put SCTP
   under it, which is not needed.
-- Each of these messages is encrypted with the call's key: a number that
-  counts up (4 bytes, big-endian) and the message, SHA-256 for the message
-  key, and AES-256 in counter mode, much like Telegram's own messages; x is
-  128 for who calls, 136 for the other one.
+- These messages go in packets, sealed with the call's key: SHA-256 for the
+  message key and AES-256 in counter mode, much like Telegram's own messages;
+  x is 128 for who calls, 136 for the other one. In a packet is a list: each
+  message has a number, and the other side confirms it. What is not confirmed
+  goes along with every new one, and comes again after some seconds. (One
+  bare message in each packet is version 7.0.0.) See callkeys.py.
+- Telegram's own relays (reflectors) are not TURN, so GStreamer does not know
+  them. callrelay.py is a go-between: a port on this computer for each place
+  where the other side may be. libnice ties its sockets to the network card,
+  so that port can't be on 127.0.0.1.
+- All of this was compared line by line with Telegram's library, the state of
+  December 21, 2026 (TelegramMessenger/tgcalls, 4f025c6).
 
 ## Not planned
 
@@ -119,13 +128,21 @@ the window: these open in the browser or need Telegram's own app.
 ## How far it is
 
 - Step 1: done with 1.3.0 (December 25, 2026). Tested on Fedora 44 and 45,
-  and heard with Orca on the desktop of Fedora 45. It does not update by
-  itself yet: that needs a place for the packages on sonalinux.com
-  (packaging/fedora/publish.sh is ready for it).
-  The way of a person was tried with 2.2.0 on the desktop of Fedora 45: the
-  file from the README's address, opened from Files, installed with Fedora's
-  Software program (Alt+I, then the password), started from the search. Orca
-  reads all of it, up to the page that asks for the phone number.
+  and heard with Orca on the desktop of Fedora 45. Since 2.2.1 it updates
+  with Fedora's own updates, from https://sonalinux.com/fedora/
+  (packaging/fedora/publish.sh puts new versions there, and
+  tests/fedora_updates.py tries that they arrive).
+  The way of a person was tried on the desktop of Fedora 45: the file from
+  the README's address, opened from Files, installed with Fedora's Software
+  program (Alt+I, then the password), started from the search. Orca reads
+  all of it, up to the page that asks for the phone number. Later the update,
+  with the same program: Download, then Restart & Update.
+  Found on the way: that program can't ask about the key of a package source.
+  With the dnf of the discs (5.4.1 on Fedora 44, 5.4.6 on 45) it then waits
+  five minutes, or installs no updates at all, not even Fedora's own. So the
+  package makes the key known itself (%posttrans in the recipe). To switch
+  the check of the packages off instead is no way out: then every update asks
+  for a password. Tried with the oldest and the newest dnf of both Fedoras.
 - Steps 2 to 5: written, in version 2.0.0. All that the window does was
   compared with the source of TDLib 1.8.72: what counts as read, which
   messages you are told of, topics, comments, deleting. The stand-in in tests/

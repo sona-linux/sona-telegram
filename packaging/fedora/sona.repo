@@ -4,9 +4,13 @@
 name=Sona's programs for Fedora
 baseurl=https://sonalinux.com/fedora/
 enabled=1
+# Every package is signed, and one without this key's signature is refused.
+# The package that brought this file also told Fedora the key, so nobody is
+# asked about it. Should Fedora not know it, a new enough dnf takes it by
+# itself.
 gpgcheck=1
-repo_gpgcheck=1
 gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-sona
+auto_import_local_keys=1
 # When sonalinux.com can't be reached, Fedora's own updates still work.
 skip_if_unavailable=1
 metadata_expire=6h
