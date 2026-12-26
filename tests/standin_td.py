@@ -353,7 +353,10 @@ def main():
                     lines = []
                 for line in lines[seen:]:
                     if line.strip():
-                        s.inject(json.loads(line))
+                        try:
+                            s.inject(json.loads(line))
+                        except Exception as e:      # a mistake in the test; the next lines still count
+                            s.problem("this line of the test makes no sense now: %s (%r)" % (line, e))
                 seen = max(seen, len(lines))
                 time.sleep(0.1)
         threading.Thread(target=watch, daemon=True).start()
