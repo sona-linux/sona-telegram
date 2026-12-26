@@ -237,6 +237,11 @@ class Machine:
             t.join()
         return wrong
 
+    def build_tools(self, top):
+        """What building the RPM needs: for the RPM itself, and for the newer ones of the test of updates."""
+        self.run("sudo dnf -y -q install rpm-build rpmlint dnf5-plugins >/dev/null")
+        self.run("sudo dnf -y -q builddep %s/packaging/fedora/sona-telegram.spec >/dev/null" % top)
+
     def copy_in(self, *paths):
         subprocess.run(["scp", "-q", "-r"] + self.ssh_options() + ["-P", str(self.port)] + list(paths)
                        + ["fedora@127.0.0.1:"], check=True, stdin=subprocess.DEVNULL)
@@ -296,8 +301,7 @@ def main():
             rpm = os.path.basename(args.rpm)
         else:
             say("building the RPM")
-            m.run("sudo dnf -y -q install rpm-build rpmlint dnf5-plugins >/dev/null")
-            m.run("sudo dnf -y -q builddep %s/packaging/fedora/sona-telegram.spec >/dev/null" % top)
+            m.build_tools(top)
             m.run("rpmbuild --quiet -bb --define '_sourcedir %%{getenv:HOME}' --define '_rpmdir %%{getenv:HOME}/rpms' "
                   "%s/packaging/fedora/sona-telegram.spec" % top)
             m.run("cp rpms/noarch/*.rpm . && rpmlint --ignore-unused-rpmlintrc "
@@ -333,6 +337,8 @@ def main():
         if wrong:
             fail("; ".join(wrong))
         say("do new versions arrive?")
+        if args.rpm:
+            m.build_tools(top)      # only now: a finished RPM has to do without them until here
         m.run("sudo touch /run/sona-telegram-test-machine; cd %s && python3 -u tests/fedora_updates.py" % top)
         m.restart()
         if m.read("rpm -q --qf '%{release}' sona-telegram") != "99":
