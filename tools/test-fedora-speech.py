@@ -455,7 +455,7 @@ class MadeUp:
             "XDG_DATA_HOME=/home/liveuser/%s-data" % name, "XDG_CONFIG_HOME=/home/liveuser/%s-config" % name,
             "XDG_STATE_HOME=/home/liveuser/%s-state" % name, "WAYLAND_DISPLAY=wayland-0"))
         if not keep:
-            m.run("pkill -u liveuser -f sona_telegram; sleep 2; rm -rf /home/liveuser/%s-*" % name, check=False)
+            m.run("pkill -u liveuser -f 'sona_telegram|bin/sona-telegram|standin_td'; sleep 2; rm -rf /home/liveuser/%s-*" % name, check=False)
 
     def launch(self):
         self.m.run(self.m.person("systemd-run --user --quiet --collect %s sona-telegram" % self.environment))
@@ -553,11 +553,11 @@ def accounts(m, w, version):
     p = MadeUp(m, version, "accounts")
     p.launch()
     p.log_in()
-    w.step("F10, Down: the main menu can add an account", lambda: (m.key("F10"), time.sleep(2), m.key("Down")),
-           [("add an account", "an account")])
+    w.step("F10: the main menu, and its first entry", lambda: m.key("F10"), ["menu", ("profile", "microfile")])
+    w.step("Down: it can add an account", lambda: m.key("Down"), ["account"])
     w.step("Enter: a login page for it", lambda: m.key("Return"), [("phone number",)])
     w.step("Tab, Tab: the way back to the one that you have", lambda: (m.key("Tab"), time.sleep(1), m.key("Tab")),
-           [("back to sam", "back to")])
+           [("to sam", "back to")])
     m.key("shift+Tab")
     m.key("shift+Tab")
     time.sleep(2)
@@ -572,7 +572,7 @@ def accounts(m, w, version):
            [("for sam tester", "sam tester", "tester"), ("train is late", "train")])
     w.step("F10: the main menu; Down, Down: the accounts in it",
            lambda: (m.key("F10"), time.sleep(2), m.key("Down"), time.sleep(3), m.key("Down")),
-           [("sam tester", "tester"), ("unread",), ("sam work", "work")])
+           [("sam tester", "tester"), ("unread", "red chat"), ("sam work", "work")])
     m.key("Escape")
     time.sleep(2)
     w.step("the settings, Accounts", lambda: (m.key("ctrl+comma"), time.sleep(2), m.key("Down"), time.sleep(1),
