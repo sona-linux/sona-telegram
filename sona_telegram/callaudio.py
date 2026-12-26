@@ -82,10 +82,10 @@ def more_time(left, ahead, exact):
     last = sorted(left[-3:] if exact else left[-8:])
     if len(last) < (3 if exact else 8) or exact and last[-1] - last[0] > 20:
         return None
-    middle = last[len(last) // 2]
-    if last[-1] < ahead / 4 or middle > ahead + (10 if exact else 100):
-        return ahead - middle
-    return 0
+    more = ahead - last[len(last) // 2]
+    if exact:
+        return more if abs(more) > 10 else 0
+    return more if last[-1] < ahead / 4 or more < -100 else 0
 
 
 def log(*words):

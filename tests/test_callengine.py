@@ -487,6 +487,10 @@ class InTimeTest(unittest.TestCase):
         self.assertEqual(self.look(50, 95, 140, 60, times=20), -40)
         self.assertEqual(self.look(200, 160, 170, 50, 160), -40 - 110)
 
+    def test_a_little_more_at_the_beginning(self):
+        self.assertEqual(self.look(20, 25, 15), 30)
+        self.assertEqual(self.look(20, times=100), 30)
+
     def test_somebody_is_heard_already(self):
         """Then a little does not matter any more."""
         self.speaker.begun = True

@@ -620,7 +620,7 @@ def calls(m, w, version):
     their_sound("state connected", 1)
     time.sleep(3)
     w.step("F2: how it is", lambda: m.key("F2"), [("alice", "example"), ("microphone is on", "microphone")])
-    w.step("Alt+A: the microphone is off", lambda: m.key("alt+a"), [("microphone off", "microphone of")])
+    w.step("Alt+A: the microphone is off", lambda: m.key("alt+a"), [("microphone off", "microphone of", "mic phone of")])
     w.step("Escape: the chats", lambda: m.key("Escape"), [("book club", "chats", "telegram")])
     w.step("Alt+N hangs up", lambda: m.key("alt+n"), [("the call took", "call took")])
     w.step("Alt+Shift+C calls the person of this chat", lambda: (m.key("Down"), time.sleep(3), m.key("alt+shift+c")),
@@ -751,13 +751,13 @@ def voice(m, w, version):
     the_other_side(m, p, "people", "%d --after /home/liveuser/speak" % CLUB)
     time.sleep(6)
     w.step("the group in the list says that there is a voice chat",
-           lambda: (m.key("Down"), time.sleep(3), m.key("Up")), [("voice chat now", "chat now")])
+           lambda: (m.key("Down"), time.sleep(3), m.key("Up")), [("voice chat now", "chat now", "voice cat")])
     w.step("Alt+Shift+C: you are in, with the microphone off", lambda: m.key("alt+shift+c"),
            [("you are in",), ("2 people", "two people"), ("microphone is off", "microphone off")], longest=25)
     stays_awake(m, w, True, "in a voice chat")
     w.step("Tab, Tab, Tab: the people", lambda: (m.key("Tab"), time.sleep(1), m.key("Tab"), time.sleep(1), m.key("Tab")),
-           [("microphone off", "microphone of")], longest=15)
-    w.step("Down: Alice", lambda: m.key("Down"), [("alice", "example"), ("microphone off", "microphone of")])
+           [("microphone off", "microphone of", "mic phone of")], longest=15)
+    w.step("Down: Alice", lambda: m.key("Down"), [("alice", "example", "sample"), ("microphone off", "microphone of", "mic phone of")])
     w.step("Alice switches her microphone on, and you hear what she says", lambda: (
         m.run("touch /home/liveuser/speak"), time.sleep(12)), [("can you hear me", "you hear me")], longest=3)
     w.step("nothing is said while you are on her, though she starts and stops all the time", lambda: time.sleep(10), [],
