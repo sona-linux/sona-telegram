@@ -766,6 +766,8 @@ def main():
         m.port, m.mon, m.login_key = held["port"], held["mon"], held["key"]
         version = prepare(m, args.rpm)
         return listen(m, version, parts)
+    if orca_on not in parts and not args.hold:
+        parts.insert(0, orca_on)        # in a new machine nothing speaks yet
     m = Live(args.release, args.iso or live_disc(args.release))
     ok = False
     try:
