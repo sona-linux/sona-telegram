@@ -468,6 +468,10 @@ class MadeUp:
             "XDG_STATE_HOME=/home/liveuser/%s-state" % name, "WAYLAND_DISPLAY=wayland-0"))
         if not keep:
             m.run("pkill -u liveuser -f 'sona_telegram|bin/sona-telegram|standin_td'; sleep 2; rm -rf /home/liveuser/%s-*" % name, check=False)
+            # Folders of its own, but the settings of the desktop are the
+            # person's, as they are for everybody.
+            m.run(m.person("sh -c " + shlex.quote(
+                "mkdir -p ~/.config/dconf ~/%s-config && ln -s ~/.config/dconf ~/%s-config/dconf" % (name, name))))
 
     def launch(self):
         self.m.run(self.m.person("systemd-run --user --quiet --collect %s sona-telegram" % self.environment))
