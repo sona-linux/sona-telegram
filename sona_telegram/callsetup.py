@@ -20,8 +20,10 @@ callengine.py.
 """
 
 import gzip
+import hashlib
 import json
 import random
+import ssl
 import zlib
 
 # The versions of Telegram's call library that talk like this.
@@ -31,7 +33,8 @@ OPUS = 111
 # A message is never this long; so many bytes are not unpacked.
 LONGEST = 1 << 20
 
-LEVEL = "urn:ietf:params:rtp-hdrext:ssrc-audio-level"
+# The fingerprints that can't be made to fit another certificate.
+DIGESTS = {"sha-256": hashlib.sha256, "sha-384": hashlib.sha384, "sha-512": hashlib.sha512}
 
 
 def pack(message):
@@ -93,6 +96,14 @@ class Parts:
     @property
     def good(self):
         return bool(self.ufrag and self.pwd and self.digest and self.fingerprint)
+
+    def fits(self, certificate):
+        """Whether this certificate, as text, is the one they told of."""
+        try:
+            made = DIGESTS[self.digest](ssl.PEM_cert_to_DER_cert(certificate or "")).hexdigest()
+        except (KeyError, ValueError):
+            return False
+        return made.upper() == self.fingerprint.replace(":", "")
 
     @classmethod
     def told(cls, message):

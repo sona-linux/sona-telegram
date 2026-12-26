@@ -2,9 +2,12 @@
 """How two programs agree on a call (callsetup.py)."""
 
 import gzip
+import hashlib
 import json
 import os
+import ssl
 import sys
+import textwrap
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -88,6 +91,18 @@ class SetupTest(unittest.TestCase):
         self.assertEqual(callsetup.Parts.told(dict(THEIRS, fingerprints=[
             {"hash": "sha-256", "setup": "active\r\na=x", "fingerprint": PRINT}])).setup, "actpass")
 
+    def test_the_right_certificate(self):
+        """Only the one that they told of, sealed, counts."""
+        theirs, another = (ssl.DER_cert_to_PEM_cert(b"certificate %d" % n) for n in (1, 2))
+        for name, make in ("sha-256", hashlib.sha256), ("sha-512", hashlib.sha512), ("sha-1", hashlib.sha1):
+            made = make(b"certificate 1").hexdigest().upper()
+            parts = callsetup.Parts.told(dict(THEIRS, fingerprints=[{
+                "hash": name, "setup": "passive", "fingerprint": ":".join(textwrap.wrap(made, 2))}]))
+            self.assertTrue(parts.good)
+            self.assertEqual(parts.fits(theirs), name != "sha-1", "sha-1 can be made to fit another one")
+            for wrong in (another, None, "", "words", theirs[:-40]):
+                self.assertFalse(parts.fits(wrong), wrong)
+
     def test_the_best_fingerprint(self):
         prints = [{"hash": "sha-1", "setup": "active", "fingerprint": "AA:BB"}] + THEIRS["fingerprints"]
         parts = callsetup.Parts.told(dict(THEIRS, fingerprints=prints))
@@ -143,7 +158,7 @@ class AgreementTest(unittest.TestCase):
             {"type": "audio", "ssrc": "4000000000", "payloadTypes": [
                 {"id": 9, "name": "G722", "clockrate": 8000},
                 {"id": 109, "name": "opus", "clockrate": 48000, "channels": 2}],
-             "rtpExtensions": [{"id": 1, "uri": callsetup.LEVEL}]}]})
+             "rtpExtensions": [{"id": 1, "uri": "urn:ietf:params:rtp-hdrext:ssrc-audio-level"}]}]})
         kind, (exchange, contents) = telegram_reader.read(callsetup.pack(self.line[0][1]))
         self.assertEqual((kind, exchange), ("NegotiateChannels", 77))
         self.assertEqual(contents, [(4000000000, [(109, "opus", 48000, 2)])])

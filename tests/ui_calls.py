@@ -266,6 +266,13 @@ def going_wrong(r):
     r.key("alt+shift+c")
     r.they("answers")
     r.expect("ENGINE start", "they take it")
+    r.their_engine("state wrong", number := max(q["call_id"] for q in r.asked("sendCallSignalingData")))
+    r.requested("discardCall", lambda q: q["call_id"] == number and q["is_disconnected"], "somebody is in between")
+    r.expect("SAY The call was ended, so that nobody can listen: who answered was not the Telegram of Alice Example.",
+             "said why")
+    r.key("alt+shift+c")
+    r.they("answers")
+    r.expect("ENGINE start", "they take it")
     r.they("ends", reason="UpgradeToGroupCall")
     r.expect("SAY Alice Example made a group call of it.", "something that Sona Telegram does not have")
     r.open_chat("Sona News,")

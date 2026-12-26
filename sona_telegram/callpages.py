@@ -243,6 +243,7 @@ class CallPages:
             lacks = self.app.calls.lacking()
             if lacks:
                 self.add_text(box, "Calls do not work here yet", lacks, 60)
+            self.add_quiet(box)
             self.add_check(box, "Take calls on this computer", self.model.options.get("can_accept_calls", True), take,
                            "When this is off, only your other devices ring.")
             for name, question in rules:
@@ -261,7 +262,8 @@ class CallPages:
                     lambda name, w=what: self.app.calls.use(w, name))
             self.add_check(box, "Take out echo and noise", s["clean_sound"],
                            lambda on: s.__setitem__("clean_sound", on),
-                           "Without it they hear all that the microphone hears, music too. Then use headphones.")
+                           "Without it they hear all that the microphone hears, music too. Then use headphones. "
+                           "It counts from the next call on.")
         for name, _words in rules:
             self.app.client.request({"@type": "getUserPrivacySettingRules", "setting": {
                 "@type": "userPrivacySetting" + name}}, lambda r, n=name: came(n, r))

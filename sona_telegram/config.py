@@ -477,13 +477,3 @@ class Positions:
             write_json(self.path, self.values)
         except OSError:
             pass
-
-
-def sona_quiet():
-    """Sona's "do not disturb" (sona-notify quiet on)."""
-    base = os.environ.get("XDG_CONFIG_HOME") or home(".config")
-    try:
-        with open(os.path.join(base, "sona", "notifications.json"), encoding="utf-8") as f:
-            return bool(json.load(f).get("quiet"))
-    except (OSError, ValueError, AttributeError):
-        return False

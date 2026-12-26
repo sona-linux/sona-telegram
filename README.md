@@ -260,6 +260,11 @@ The other side can find out your internet address by the straight way;
 Direct connection, in the same settings, switches it off. Calls don't go
 through a proxy.
 
+Calls are new (version 2.3.0). They were tried between two of these
+programs, and with the part for calls of a web browser, which is the same
+as in Telegram's own programs. If one does not work for you, please tell
+the Sona team who had which program.
+
 
 The messages
 ------------
@@ -401,7 +406,8 @@ New messages
 - Settings, Notifications and sounds, has all of this: say new messages
   of all chats, only of private chats, or none; a sound for them; and
   mentions from muted groups, or not.
-- Sona's "do not disturb" (sona-notify quiet on) silences them too.
+- "Do not disturb" silences them too: Sona's (sona-notify quiet on), and
+  that of GNOME, KDE, MATE and Cinnamon. Calls do not ring then either.
 - Sona Telegram starts when you log in (sona-telegram --background), so
   notices come while its window is closed. Closing the window keeps it
   running; Control+Q quits. Start when you log in, on the same page of

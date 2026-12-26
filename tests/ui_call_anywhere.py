@@ -101,8 +101,14 @@ def undisturbed(r):
     r.on("button|", "its window", WITH_ALICE)
     pause(r)
     hang_up(r)
-    do_not_disturb(r, False)
     r.on("list item|", "and that was it")
+    for page in "Calls", "Notifications and sounds":
+        r.settings_page(page)
+        r.on("text|Do not disturb is on", "the settings say why nothing rings: " + page)
+    do_not_disturb(r, False)
+    r.settings_page("Calls")
+    r.on("check box|Take calls on this computer", "switched off, it is not there")
+    r.key("Escape")
 
 
 def locked(r):

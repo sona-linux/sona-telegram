@@ -16,7 +16,7 @@ import time
 
 from gi.repository import GLib
 
-from . import awake, callsetup, callsounds, config, notices, wording
+from . import awake, callsetup, callsounds, notices, quiet, wording
 
 PROTOCOL = {"@type": "callProtocol", "udp_p2p": True, "udp_reflector": True, "min_layer": 65, "max_layer": 92,
             "library_versions": list(callsetup.VERSIONS)}
@@ -282,6 +282,10 @@ class Calls:
         elif what == "state" and value == "trouble" and call.since:
             self.becomes("trouble")
             self.app.tell("The connection is gone. Trying to get it back.")
+        elif what == "state" and value == "wrong":
+            self.drop(call, lost=True)
+            self.end("The call was ended, so that nobody can listen: who answered was not the Telegram of %s." %
+                     self.who(call))
         elif what == "state" and value == "lost":
             who = self.who(call)
             self.drop(call, lost=True)
@@ -291,11 +295,11 @@ class Calls:
     # ----- the beginning and the end -----
     def begin(self):
         """A call has come, or you call: what plays stops for it."""
-        call, quiet = self.now, config.sona_quiet()
+        call, alone = self.now, quiet.quiet()
         notices.test_log("CALL", self.title(call))
         if self.app.window is not None:
             self.app.window.make_quiet()
-        if call.state == "ringing" and quiet:
+        if call.state == "ringing" and alone:
             self.changed()              # not to be disturbed: only the window with the chats shows it
             return
         if call.state == "ringing" and self.app.settings["ring"]:

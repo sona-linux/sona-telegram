@@ -620,6 +620,13 @@ def calls(m, w, version):
     they("rings")
     time.sleep(3)
     w.step("nobody answers there", lambda: they("ends", reason="Missed"), [("did not answer", "answer")])
+    # GNOME's "do not disturb".
+    m.run(m.person("gsettings set org.gnome.desktop.notifications show-banners false"))
+    w.step("do not disturb: somebody calls, and nothing is said", lambda: (they("comes"), time.sleep(8)), [],
+           never=["alice", "calling you"])
+    they("ends", reason="Missed")
+    time.sleep(4)
+    m.run(m.person("gsettings set org.gnome.desktop.notifications show-banners true"))
     # And while you are in another program.
     m.run(m.person("systemd-run --user --quiet --collect nautilus --new-window"))
     time.sleep(8)

@@ -50,7 +50,7 @@ class Side:
     """One of the two."""
 
     def __init__(self, talk, key, outgoing, **more):
-        self.talk, self.heard, self.loudness, self.told = talk, [], -700, []
+        self.talk, self.heard, self.loudness, self.loudest, self.told = talk, [], -700, -700, []
         self.engine = callengine.Engine(key, outgoing, self.send, lambda *what: self.heard.append(what), **more)
         tell = self.engine.tell
         self.engine.tell = lambda m: (self.told.append(m), tell(m))
@@ -66,6 +66,7 @@ class Side:
         s = message.get_structure()
         if s is not None and s.get_name() == "level":
             self.loudness = s.get_value("rms")[0]
+            self.loudest = max(self.loudest, self.loudness)
 
     def states(self):
         return [value for what, value in self.heard if what == "state"]
@@ -217,6 +218,26 @@ class CallTest(unittest.TestCase):
         self.until(lambda: self.caller.states()[-1] == "trouble", "it was not noticed")
         callengine.SILENT = 9
         self.until(lambda: self.caller.states()[-1] == "connected", "it did not see that all is well again")
+
+    def test_somebody_in_between(self):
+        """The encryption does not end where the other side says it does:
+        the call is over, and nothing you said went there."""
+        for who, other in ("caller", "called"), ("called", "caller"):
+            with self.subTest(who=who):
+                self.call()
+                engine = getattr(self, who).engine
+                meet = engine.meet
+
+                def another(parts, meet=meet):
+                    parts.fingerprint = ":".join(["AB"] * 32)
+                    meet(parts)
+                engine.meet = another
+                self.until(lambda who=who: "wrong" in getattr(self, who).states(), "it was not noticed")
+                end = time.monotonic() + 1.5
+                self.until(lambda end=end: time.monotonic() > end, "")
+                self.assertEqual(getattr(self, who).states(), ["connecting", "wrong"])
+                self.assertLess(getattr(self, who).loudest, QUIET, "it was heard")
+                self.assertLess(getattr(self, other).loudest, QUIET, "it heard something")
 
     def test_nobody_there(self):
         """The other one has another key: nothing that it says counts."""

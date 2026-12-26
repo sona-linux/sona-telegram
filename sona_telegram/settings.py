@@ -16,7 +16,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk  # noqa: E402
 
-from . import autostart, config, entities, keys, languages, notices, wording  # noqa: E402
+from . import autostart, config, entities, keys, languages, notices, quiet, wording  # noqa: E402
 from .model import MAIN, list_of  # noqa: E402
 from .pages import PageList  # noqa: E402
 from .playing import SPEEDS  # noqa: E402
@@ -307,6 +307,12 @@ class SettingsPages:
             self.redraw_page("Reading and playing")
 
     # ----- notifications -----
+    def add_quiet(self, box):
+        """Why nothing is heard, first of all."""
+        if quiet.quiet():
+            self.add_text(box, "Do not disturb is on", "Your computer is told not to disturb you. Until that is "
+                          "switched off, no message is said here, and calls do not ring.", 60)
+
     def notification_settings(self):
         s = self.app.settings
 
@@ -326,6 +332,7 @@ class SettingsPages:
                       "notification_settings": old}, done="On." if on else "Off.")
 
         def fill(box):
+            self.add_quiet(box)
             self.add_choice(box, "Say new messages", config.SPEAK_CHOICES, s["speak"],
                             lambda k: s.__setitem__("speak", k))
             self.add_check(box, "A sound for new messages", s["sound"], lambda on: s.__setitem__("sound", on))

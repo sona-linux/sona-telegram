@@ -12,7 +12,8 @@ to go to the other side, take() what came from it.
     engine.start()
 
 changed(what, value) is called on the main thread:
-    "state", one of "connecting", "connected", "trouble", "lost"
+    "state", one of "connecting", "connected", "trouble", "lost", and
+        "wrong": who answered there is not the other side
     "muted", True or False: the other side's microphone
     "sound", words: what is wrong with the microphone or the speaker
 
@@ -115,6 +116,7 @@ class Engine:
         self.second = None              # where webrtcbin listens by IPv6
         self.found = []                 # ours that wait to be sent
         self.muted = False
+        self.sure = False               # who is there is the other side, and nobody in between
         self.probe = "heard%d" % id(self)
         self.begins = random.randrange(1 << 32)     # where the time of our packets begins
         self.state = ""
@@ -299,7 +301,7 @@ class Engine:
                   'encoding-params=(string)2,ssrc=(uint)%d"' % (callsetup.OPUS, self.agreement.ssrc)]
         chain = self.microphone_part = Gst.parse_bin_from_description(" ! ".join(parts), True)
         self.mine_volume = chain.get_by_name("mine")
-        self.mine_volume.set_property("mute", self.muted)
+        self.quiet()
         self.pipe.add(chain)
         chain.get_static_pad("src").link(self.way_out)
 
@@ -526,13 +528,32 @@ class Engine:
     def mute(self, on):
         self.muted = bool(on)
         if self.pipe is not None:
-            self.mine_volume.set_property("mute", self.muted)
+            self.quiet()
             self.tell_muted()
+
+    def quiet(self):
+        """The microphone is not heard when you don't want that, and as long
+        as it is not sure who would hear it."""
+        self.mine_volume.set_property("mute", self.muted or not self.sure)
+
+    def certificate(self):
+        """The one of who is at the other end of the encryption."""
+        receiver = self.rtc.emit("get-transceiver", 0).get_property("receiver")
+        return receiver.get_property("transport").get_property("remote-certificate")
 
     def look(self):
         """How it is with the way to the other side."""
         states = GstWebRTC.WebRTCPeerConnectionState
         state, now = self.rtc.get_property("connection-state"), time.monotonic()
+        if state == states.CONNECTED and not self.sure:
+            # The other side said through Telegram, sealed, which certificate
+            # it has. webrtcbin does not listen to another one, but it would
+            # speak to it.
+            if not self.theirs.fits(self.certificate()):
+                self.now("wrong")
+                return
+            self.sure = True
+            self.quiet()
         if state == states.CONNECTED and now - self.last_packet < SILENT:
             self.alone_since = 0.0
             self.now("connected")

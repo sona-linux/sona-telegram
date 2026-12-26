@@ -3,8 +3,8 @@
 # which plays nothing while Event sounds is off), and the words through
 # the screen reader itself (Sona's agent speech socket, which Linda's and
 # Orca's Sona add-ons listen on), or Speech Dispatcher when no screen
-# reader takes them. Sona's "do not disturb" (sona-notify quiet on) is
-# kept: then nothing sounds and nothing is said.
+# reader takes them. "Do not disturb" (quiet.py) is kept: then nothing
+# sounds and nothing is said.
 #
 # Message text is never written to a log. SONA_TELEGRAM_TEST_LOG, for
 # the tests only, writes down what would be said.
@@ -17,7 +17,7 @@ import shutil
 import socket
 import subprocess
 
-from . import config
+from . import quiet
 
 SOUNDS = [
     ["sona-sounds", "play", "message-new-instant", "message", "bell"],
@@ -42,7 +42,7 @@ def start(command):
 
 
 def play_sound():
-    if config.sona_quiet():
+    if quiet.quiet():
         return
     for command in SOUNDS:
         if shutil.which(command[0]):
@@ -71,7 +71,7 @@ def to_reader(text):
 
 def speak(text):
     """Says the words even with no window of ours in front."""
-    if not text or config.sona_quiet():
+    if not text or quiet.quiet():
         return
     test_log("SPEAK", text)
     if to_reader(text):
