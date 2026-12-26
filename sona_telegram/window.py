@@ -229,9 +229,13 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
             self.show_chats(focus=True, chat_id=self.current_chat if at_current else 0)
 
     def chat_here(self):
-        """The chat that a key is for: the one you are on, or in."""
+        """The chat that a key is for: the one you are on, or in; or the
+        group whose topics are shown."""
         if self.place() == "chats":
             return self.selected_chat()
+        group, topics = self.topic_list
+        if topics is not None and topics.get_mapped():
+            return group
         return {"media": self.media_chat, "info": self.info_chat}.get(self.page(), self.current_chat)
 
     # ---------- where the keyboard is ----------
@@ -623,6 +627,8 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
     def came_bar(self, chat_id):
         if chat_id == self.current_chat:
             self.update_bars()
+        elif chat_id == self.voice_page[0]:
+            self.update_voice()
 
     def came_pinned(self, chat_id):
         if chat_id == self.current_chat:

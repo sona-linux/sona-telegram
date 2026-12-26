@@ -22,7 +22,7 @@ from .calls import TELL_AFTER, engine
 GIVE_UP = 120           # so many seconds without a connection, and you are out
 PAUSES = (0, 1, 2, 4, 8)        # ... and between two tries
 FEW = 30                # in a larger one it is not said who comes and goes
-SETTLED = 4             # so many seconds after you came in, who comes is new
+SETTLED = 2             # so many seconds after you came in, who comes is new
 TOGETHER = 1500         # milliseconds: who comes within these is said at once
 SOME = 100              # so many people are asked for at a time
 USUAL = 10000           # how loud somebody is, as Telegram writes it: 100 percent
@@ -70,12 +70,14 @@ class VoiceChat:
         self.state = "joining"
         self.room = None                # its sound
         self.muted = True               # your microphone
+        self.listens = False            # you may only listen, as far as we know before you are in
         self.people = {}                # key_of() of them: groupCallParticipant
         self.turn = {}                  # ... the how manyth they came
         self.messages = []              # (number, key_of() who wrote it, when, its words)
         self.window = None
         self.since = 0.0                # when you came in
-        self.settled = 0.0              # who comes after that is new
+        self.settled = 0.0              # who comes after that is new ...
+        self.complete = False           # ... when those who were there before are known
         self.gone_since = 0.0           # since when there is no connection
         self.tries = 0
         self.timer = self.news_timer = 0
@@ -86,7 +88,8 @@ class VoiceChat:
         return next((p for p in self.people.values() if p.get("is_current_user")), {})
 
     def may_speak(self):
-        return may_speak(self.me())
+        me = self.me()
+        return may_speak(me) if me else not self.listens
 
     def seconds(self):
         return int(time.monotonic() - self.since) if self.since else 0
@@ -169,6 +172,8 @@ class Voice:
     def begin(self, account, chat_id, number, speaker=None, invite=""):
         """Into a voice chat, as speaker (a MessageSender), or as yourself."""
         chat = self.now = VoiceChat(account, chat_id, number, speaker, invite)
+        told = self.told(chat)
+        chat.listens = bool(told.get("mute_new_participants")) and not (told.get("can_be_managed") or invite)
         notices.test_log("VOICE", "joins " + self.title(chat))
         if self.app.window is not None:
             self.app.window.make_quiet()
@@ -180,7 +185,7 @@ class Voice:
     def go_in(self, chat):
         """Our end of the sound is made, and then Telegram is asked to let
         us in; also when the connection was lost."""
-        chat.timer = 0
+        chat.timer, chat.complete = 0, False
         mine = self.app.settings
         room = None
 
@@ -386,6 +391,7 @@ class Voice:
         old, self.known[key] = self.known.get(key) or {}, told
         chat = self.now
         if chat is not None and chat.account is account and chat.number == told["id"]:
+            self.count_known(chat)
             self.became(chat, old, told)
         elif old.get("scheduled_start_date") and old.get("enabled_start_notification") and told.get("is_active"):
             self.has_begun(account, told["id"])
@@ -435,6 +441,7 @@ class Voice:
             self.comes_or_goes(chat, p)
         elif p.get("is_hand_raised") and not old.get("is_hand_raised") and self.told(chat).get("can_be_managed"):
             self.app.tell("%s wants to speak." % self.name(chat, p))
+        self.count_known(chat)
         self.changed(key)
 
     def sound_of(self, chat, old, p):
@@ -460,11 +467,16 @@ class Voice:
         elif may_speak(p) and not may_speak(old):
             self.app.tell("You may speak now. %s switches your microphone on." % keys.shortcut("mute_call"))
 
+    def count_known(self, chat):
+        """Telegram tells of the people who are there one after the other
+        when you come in."""
+        there = self.told(chat).get("participant_count") or 0
+        chat.complete = chat.complete or 0 < there <= len(chat.people)
+
     def comes_or_goes(self, chat, p):
         """Said a moment later, together with others."""
-        told = self.told(chat)
-        if (chat.state != "in" or time.monotonic() < chat.settled or not told.get("loaded_all_participants")
-                or max(told.get("participant_count") or 0, len(chat.people)) > FEW
+        if (chat.state != "in" or time.monotonic() < chat.settled or not chat.complete
+                or max(self.told(chat).get("participant_count") or 0, len(chat.people)) > FEW
                 or not self.app.settings["voice_people"]):
             return
         name = self.name(chat, p)
@@ -480,8 +492,9 @@ class Voice:
         chat.news_timer = 0
         came, chat.came, went, chat.went = chat.came, [], chat.went, []
         if chat is self.now:
-            self.app.tell(wording.sentences([came and wording.names_words(came, MANY) + " came",
-                                             went and wording.names_words(went, MANY) + " left"]))
+            words = wording.sentences([came and wording.names_words(came, MANY) + " came",
+                                       went and wording.names_words(went, MANY) + " left"])
+            self.app.tell(words and words + ".")
         return False
 
     def message(self, account, number, m):

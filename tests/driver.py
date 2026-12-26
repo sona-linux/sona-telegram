@@ -103,6 +103,7 @@ class Run:
         self.problems = os.path.join(self.tmp, "problems.log")
         self.errors = os.path.join(self.tmp, "errors.log")
         self.inject_file = os.path.join(self.tmp, "inject.json")
+        self.room_file = os.path.join(self.tmp, "room.txt")
         self.seen = 0
         self.app = None
         self.title = "Sona Telegram"    # of the window
@@ -168,6 +169,7 @@ class Run:
             "STANDIN_LOG": self.requests,
             "STANDIN_PROBLEMS": self.problems,
             "STANDIN_INJECT": self.inject_file,
+            "STANDIN_ROOM": self.room_file,
         })
         # The package's login entry, as in /etc/xdg/autostart.
         xdg = os.path.join(self.tmp, "xdg", "autostart")
@@ -470,6 +472,15 @@ class Run:
         """The other side's sound; see standin_engine.py."""
         self.inject({"@type": "updateNewCallSignalingData", "call_id": call,
                      "data": base64.b64encode(words.encode()).decode()})
+
+    def voice(self, what, chat_id=world.CLUB, **more):
+        """What the others do in a voice chat; see standin_voice.py."""
+        self.inject(dict({"@type": "standinVoice", "what": what, "chat_id": chat_id}, **more))
+
+    def room(self, words):
+        """What the sound of a voice chat says; see standin_engine.py."""
+        with open(self.room_file, "a", encoding="utf-8") as f:
+            f.write(words + "\n")
 
     def fail_next(self, kind, message, code=400):
         """The next request of this kind goes wrong."""

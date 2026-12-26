@@ -129,7 +129,9 @@ class VoiceWindow(Stops, Dialogs, Gtk.Window):
         for row in [r for r in self.messages.list.get_children() if r.key not in there]:
             self.messages.take(row.key)
         for number, name, date, words in chat.messages:
-            self.messages.put(number, "%s: %s. %s" % (name, words.rstrip("."), wording.time_words(date)))
+            row = self.messages.put(number, "%s: %s. %s" % (name, words.rstrip("."), wording.time_words(date)))
+        if chat.messages and self.messages.list.get_focus_child() is None:
+            self.messages.list.select_row(row)      # you come to the newest one first
         self.messages.set_visible(bool(chat.messages))
 
     def show_person(self, key):
@@ -340,8 +342,9 @@ class VoiceWindow(Stops, Dialogs, Gtk.Window):
 
         def got(result):
             there = {number for kind, number in chat.people if kind == "user"}
-            ids = [(m.get("member_id") or {}).get("user_id") for m in result.get("members") or []]
-            items = self.user_items([i for i in ids if i and i not in there and not model.user_is_bot(i)])
+            ids = {(m.get("member_id") or {}).get("user_id") for m in result.get("members") or []}
+            items = self.user_items([i for i in ids - there if (model.users.get(i, {}).get("type") or {}).get(
+                "@type") == "userTypeRegular"])
             if not items:
                 self.announce("Everybody of the group is here.")
                 return

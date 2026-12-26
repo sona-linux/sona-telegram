@@ -4,8 +4,13 @@ that has one, the way into it, and starting one, or planning it. The voice
 chat itself is in voicechat.py, its window in voicewindow.py.
 """
 
-from . import keys, menus, shared, wording
-from .widgets import button, describe, icon_button
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk  # noqa: E402
+
+from . import keys, menus, shared, wording  # noqa: E402
+from .widgets import button, describe, icon_button  # noqa: E402
 
 AHEAD = 8               # days: how far ahead one can be planned
 LONGEST_TITLE = 64      # letters
@@ -45,47 +50,71 @@ class VoicePages:
     """Voice chats, and the live streams of channels (a part of
     window.Window)."""
 
-    # ----- above a chat -----
+    voice_page = (0, None)      # the group whose topics are shown, and the button for its voice chat there
+
+    # ----- its buttons -----
     def voice_bar(self):
+        """The button above the messages of a chat that has one."""
         self.voice_asked = set()        # what was asked of Telegram: (account's number, voice chat's number)
-        self.voice_button = button("", lambda: self.go_voice(self.current_chat))
-        self.voice_button.set_no_show_all(True)
-        self.voice_button.connect("focus-out-event", lambda *_: self.update_voice(left=True))
+        self.voice_button = self.new_voice_button(lambda: self.go_voice(self.current_chat))
         return self.voice_button
 
+    def new_voice_button(self, do):
+        b = button("", do)
+        b.set_no_show_all(True)
+        b.connect("focus-out-event", lambda *_: self.update_voice(b))
+        return b
+
     def voice_top(self):
-        """The button beside the name of a chat where you may start one."""
+        """The one beside the name of a chat where you may start one."""
         self.voice_start = icon_button("audio-input-microphone-symbolic", "Start a voice chat",
                                        lambda: self.go_voice(self.current_chat), keys.shortcut("call"))
         self.voice_start.set_no_show_all(True)
         return self.voice_start
 
-    def update_voice(self, left=False):
-        """Both buttons, after something has changed. How many people are
-        there is not said again and again while you are on the button.
-        left: you go away from it."""
+    def voice_in_topics(self, box, chat_id):
+        """The one on the page with the topics of a group."""
+        b = self.new_voice_button(lambda: self.go_voice(chat_id))
+        b.set_halign(Gtk.Align.START)
+        box.pack_start(b, False, False, 0)
+        self.voice_page = (chat_id, b)
+        self.update_voice()
+
+    def update_voice(self, left=None):
+        """All of these, after something has changed. left: a button that
+        the keyboard goes away from."""
+        chat_id, b = self.voice_page
+        if b is not None and b.get_parent() is not None:
+            self.name_voice_button(b, (self.voice_entry(chat_id) or ("",))[0], b is not left)
         chat_id, b = self.current_chat, self.voice_button
         if not chat_id:
             return False
-        words, inside = self.voice_above(chat_id), b.is_focus() and not left
-        now = b.get_label() or ""
-        if words != now and not (inside and words and words.split(",")[0] == now.split(",")[0]):
-            b.set_label(words)
-            describe(b, keys.shortcut("call"), "" if words.startswith("Join") else "What you can do about it.")
-        b.set_visible(bool(words))
-        entry = "" if words or not self.model.may(chat_id, "can_manage_video_chats") else self.voice_entry(chat_id)
-        self.voice_start.set_visible(bool(entry) and not self.in_voice(chat_id))
-        if entry and self.voice_start.get_accessible().get_name() != entry[0].rstrip("."):
-            self.voice_start.get_accessible().set_name(entry[0].rstrip("."))
-            self.voice_start.set_tooltip_text("%s. Shortcut: %s." % (entry[0].rstrip("."), keys.shortcut("call")))
+        words, inside = self.voice_above(chat_id), b.is_focus() and b is not left
+        self.name_voice_button(b, words, b is not left)
         if inside and not words:
             self.focus_messages()       # it is gone
+        entry = not words and not self.in_voice(chat_id) and self.model.may(
+            chat_id, "can_manage_video_chats") and self.voice_entry(chat_id)
+        self.voice_start.set_visible(bool(entry))
+        name = entry[0].rstrip(".") if entry else ""
+        if name and self.voice_start.get_accessible().get_name() != name:
+            self.voice_start.get_accessible().set_name(name)
+            self.voice_start.set_tooltip_text("%s. Shortcut: %s." % (name, keys.shortcut("call")))
         return False
 
-    def voice_known(self, number):
+    @staticmethod
+    def name_voice_button(b, words, here=True):
+        """How many people are there is not said again and again while you
+        are on the button (here)."""
+        now = b.get_label() or ""
+        if words != now and not (here and b.is_focus() and words and words.split(",")[0] == now.split(",")[0]):
+            b.set_label(words)
+            describe(b, keys.shortcut("call"), "What you can do about it." if " planned for " in words else "")
+        b.set_visible(bool(words))
+
+    def voice_known(self, _number):
         """Telegram has told something of a voice chat."""
-        if self.current_chat and self.model.voice_chat(self.current_chat) == number:
-            self.update_voice()
+        self.update_voice()
 
     def in_voice(self, chat_id):
         """Whether you are in the voice chat of this chat."""

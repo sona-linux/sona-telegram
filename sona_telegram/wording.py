@@ -122,14 +122,15 @@ def date_words(day, today):
 
 
 def time_words(stamp, now=None):
-    """3:05 PM today, "yesterday 3:05 PM", "December 20, 3:05 PM", and the
-    year too when it is not this year."""
+    """3:05 PM today, "yesterday 3:05 PM", "tomorrow 3:05 PM", "December 20,
+    3:05 PM", and the year too when it is not this year."""
     t = datetime.datetime.fromtimestamp(int(stamp or 0))
     now = now or datetime.datetime.now()
     if t.date() == now.date():
         return clock(t)
-    if t.date() == now.date() - datetime.timedelta(days=1):
-        return "yesterday " + clock(t)
+    for days, name in ((-1, "yesterday "), (1, "tomorrow ")):
+        if t.date() == now.date() + datetime.timedelta(days=days):
+            return name + clock(t)
     return "%s, %s" % (date_words(t.date(), now.date()), clock(t))
 
 

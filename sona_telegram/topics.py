@@ -97,6 +97,7 @@ class Topics:
                 if manage or ((self.model.chats.get(chat_id) or {}).get("permissions") or {}).get("can_create_topics"):
                     self.add_button(box, "New topic...", lambda: self.new_topic(chat_id))
                 self.add_button(box, "All messages of the group", lambda: self.open_chat(chat_id, topic={}))
+                self.voice_in_topics(box, chat_id)
                 row = lst.row_of(here)
                 if row is not None:
                     lst.list.select_row(row)
