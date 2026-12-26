@@ -36,6 +36,7 @@ from .playing import Playing  # noqa: E402
 from .screens import SharedScreens  # noqa: E402
 from .sending import Sending  # noqa: E402
 from .settings import SettingsPages  # noqa: E402
+from .stories import Stories  # noqa: E402
 from .topics import Topics  # noqa: E402
 from .widgets import (Buttons, Tabs, button, button_row, enter, focus_list, label, tab_stops,  # noqa: E402
                       visible_rows)
@@ -75,7 +76,7 @@ def key_parts(event):
 
 
 class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions, Links, Pages, People, Topics,
-             Manage, SettingsPages, SharedScreens, Login, Dialogs, Gtk.ApplicationWindow):
+             Stories, Manage, SettingsPages, SharedScreens, Login, Dialogs, Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title=TITLE)
         self.app = app
@@ -474,7 +475,8 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
             ("My profile", lambda: self.open_settings("profile")), None,
             ("New message", self.key_new_chat, keys.shortcut("new_chat")),
             ("New group...", self.new_group), ("New channel...", self.new_channel),
-            ("New secret chat...", self.new_secret_chat), ("Contacts", self.open_contacts), None,
+            ("New secret chat...", self.new_secret_chat), ("Contacts", self.open_contacts),
+            ("Stories", self.open_stories), None,
             ("Saved Messages", self.key_saved_messages, keys.shortcut("saved_messages")),
             archived and ("Archived chats", self.key_archive, keys.shortcut("archive")),
             ("Downloads", self.key_downloads, keys.shortcut("downloads")), None,
@@ -611,6 +613,7 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
         self.recent_chats, self.trail, self.trail_at = [], [], -1
         self.pages, self.under = [], []
         self.page_clear()
+        self.stories_clear()
         self.folder_tabs.fill([], None)
         self.folder_tabs.hide()
         self.show_left("chats")

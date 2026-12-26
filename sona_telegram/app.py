@@ -189,6 +189,8 @@ class App(Gtk.Application):
                 self.auth_changed(event[1])
             elif event[0] == "new":
                 self.new_message(event[1])
+            elif event[0] == "story_new":
+                self.new_story(event[1])
             elif event[0] == "scheduled":
                 self.want_scheduled(event[1])
             elif event[0] == "service":
@@ -212,6 +214,7 @@ class App(Gtk.Application):
             self.loaded = set()
             self.load_list(MAIN)
             self.load_list(ARCHIVE)
+            self.load_stories()
             self.check_online()
         elif kind in ("authorizationStateWaitPhoneNumber", "authorizationStateWaitCode",
                       "authorizationStateWaitPassword"):
@@ -269,6 +272,28 @@ class App(Gtk.Application):
             return False
         more()
 
+    def load_stories(self, *lists):
+        """Who has stories now, a few at a time, until all are there; then
+        the hidden ones."""
+        which, *more = lists or ("storyListMain", "storyListArchive")
+        self.loaded.add(which)
+
+        def answer(result):
+            if which not in self.loaded:
+                return                      # logged out meanwhile
+            if result.get("@type") == "ok":
+                GLib.timeout_add(300, again)
+            elif result.get("code") != 404:
+                GLib.timeout_add_seconds(AGAIN_AFTER, again)    # as with the chats
+            elif more:
+                self.load_stories(*more)
+
+        def again():
+            if which in self.loaded:
+                self.load_stories(which, *more)
+            return False
+        self.client.request({"@type": "loadActiveStories", "story_list": {"@type": which}}, answer)
+
     # ----- online, or not -----
     def check_online(self):
         """Others see you online while a window of ours is in front, as
@@ -318,6 +343,16 @@ class App(Gtk.Application):
         if speak:
             # Locked: that there is one, not what it says.
             self.tell("A new message on Telegram." if self.closed_to_others() else self.model.notice_words(m))
+
+    def new_story(self, chat_id):
+        """Somebody posted a story, and you want to hear of theirs."""
+        if not self.model.tells_stories(chat_id):
+            return
+        if self.settings["sound"]:
+            notices.play_sound()
+        if self.settings["speak"] != "off":
+            self.tell("There is a new story on Telegram." if self.closed_to_others()
+                      else "%s has a new story." % self.model.chat(chat_id))
 
     def closed_to_others(self):
         """Whether a passcode keeps others from your messages now."""

@@ -10,7 +10,7 @@
 %bcond_with updates
 
 Name:           sona-telegram
-Version:        2.0.0
+Version:        2.1.0
 Release:        1
 Summary:        Telegram, made for screen readers
 License:        GPL-3.0-or-later
@@ -98,6 +98,10 @@ HOME=$PWD/test-home NO_AT_BRIDGE=1 %{python3} -m unittest discover -s tests
 %endif
 
 %changelog
+* Sat Dec 26 2026 The Sona team <packages@sonalinux.com> - 2.1.0-1
+- Stories: whose there are, looking at them, answering, reacting, and
+  posting a photo of your own.
+
 * Fri Dec 25 2026 The Sona team <packages@sonalinux.com> - 2.0.0-1
 - The window is laid out like Unigram, with its keys, and has most of what
   Unigram can do.

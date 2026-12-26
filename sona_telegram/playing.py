@@ -1,7 +1,7 @@
-# Sona Telegram: what plays: voice messages and music, here in the window,
-# with a row of buttons for them, as in Unigram: Pause, ten seconds back
-# and on, Speed, Stop. After a voice message the next one plays, when
-# nobody heard it yet.
+# Sona Telegram: what plays: voice messages, music and the sound of
+# videos, here in the window, with a row of buttons for them, as in
+# Unigram: Pause, ten seconds back and on, Speed, Stop. After a voice
+# message the next one plays, when you did not hear it yet.
 #
 # Copyright (C) 2026 Chase and the Sona team. GPL-3.0-or-later.
 
@@ -14,8 +14,8 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
 from . import config, keys, notices, wording  # noqa: E402
-from .model import attachment, is_voice  # noqa: E402
-from .shared import can_play  # noqa: E402
+from .model import attachment, is_voice, was_played  # noqa: E402
+from .shared import PLAYS, can_play  # noqa: E402
 from .widgets import Buttons, button, label, strip  # noqa: E402
 
 SPEEDS = [1.0, 1.5, 2.0]
@@ -47,14 +47,13 @@ class Playing:
         return bar
 
     # ----- playing -----
-    def play_voice(self, m, quiet=False):
-        """A voice message, or music, played here. While it plays: pauses
-        it, and goes on, as in Unigram."""
+    def play_here(self, m, quiet=False):
+        """A voice message, music, or the sound of a video. While it
+        plays: pauses it, and goes on, as in Unigram."""
         if self.plays_now(m) and not quiet:
             self.key_play_pause()
             return
-        chat_id = m["chat_id"]
-        what = "voice message" if is_voice(m) else "music"
+        what = "story" if m.get("@story") else PLAYS.get((m.get("content") or {}).get("@type"), "sound")
         speed = self.app.settings["speed"] if is_voice(m) else 1.0
 
         def ended(fine):
@@ -67,7 +66,7 @@ class Playing:
                 return
             following = self.next_voice(m)
             if following is not None:
-                self.play_voice(following, quiet=True)
+                self.play_here(following, quiet=True)
                 return
             self.announce("End of the %s." % what)
 
@@ -79,23 +78,30 @@ class Playing:
                 self.playing_changed()
                 if not quiet:
                     self.announce("Playing. Escape stops.")
-                self.app.client.request({"@type": "openMessageContent", "chat_id": chat_id, "message_id": m["id"]})
+                self.was_opened(m)
             else:
                 self.announce("The %s can't be played: GStreamer is missing." % what)
         self.with_file(m, play)
 
+    def was_opened(self, m):
+        """Telegram hears it, and who sent it can see it. (A story has no
+        number here: that you saw it was told already.)"""
+        if m["id"]:
+            self.app.client.request({"@type": "openMessageContent", "chat_id": m["chat_id"], "message_id": m["id"]})
+
     def plays_now(self, m):
-        """Whether this message is the one that plays, or is paused."""
-        now = self.now_playing
-        return bool(self.app.player.playing and now) and (now["chat_id"], now["id"]) == (m["chat_id"], m["id"])
+        """Whether this message, or story, is the one that plays, or is
+        paused."""
+        def which(x):
+            return x["chat_id"], x["id"], x.get("@story")
+        return bool(self.app.player.playing and self.now_playing) and which(self.now_playing) == which(m)
 
     def next_voice(self, m):
         """The voice message after this one, when it is new too."""
         if not is_voice(m) or m.get("chat_id") != self.current_chat or m.get("is_outgoing"):
             return None
         later = [x for x in self.model.sorted_messages() if x["id"] > m["id"]]
-        if later and is_voice(later[0]) and not later[0].get("is_outgoing") \
-                and not later[0]["content"].get("is_listened"):
+        if later and is_voice(later[0]) and not later[0].get("is_outgoing") and not was_played(later[0]):
             return later[0]
         return None
 
@@ -114,13 +120,7 @@ class Playing:
         inside = focus is not None and focus.is_ancestor(self.player_box)
         self.player_box.set_visible(player.playing)
         if player.playing:
-            m = self.now_playing or {}
-            content = m.get("content") or {}
-            if content.get("@type") == "messageAudio":
-                words = wording.audio_name(content.get("audio") or {})
-            else:
-                words = "Voice message, " + wording.sender_words(m, self.model)
-            self.playing_words.set_text("Playing: " + words)
+            self.playing_words.set_text("Playing: " + self.what_plays(self.now_playing or {}))
             self.player_pause.set_label("Go on" if player.paused else "Pause")
             self.player_speed.set_label("Speed: %s" % self.speed_words(player.speed))
         elif inside:
@@ -133,10 +133,22 @@ class Playing:
                 b.set_use_underline(plain.startswith("_"))
         if self.current_chat:
             self.update_message_buttons()
+        self.update_story_buttons()
+
+    def what_plays(self, m):
+        content = m.get("content") or {}
+        kind = content.get("@type", "")
+        if m.get("@story"):
+            return self.story_poster_words(m["chat_id"])
+        if kind == "messageAudio":
+            return wording.audio_name(content.get("audio") or {})
+        if kind == "messageDocument":
+            return (content.get("document") or {}).get("file_name") or "a file with no name"
+        return "%s, %s" % (wording.big(PLAYS.get(kind, "")), wording.sender_words(m, self.model))
 
     def play_clicked(self):
-        """The Play button of a chat: plays the selected voice message or
-        music, or stops it."""
+        """The Play button of a chat: plays the selected voice message,
+        music or video, or stops it."""
         if self.stop_playing():
             self.announce("Stopped.")
             return
@@ -144,9 +156,9 @@ class Playing:
         if m is None:
             return
         if can_play(m):
-            self.play_voice(m)
+            self.play_here(m)
         else:
-            self.announce("Only voice messages and music play here.")
+            self.announce("Only voice messages, music and the sound of videos play here.")
 
     def plays(self):
         if not self.app.player.playing:
@@ -233,9 +245,10 @@ class Playing:
             GLib.timeout_add_seconds(10, tell)
 
     def key_open_attachment(self):
+        """The Open button: of a video, that shows its picture too."""
         m = self.need_message()
         if m is not None:
-            self.open_message(m)
+            (self.open_attachment if can_play(m) else self.open_message)(m)
 
     def open_attachment(self, m):
         def opened(path, name):
@@ -249,7 +262,7 @@ class Playing:
                 self.announce("There is no program to open it.")
 
         def tell():
-            self.app.client.request({"@type": "openMessageContent", "chat_id": m["chat_id"], "message_id": m["id"]})
+            self.was_opened(m)
             return False
         self.with_file(m, opened)
 

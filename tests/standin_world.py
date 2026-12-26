@@ -13,6 +13,9 @@ password "banana"), and:
   Sona News Chat    its group: 150 messages, 60 of them unread
   Sona Users        a group of Sam's, with topics
 
+Alice has two new stories, Sona News and Sam have one each, and Dave's
+are hidden.
+
 Nobody here is real, and no address here is asked for by the tests.
 What is left out of an object is filled in by tl.py's complete(), as the
 real TDLib has everything.
@@ -183,7 +186,9 @@ def users():
 def notify(mute=None):
     """A chat's notification settings: like the others, or muted."""
     return {"@type": "chatNotificationSettings", "use_default_mute_for": mute is None, "mute_for": mute or 0,
-            "use_default_sound": True, "use_default_show_preview": True, "show_preview": True}
+            "use_default_sound": True, "use_default_show_preview": True, "show_preview": True,
+            "use_default_mute_stories": True, "use_default_story_sound": True, "use_default_show_story_poster": True,
+            "use_default_disable_pinned_message_notifications": True, "use_default_disable_mention_notifications": True}
 
 
 def a_chat(chat_id, title, kind, read=0, unread=0, **more):
@@ -467,6 +472,47 @@ def messages():
                           interaction_info=interaction(120, [reaction("\u2764", 3)], replies=2))],
         TALK: talk_messages(),
         USERS: users_messages(),
+    }
+
+
+OWN_STORY = {"can_be_deleted": True, "can_be_edited": True, "can_set_privacy_settings": True,
+             "can_toggle_is_posted_to_chat_page": True, "can_get_interactions": True, "can_be_replied": False}
+
+
+def story(number, chat_id, content, minutes_ago, caption=None, **more):
+    return dict({"@type": "story", "id": number, "poster_chat_id": chat_id, "date": int(NOW - minutes_ago * 60),
+                 "poster_id": user_id(chat_id) if chat_id > 0 else None, "can_be_forwarded": True,
+                 "can_be_replied": chat_id > 0, "privacy_settings": {"@type": "storyPrivacySettingsEveryone"},
+                 "content": content, "caption": caption or text("")}, **more)
+
+
+def story_photo(fid):
+    return {"@type": "storyContentPhoto", "photo": photo(fid, 90000)}
+
+
+def stories():
+    """{chat: [story]}, the oldest first. "old": not among the active ones."""
+    area = {"@type": "areaPosition", "x_percentage": 50, "y_percentage": 50, "width_percentage": 20,
+            "height_percentage": 10}
+    page = "https://sonalinux.com/christmas"
+    return {
+        ALICE: [
+            story(n, ALICE, story_photo(900 + n), 40 * 24 * 60 - n * 60, text("Summer, picture %d" % n),
+                  is_posted_to_chat_page=True, old=True) for n in range(1, 5)] + [
+            story(11, ALICE, story_photo(911), 130, text("Our tree is up"), areas=[
+                {"@type": "storyArea", "position": area, "type": {"@type": "storyAreaTypeLink", "url": page}}]),
+            story(12, ALICE, {"@type": "storyContentVideo", "video": {
+                "@type": "storyVideo", "duration": 15.2, "width": 720, "height": 1280, "video": a_file(912, 900000)}}, 45,
+                text("Snow at last, see @bob_example", ("Mention", "@bob_example")),
+                privacy_settings={"@type": "storyPrivacySettingsCloseFriends"})],
+        NEWS: [story(3, NEWS, story_photo(903), 600, text("Sona 26 is out"), interaction_info={
+            "@type": "storyInteractionInfo", "view_count": 58, "reaction_count": 4})],
+        ME: [
+            story(20, ME, story_photo(920), 3000, text("My old desk"), old=True, **OWN_STORY),
+            story(21, ME, story_photo(921), 300, text("My new desk"), interaction_info={
+                "@type": "storyInteractionInfo", "view_count": 3, "reaction_count": 1,
+                "recent_viewer_user_ids": [ALICE, BOB]}, **OWN_STORY)],
+        DAVE: [story(5, DAVE, story_photo(905), 200, text("Buy this"))],
     }
 
 

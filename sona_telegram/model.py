@@ -24,14 +24,23 @@
 #   ("sent", chat_id, old_id, message)   a message went out (new number)
 #   ("failed", chat_id, old_id, message, error)
 #   ("file", file)                       a download moved on
+#   ("stories", chat_id)                 the stories that a chat has now changed
+#   ("story_new", chat_id)               somebody just posted one
+#   ("story", story)                     something about one of them changed
+#   ("story_gone", chat_id, story_id)    one was deleted
+#   ("story_posted", story, old)         yours is there for the others now; its number was old
+#   ("story_failed", story, error)       ... or not
 #
 # The lists of chats are named "main", "archive" and "folder:NUMBER".
 #
 # Copyright (C) 2026 Chase and the Sona team. GPL-3.0-or-later.
 
+import time
+
 from . import wording
 
 MAIN, ARCHIVE = "main", "archive"
+JUST = 120          # a story older than so many seconds is not news
 SAME_TIME = 90      # a scheduled message goes out within so many seconds of its time
 
 # What you see only by looking at the very message it is in: how the chat
@@ -119,6 +128,7 @@ class Model:
         self.doing = {}          # chat: {(kind of sender, number): action}
         self.topics = {}         # chat: {topic: forumTopic}
         self.saved = {}          # Saved Messages by where they are from: savedMessagesTopic
+        self.stories = {}        # chat: the stories it has now (chatActiveStories)
         self.options = {}
         self.reactions = []         # the emoji that everybody can react with
         self.scopes = {}         # private/group/channel: its notification settings
@@ -581,6 +591,58 @@ class Model:
         last = self.last_read(chat_id)
         return [i for i in sorted(self.messages)
                 if last < i <= message_id and not self.messages[i].get("is_outgoing")]
+
+    # ----- stories -----
+    def with_stories(self, hidden=False):
+        """The chats that have stories: you, then the others, the newest
+        first. hidden: the ones whose stories you do not want to see."""
+        def there(chat_id):
+            which = (self.stories[chat_id].get("list") or {}).get("@type")
+            return which == ("storyListArchive" if hidden else "storyListMain")
+        others = [i for i in self.stories if i != self.me and there(i)]
+        others.sort(key=lambda i: (self.stories[i].get("order", 0), i), reverse=True)
+        return ([self.me] if self.me in self.stories and not hidden else []) + others
+
+    def new_stories(self, chat_id):
+        """The numbers of the stories of a chat that you did not see yet."""
+        a = self.stories.get(chat_id) or {}
+        if chat_id == self.me:
+            return []
+        return [s["story_id"] for s in a.get("stories") or [] if s.get("story_id", 0) > a.get("max_read_story_id", 0)]
+
+    def tells_stories(self, chat_id):
+        """Whether you want to hear when a chat has a new story: by its
+        own setting, or the one for all chats of its kind. Telegram itself
+        has a middle way too, the people you write with most; that is
+        taken as no."""
+        own = (self.chats.get(chat_id) or {}).get("notification_settings") or {}
+        if own.get("use_default_mute_stories", True):
+            own = self.scopes.get(self.kind(chat_id)) or {}
+        return not own.get("use_default_mute_stories", True) and not own.get("mute_stories")
+
+    def on_updateChatActiveStories(self, u):
+        a = u.get("active_stories") or {}
+        chat_id = a.get("chat_id")
+        old = {s.get("story_id") for s in (self.stories.get(chat_id) or {}).get("stories") or []}
+        if a.get("stories"):
+            self.stories[chat_id] = a
+        else:
+            self.stories.pop(chat_id, None)
+        new = [s for s in a.get("stories") or [] if s.get("story_id") not in old
+               and s.get("date", 0) > time.time() - JUST and s["story_id"] in self.new_stories(chat_id)]
+        return [("stories", chat_id)] + ([("story_new", chat_id)] if new else [])
+
+    def on_updateStory(self, u):
+        return [("story", u.get("story") or {})]
+
+    def on_updateStoryDeleted(self, u):
+        return [("story_gone", u.get("story_poster_chat_id"), u.get("story_id"))]
+
+    def on_updateStoryPostSucceeded(self, u):
+        return [("story_posted", u.get("story") or {}, u.get("old_story_id", 0))]
+
+    def on_updateStoryPostFailed(self, u):
+        return [("story_failed", u.get("story") or {}, u.get("error") or {})]
 
     # ----- new messages -----
     def rings(self, message):
@@ -1053,7 +1115,13 @@ def attachment(message):
 
 
 def is_voice(message):
-    return ((message or {}).get("content") or {}).get("@type") == "messageVoiceNote"
+    """Something that somebody said: a voice message, or a video message."""
+    return ((message or {}).get("content") or {}).get("@type") in ("messageVoiceNote", "messageVideoNote")
+
+
+def was_played(message):
+    content = (message or {}).get("content") or {}
+    return bool(content.get("is_listened") or content.get("is_viewed"))
 
 
 def editable(message, can=None):

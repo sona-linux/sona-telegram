@@ -502,6 +502,10 @@ class Messages:
             return {"@type": "messageChecklist", "list": {
                 "@type": "checklist", "title": made["title"], "can_mark_tasks_as_done": True, "tasks": [
                     {"@type": "checklistTask", "id": t["id"], "text": t["text"]} for t in made["tasks"]]}}
+        if kind == "inputMessageStory":
+            self.story(c)
+            return {"@type": "messageStory", "story_poster_chat_id": c["story_poster_chat_id"],
+                    "story_id": c["story_id"], "via_mention": False}
         raise self.error(400, "Not supported by the stand-in: " + kind)
 
     def new_id(self):
@@ -520,6 +524,9 @@ class Messages:
                                  "message_id": reply["message_id"]}
             if reply.get("quote"):
                 extra["reply_to"]["quote"] = {"@type": "textQuote", "text": reply["quote"]["text"], "is_manual": True}
+        if reply.get("@type") == "inputMessageReplyToStory":
+            self.story(reply)
+            extra["reply_to"] = dict(reply, **{"@type": "messageReplyToStory"})
         if q.get("topic_id"):
             extra["topic_id"] = q["topic_id"]
         elif chat_id == USERS:
@@ -863,6 +870,9 @@ class Messages:
             return {"@type": "internalLinkTypeProxy", "proxy": {
                 "@type": "proxy", "server": fields["server"], "port": int(fields["port"]),
                 "type": {"@type": "proxyTypeMtproto", "secret": fields["secret"]}}}
+        if "/s/" in name:
+            poster, _, number = name.partition("/s/")
+            return {"@type": "internalLinkTypeStory", "story_poster_username": poster, "story_id": int(number)}
         if "/" in name:
             return {"@type": "internalLinkTypeMessage", "url": q["link"]}
         if "?start=" in name:

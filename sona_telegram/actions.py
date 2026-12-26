@@ -16,7 +16,7 @@ from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 from . import config, emoji, entities, keys, languages, menus, notices, wording  # noqa: E402
 from .model import attachment, editable  # noqa: E402
-from .shared import can_play  # noqa: E402
+from .shared import can_play, has_picture  # noqa: E402
 from .widgets import button, read_only_text  # noqa: E402
 
 TWICE = 1.0         # Left again within so many seconds goes to the message
@@ -89,14 +89,14 @@ class Actions:
                 (self.delete_button, m is not None and (can.get("can_be_deleted_only_for_self", True)
                                                         or can.get("can_be_deleted_for_all_users", True))),
                 (self.play_button, plays or self.app.player.playing),
-                (self.open_button, m is not None and not plays and bool(self.opens(m))),
+                (self.open_button, m is not None and (not plays or has_picture(m)) and bool(self.opens(m))),
                 (self.save_button, m is not None and bool(attachment(m)[0]) and m.get("can_be_saved", True)),
                 (self.more_button, m is not None)):
             if b.get_visible() != bool(on):
                 b.set_visible(bool(on))
         words = self.opens(m) if m is not None else ""
         self.open_button.set_label({"vote": "Vote", "link": "Open the link", "map": "Show on a map",
-                                    "contact": "Write to them"}.get(words, "Open"))
+                                    "contact": "Write to them", "story": "Show the story"}.get(words, "Open"))
         self.show_inline_buttons(m)
         if row is not None and self.get_focus() is None and not (row.get_visible() and row.focus()):
             self.focus_messages()       # the button you were on is gone
@@ -114,6 +114,8 @@ class Actions:
             return "map"
         if kind == "messageContact":
             return "contact"
+        if kind == "messageStory":
+            return "story"
         if attachment(m)[0]:
             return "file"
         return "link" if message_links(m) else ""
@@ -207,8 +209,9 @@ class Actions:
             kind == "messagePoll" and poll.get("can_get_voters") and ("Who voted...", lambda: self.poll_voters(m)),
             kind == "messageChecklist" and marks and ("Tasks...", lambda: self.tick_tasks(m)),
             None,
-            can_play(m) and ("Play", lambda: self.play_voice(m), "Space"),
-            attachment(m)[0] and not can_play(m) and ("Open", lambda: self.open_attachment(m), "Space"),
+            can_play(m) and ("Play", lambda: self.play_here(m), "Space"),
+            attachment(m)[0] and (("Open in another program", lambda: self.open_attachment(m)) if can_play(m)
+                                  else ("Open", lambda: self.open_attachment(m), "Space")),
             attachment(m)[0] and m.get("can_be_saved", True) and ("Save", self.key_save, keys.shortcut("save")),
             can.get("can_recognize_speech") and ("Write down what it says", lambda: self.to_words(m)),
             kind == "messageAnimation" and ("Add to your GIFs", lambda: self.keep_gif(m)),
@@ -217,6 +220,7 @@ class Actions:
                 "Its sticker set...", lambda: self.sticker_set_of(m)),
             self.opens(m) == "map" and ("Show on a map", lambda: self.open_message(m)),
             self.opens(m) == "contact" and ("Write to them", lambda: self.open_message(m)),
+            self.opens(m) == "story" and ("Show the story", lambda: self.open_message(m), "Space"),
             len(links) == 1 and ("Open the link: " + wording.shorten(links[0][0], 50), links[0][1], "Space"),
             len(links) > 1 and ("Links", links), ("Buttons", buttons), None,
             text and m.get("can_be_saved", True) and ("Copy", self.key_copy, keys.shortcut("copy")),
@@ -266,7 +270,7 @@ class Actions:
     def open_message(self, m):
         """What Space and Open do: play, open, vote, follow the link."""
         if can_play(m):
-            self.play_voice(m)
+            self.play_here(m)
             return
         what = self.opens(m)
         content = m.get("content") or {}
@@ -276,9 +280,9 @@ class Actions:
             self.tick_tasks(m)
         elif what == "map":
             place = (content.get("venue") or {}).get("location") or content.get("location") or {}
-            place = place.get("location") or place
-            self.open_url("https://www.openstreetmap.org/?mlat=%s&mlon=%s#map=17/%s/%s" % (
-                (place.get("latitude"), place.get("longitude")) * 2))
+            self.open_map(place.get("location") or place)
+        elif what == "story":
+            self.open_story(content.get("story_poster_chat_id"), content.get("story_id"))
         elif what == "contact":
             user_id = (content.get("contact") or {}).get("user_id")
             if user_id:
@@ -299,6 +303,10 @@ class Actions:
         else:
             self.announce("This message has nothing to open.")
 
+    def open_map(self, place):
+        self.open_url("https://www.openstreetmap.org/?mlat=%s&mlon=%s#map=17/%s/%s" % (
+            (place.get("latitude"), place.get("longitude")) * 2))
+
     def key_repeat(self):
         row = self.message_list.get_selected_row()
         if row is None:
@@ -312,12 +320,15 @@ class Actions:
         if m is None:
             return
         reply = m.get("reply_to") or {}
-        if reply.get("@type") != "messageReplyToMessage":
+        if reply.get("@type") not in ("messageReplyToMessage", "messageReplyToStory"):
             self.announce("This message replies to nothing.")
             return
         now = time.monotonic()
         again = self.said_reply == (m["id"], True) and now - self.said_reply_at < TWICE
         self.said_reply, self.said_reply_at = (m["id"], True), now
+        if reply["@type"] == "messageReplyToStory":
+            (self.open_story if again else self.say_story)(reply.get("story_poster_chat_id"), reply.get("story_id"))
+            return
         other_chat = reply.get("chat_id") or m["chat_id"]
         if again and reply.get("message_id"):
             if other_chat == self.current_chat:
@@ -451,12 +462,19 @@ class Actions:
         if m is None:
             return
         got = self.ask_now({"@type": "getMessageAvailableReactions", "chat_id": m["chat_id"], "message_id": m["id"],
-                            "row_size": 8}) or {}
+                            "row_size": 8})
         mine = [r["type"] for r in (((m.get("interaction_info") or {}).get("reactions") or {}).get("reactions") or [])
                 if r.get("is_chosen")]
+        at = self.react_button if self.get_focus() is self.react_button else self.message_list.get_selected_row()
+        self.reaction_menu(got, mine, lambda kind, on: self.react(m, kind, on), at or self.react_button)
+
+    def reaction_menu(self, got, mine, react, at):
+        """The menu of reactions to a message or a story. got: what Telegram
+        allows there (availableReactions); mine: yours now; react(kind, on);
+        at: what the menu opens on."""
         found, seen = [], set()
         for part in ("top_reactions", "recent_reactions", "popular_reactions"):
-            for r in got.get(part) or []:
+            for r in (got or {}).get(part) or []:
                 e = (r.get("type") or {}).get("emoji")
                 if e and e not in seen and not (r.get("needs_premium") and not self.model.options.get("is_premium")):
                     seen.add(e)
@@ -464,24 +482,23 @@ class Actions:
         if not found and not mine:
             self.announce("You can't react here.")
             return
-        entries = [("Take back %s" % self.reaction_name(t), lambda t=t: self.react(m, t, False)) for t in mine]
-        entries += [None] + [(emoji.words(e), lambda e=e: self.react(m, {"@type": "reactionTypeEmoji", "emoji": e}))
+        def put(e):
+            react({"@type": "reactionTypeEmoji", "emoji": e}, True)
+
+        def other():
+            e = self.choose_emoji("React", "_React", [(e, emoji.words(e)) for e in found])
+            if e:
+                put(e)
+        entries = [("Take back %s" % self.reaction_name(t), lambda t=t: react(t, False)) for t in mine]
+        entries += [None] + [(emoji.words(e), lambda e=e: put(e))
                              for e in found[:8] if e not in [t.get("emoji") for t in mine]]
-        if len(found) > 8:
-            entries += [None, ("Others...", lambda: self.react_other(m, found))]
-        at = self.react_button if self.get_focus() is self.react_button else self.message_list.get_selected_row()
-        menus.popup(entries, at or self.react_button)
+        menus.popup(entries + [None, len(found) > 8 and ("Others...", other)], at)
 
     def reaction_name(self, kind):
         e = kind.get("emoji")
         return emoji.name_of(e) or e if e else wording.reaction_kind(kind)
 
-    def react_other(self, m, found):
-        got = self.choose_emoji("React", "_React", [(e, emoji.words(e)) for e in found])
-        if got:
-            self.react(m, {"@type": "reactionTypeEmoji", "emoji": got})
-
-    def react(self, m, kind, on=True):
+    def react(self, m, kind, on):
         if on:
             self.ask({"@type": "addMessageReaction", "chat_id": m["chat_id"], "message_id": m["id"],
                       "reaction_type": kind, "is_big": False, "update_recent_reactions": True},
@@ -637,27 +654,30 @@ class Actions:
                       "revoke": answer == 1}, done="Message deleted." if len(found) == 1 else "Deleted.")
         return bool(answer)
 
-    def report_chat(self, chat_id, ids=(), option="", text=""):
-        """Telegram asks one question after the other, until it knows."""
+    def report_chat(self, chat_id, ids=()):
+        self.report({"@type": "reportChat", "chat_id": chat_id, "message_ids": list(ids)})
+
+    def report(self, query, option="", text=""):
+        """Reports a chat, messages or a story. Telegram asks one question
+        after the other, until it knows."""
         def got(result):
-            kind = result.get("@type", "")
-            if kind == "reportChatResultOptionRequired":
+            kind = result.get("@type", "").partition("Result")[2]
+            if kind == "OptionRequired":
                 chosen = self.choose(result.get("title") or "Report", [
                     (o.get("id", ""), o.get("text", "")) for o in result.get("options") or []], "_Next", name="Why")
                 if chosen:
-                    self.report_chat(chat_id, ids, chosen[0], text)
-            elif kind == "reportChatResultTextRequired":
+                    self.report(query, chosen[0], text)
+            elif kind == "TextRequired":
                 more = self.ask_text("Report", "What is wrong", ok="_Report", many_lines=True,
                                      about="You can leave this empty." if result.get("is_optional") else "")
                 if more is not None:
-                    self.report_chat(chat_id, ids, result.get("option_id", option), more)
-            elif kind == "reportChatResultMessagesRequired":
+                    self.report(query, result.get("option_id", option), more)
+            elif kind == "MessagesRequired":
                 self.announce("Telegram wants to know which messages. Open the chat, and choose Report in the "
                               "menu of the message.")
             else:
                 self.announce("Reported. Thank you.")
-        self.ask({"@type": "reportChat", "chat_id": chat_id, "option_id": option, "message_ids": list(ids),
-                  "text": text}, got)
+        self.ask(dict(query, option_id=option, text=text), got)
 
     def resend(self, m):
         self.ask({"@type": "resendMessages", "chat_id": m["chat_id"], "message_ids": [m["id"]],
@@ -737,12 +757,13 @@ class Actions:
         if self.model.is_secret(m["chat_id"]):
             self.announce("What is in a secret chat can't be translated: Telegram would have to read it.")
             return
-        to = languages.code_of(self.app.settings["translate_to"] or config.language())
+        self.translated({"@type": "translateMessageText", "chat_id": m["chat_id"], "message_id": m["id"]})
 
-        def got(result):
-            self.text_dialog("Translation", wording.text_of(result) or "Nothing to translate.")
-        self.ask({"@type": "translateMessageText", "chat_id": m["chat_id"], "message_id": m["id"],
-                  "to_language_code": to, "tone": ""}, got)
+    def translated(self, query):
+        """Asks for the translation, and shows it."""
+        to = languages.code_of(self.app.settings["translate_to"] or config.language())
+        self.ask(dict(query, to_language_code=to, tone=""), lambda r: self.text_dialog(
+            "Translation", wording.text_of(r) or "Nothing to translate."))
 
     def to_words(self, m):
         """What a voice message says, written down by Telegram."""

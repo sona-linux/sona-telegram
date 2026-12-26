@@ -121,10 +121,10 @@ class SharedScreens:
         self.media_list.set_placeholder(self.media_placeholder)
         box.pack_start(scrolled(self.media_list), True, True, 0)
 
-        self.media_play_button = button("_Play", self.media_play_clicked, "Enter, on a voice message or music",
-                                        "Plays the selected voice message or music. Press it again to stop.")
+        self.media_play_button = button("_Play", self.media_play_clicked, "Enter, on a voice message, music or a video",
+                                        "Plays the sound of the selected one. Press it again to stop.")
         self.item_buttons = [
-            button("_Open", self.key_media_open, "Control+O", "Opens it with the usual program."),
+            button("_Open", self.key_media_open, "Control+O", "Opens it with the usual program, a video with its picture."),
             self.media_play_button,
             button("_Save", self.key_media_save, "Control+S", "Saves it in your Downloads folder."),
             button("Copy _link", self.key_media_copy_link, "Control+L"),
@@ -181,6 +181,7 @@ class SharedScreens:
                                        lambda: self.edit_contact(self.model.user_of(self.info_chat))))
         self.info_manage = put(button("Mana_ge", lambda: self.open_manage(self.info_chat),
                                       about="Its name, its link, what members may do, its admins."))
+        self.info_stories = put(button("_Stories", self.info_stories_clicked))
         self.info_add = put(button("A_dd members...", lambda: self.add_members(self.info_chat, self.members_added)))
         self.info_common = put(button("_Groups you share", self.groups_in_common))
         self.info_more = put(button("Mo_re", self.info_options, about="Everything you can do with this chat."))
@@ -219,8 +220,8 @@ class SharedScreens:
 
     def screens_shown(self):
         """After show_all: what is hidden until it is needed."""
-        for b in (self.info_copy, self.info_contact, self.info_manage, self.info_add, self.info_common,
-                  self.member_buttons):
+        for b in (self.info_copy, self.info_contact, self.info_manage, self.info_add, self.info_stories,
+                  self.info_common, self.member_buttons):
             b.hide()
 
     def screens_place(self, focus):
@@ -683,8 +684,8 @@ class SharedScreens:
             self.announce("The search box is empty.")
 
     def media_play_clicked(self):
-        """The Play button: plays the selected voice message or music, or
-        stops it."""
+        """The Play button: plays the selected voice message, music or
+        video, or stops it."""
         if self.stop_playing():
             self.announce("Stopped.")
             return
@@ -692,9 +693,10 @@ class SharedScreens:
         if m is None:
             return
         if shared.can_play(m):
-            self.play_voice(m)
+            self.play_here(m)
         else:
-            self.announce("Only voice messages and music play here. Open opens it with the usual program.")
+            self.announce("Only voice messages, music and the sound of videos play here. Open opens it with the "
+                          "usual program.")
 
     def media_more_clicked(self):
         """The More button: the next page, and the keyboard to its first."""
@@ -750,7 +752,7 @@ class SharedScreens:
         if m is None:
             return
         if shared.can_play(m):
-            self.play_voice(m)
+            self.play_here(m)
         elif self.media.kind == "link" and shared.link_url(m):
             self.open_link(m)
         elif attachment(m)[0]:
@@ -1124,7 +1126,8 @@ class SharedScreens:
         for b, on in ((self.info_open, True), (self.info_mute, not me), (self.info_copy, bool(self.info_link)),
                       (self.info_contact, person), (self.info_manage, runs),
                       (self.info_add, not m.is_private(chat_id) and m.may_invite(chat_id)),
-                      (self.info_common, bool(common))):
+                      (self.info_common, bool(common)),
+                      (self.info_stories, any(self.ways_to_stories(chat_id)))):
             b.set_visible(on)
         for b, words in ((self.info_mute, "_Unmute" if m.is_muted(chat_id) else "M_ute"),
                          (self.info_contact, "Ch_ange the contact" if m.user_info(chat_id).get("is_contact")
@@ -1141,6 +1144,15 @@ class SharedScreens:
             menus.popup(what, self.info_mute)
         else:
             what()
+
+    def info_stories_clicked(self):
+        """The stories of now and the ones on the profile, when there are
+        both; otherwise at once."""
+        ways = [w for w in self.ways_to_stories(self.info_chat) if w]
+        if len(ways) == 1:
+            ways[0][1]()
+        else:
+            menus.popup(ways, self.info_stories)
 
     def info_options(self):
         menus.popup(self.chat_menu(self.info_chat), self.info_more)

@@ -98,7 +98,7 @@ def archive(r):
     r.requested("addChatToList", lambda q: q["chat_id"] == USERS and q["chat_list"]["@type"] == "chatListArchive",
                 "at Telegram")
     r.key("Home")
-    r.expect("FOCUS list item|Archived chats, 2 chats", "the archive has two now")
+    r.press_to("Down", "list item|Archived chats, 2 chats", 2, "the archive has two now")
     r.key("Return")
     r.expect("SAY Archived chats.", "Enter opens the archive")
     r.expect("FOCUS list item|", "one of its chats has the keyboard")

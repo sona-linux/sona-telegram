@@ -15,6 +15,7 @@ gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import GdkPixbuf, Gio, GLib  # noqa: E402
 
 PHOTO_SIDE = 2560           # pixels; Telegram makes no photo larger
+STORY = 1080, 1920          # and wants a story to be just this
 PHOTOS = ("image/jpeg", "image/png", "image/webp", "image/bmp", "image/tiff", "image/heif", "image/avif")
 ALBUM = 10                  # Telegram takes this many together
 UNKNOWN = "application/octet-stream"
@@ -47,10 +48,9 @@ def kind_of(path):
     return "file"
 
 
-def photo(path, folder, now=None):
-    """(path, width, height) of a photo as Telegram takes it: a JPEG with
-    no side over PHOTO_SIDE, turned the right way, and without what a
-    camera writes into it (where it was taken)."""
+def picture_of(path):
+    """The picture in a file: no side over PHOTO_SIDE, turned the right
+    way, and white where one could look through."""
     info = GdkPixbuf.Pixbuf.get_file_info(path)
     width, height = info[1], info[2]
     if max(width, height) > PHOTO_SIDE:
@@ -58,13 +58,39 @@ def photo(path, folder, now=None):
     else:
         picture = GdkPixbuf.Pixbuf.new_from_file(path)
     picture = picture.apply_embedded_orientation() or picture
-    width, height = picture.get_width(), picture.get_height()
     if picture.get_has_alpha():
-        picture = picture.composite_color_simple(width, height, GdkPixbuf.InterpType.BILINEAR, 255, 64,
-                                                 0xFFFFFF, 0xFFFFFF)
+        picture = picture.composite_color_simple(picture.get_width(), picture.get_height(),
+                                                 GdkPixbuf.InterpType.BILINEAR, 255, 64, 0xFFFFFF, 0xFFFFFF)
+    return picture
+
+
+def save_photo(picture, path, folder, now=None):
+    """Writes a photo that is made from the file at path, without what a
+    camera wrote into that (where it was taken). app.py takes these away
+    after some days."""
     out = os.path.join(folder, "photo-%d-%s.jpg" % (int((now or time.time()) * 1000), os.path.basename(path)[:40]))
     picture.savev(out, "jpeg", ["quality"], ["88"])
-    return out, width, height
+    return out
+
+
+def photo(path, folder, now=None):
+    """(path, width, height) of a photo as Telegram takes it."""
+    picture = picture_of(path)
+    return save_photo(picture, path, folder, now), picture.get_width(), picture.get_height()
+
+
+def story_photo(path, folder, now=None):
+    """The path of a photo as Telegram wants a story: upright, of just
+    that size. All of the photo is there, with black around it."""
+    picture = picture_of(path)
+    width, height = STORY
+    by = min(width / picture.get_width(), height / picture.get_height())
+    w, h = max(1, round(picture.get_width() * by)), max(1, round(picture.get_height() * by))
+    whole = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, width, height)
+    whole.fill(0x000000FF)
+    picture.scale_simple(w, h, GdkPixbuf.InterpType.BILINEAR).copy_area(
+        0, 0, w, h, whole, (width - w) // 2, (height - h) // 2)
+    return save_photo(whole, path, folder, now)
 
 
 def about_media(path):
