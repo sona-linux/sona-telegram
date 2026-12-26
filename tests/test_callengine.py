@@ -8,12 +8,14 @@ GStreamer is missing, these tests are left out; Sona Telegram's flake runs
 them with a network of their own (checks.calls)."""
 
 import fcntl
+import gc
 import os
 import socket
 import struct
 import sys
 import time
 import unittest
+import weakref
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -86,7 +88,7 @@ class CallTest(unittest.TestCase):
             other = self.called if side is self.caller else self.caller
             other.engine.take(packet)
 
-    def call(self, keys=None, sources=(TONE, TONE), tune=None, **more):
+    def call(self, keys=None, sources=(TONE, TONE), tune=None, stop_later=True, **more):
         """tune(kind, part): what is set on the parts of GStreamer."""
         keys = keys or [os.urandom(256)] * 2
         self.caller = Side(self, keys[0], True, **more)
@@ -97,7 +99,8 @@ class CallTest(unittest.TestCase):
                 side.engine.tune = lambda pipe, box, part, usual=usual: (
                     tune(part.get_factory().get_name() if part.get_factory() else "", part), usual(pipe, box, part))
             os.environ["SONA_TELEGRAM_CALL_SOURCE"] = source
-            self.addCleanup(side.engine.stop)
+            if stop_later:
+                self.addCleanup(side.engine.stop)
             side.start()
         os.environ["SONA_TELEGRAM_CALL_SOURCE"] = TONE
 
@@ -132,6 +135,26 @@ class CallTest(unittest.TestCase):
         self.called.engine.mute(False)
         self.until(lambda: self.caller.loudness > LOUD, "it stayed off")
         self.assertEqual(self.caller.heard[-1], ("muted", False))
+
+    def test_nothing_is_left(self):
+        """What was made for a call is given back when it is over."""
+        files = []
+        for _again in range(3):
+            self.call(stop_later=False)
+            self.connected()
+            sides, self.caller, self.called = (self.caller, self.called), None, None
+            engines = [weakref.ref(side.engine) for side in sides]
+            for side in sides:
+                side.engine.stop()
+            del sides, side
+            end, context = time.monotonic() + 5, GLib.MainContext.default()
+            while time.monotonic() < end and any(engine() for engine in engines):
+                gc.collect()
+                context.iteration(False)
+                time.sleep(0.02)
+            self.assertEqual([engine() for engine in engines], [None, None])
+            files.append(len(os.listdir("/proc/self/fd")))
+        self.assertLess(files[2] - files[1], 5, "open files: %s" % files)
 
     def test_a_bad_line_at_the_beginning(self):
         """Every second packet of what they agree on is lost."""

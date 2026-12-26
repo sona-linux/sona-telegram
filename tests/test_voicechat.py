@@ -64,7 +64,7 @@ class Room:
 @unittest.skipUnless(HAVE, "GTK is not here")
 class Connection(unittest.TestCase):
     def setUp(self):
-        self.rooms, self.asked, self.said, self.timers, self.now = [], [], [], [], 1000.0
+        self.rooms, self.asked, self.said, self.timers, self.pauses, self.now = [], [], [], [], [], 1000.0
         client = SimpleNamespace(request=lambda q, then: self.asked.append((q, then)))
         model = SimpleNamespace(voice_words=lambda _c: "voice chat", chat=lambda _c: "Book Club",
                                 sender=lambda s: {ALICE: "Alice", BOB: "Bob", ME: "You"}[s["user_id"]])
@@ -75,8 +75,9 @@ class Connection(unittest.TestCase):
         self.voice.sounds = self.voice.awake = mock.Mock()
         self.voice.show = lambda: None
 
-        def timeout(_milliseconds, do, *more):
+        def timeout(milliseconds, do, *more):
             self.timers.append((do, more))
+            self.pauses.append(milliseconds // 1000)
             return len(self.timers)
         for one in (mock.patch.object(voicechat, "engine", lambda _name: SimpleNamespace(
                 Room=lambda *a, **more: Room(self, *a, **more))),
@@ -137,6 +138,22 @@ class Connection(unittest.TestCase):
         self.assertEqual(self.said, ["The voice chat could not be reached."])
         # First at once, then ever more slowly: no more than that is asked.
         self.assertLess(len(self.asks("joinVideoChat")), 20)
+
+    def test_one_that_never_holds_for_long(self):
+        """It is looked for more and more slowly. One that did hold is looked
+        for at once."""
+        self.come()
+        pauses = []
+        for seconds in [3] * 7 + [40]:
+            self.rooms[-1].changed("state", "lost")
+            pauses.append(self.pauses[-1])
+            self.time_goes(0)
+            self.answer({"@type": "text", "text": "{}"})
+            self.rooms[-1].changed("state", "connected")
+            self.now += seconds
+        self.rooms[-1].changed("state", "lost")
+        self.assertEqual(pauses + [self.pauses[-1]], [0, 1, 2, 4, 8, 8, 8, 8, 0])
+        self.assertEqual(set(self.said), {"The connection is gone. Trying to get it back.", "The connection is back."})
 
     def test_the_microphone_can_always_be_switched_off(self):
         self.come()

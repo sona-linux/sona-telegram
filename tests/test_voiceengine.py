@@ -6,12 +6,15 @@ a stand-in for Telegram's server (standin_sfu.py). Nobody hears it.
 As for test_callengine.py, this computer needs a network address, but no
 network."""
 
+import gc
 import math
 import os
 import struct
 import sys
+import threading
 import time
 import unittest
+import weakref
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -206,6 +209,61 @@ class VoiceTest(unittest.TestCase):
         started = time.monotonic()
         self.until(lambda: "lost" in bob.states(), "Bob did not notice", 80)
         print("noticed after", time.monotonic() - started, bob.told)
+
+    def test_two_at_the_same_moment(self):
+        """Whoever is heard for the first time gets a place of their own in
+        the mix, also when somebody else asks for one just then."""
+        alice, = self.come("Alice")
+        coming, first, hear = threading.Semaphore(0), threading.Event(), alice.room.hear
+
+        def comes(pad):
+            coming.release()
+            hear(pad)
+
+        def place(_mix, _pad):
+            """The first one stops here until the second one has asked."""
+            if not first.is_set():
+                first.set()
+                for _both in range(2):
+                    coming.acquire(timeout=5)
+                time.sleep(0.3)
+        alice.room.hear = comes
+        alice.room.mix.connect("pad-added", place)
+        for p in self.come("Bob", "Carol"):
+            p.room.mute(False)
+        self.until(lambda: alice.tones() == {"Bob", "Carol"}, "one of them is not heard")
+        self.assertTrue(first.is_set())
+
+    def test_nothing_is_received_any_more(self):
+        """What takes in the packets has stopped: then the connection counts
+        as lost, whatever the server thinks. An error of the speaker is
+        something else."""
+        alice, bob = self.both()
+        for person, kind in ((alice, "nicesrc"), (bob, "appsink")):
+            part = person.room.pipe.iterate_all_by_element_factory_name(kind).next()[1]
+            part.post_message(Gst.Message.new_error(part, GLib.Error("streaming stopped, reason not-linked"), "test"))
+        self.until(lambda: alice.states()[-1] == "lost", "nobody noticed")
+        self.until(lambda: any(what == "sound" for what, _value in bob.told), "nobody said it")
+        self.assertEqual(bob.states()[-1], "connected")
+
+    def test_nothing_is_left(self):
+        """What was made for a voice chat is given back when it is over."""
+        os.environ["SONA_TELEGRAM_CALL_SINK"] = "fakesink sync=true"
+        files = []
+        for _again in range(3):
+            people = [Person(self.server, name) for name in ("Alice", "Bob")]
+            for p in people:
+                p.room.mute(False)
+            self.until(lambda: people[0].speaks(people[1]) and people[1].speaks(people[0]), "they don't hear each other")
+            rooms = [weakref.ref(p.room) for p in people]
+            for p in people:
+                p.room.stop()
+                self.server.leave(p.name)
+            del people, p
+            self.until(lambda: gc.collect() >= 0 and not any(room() for room in rooms), "it is still there", 5)
+            self.wait(0.3)
+            files.append(len(os.listdir("/proc/self/fd")))
+        self.assertLess(files[2] - files[1], 5, "open files: %s" % files)
 
     def test_a_stream(self):
         """Then there is nothing to connect to."""

@@ -2,6 +2,7 @@
 # requests and answers (tl.py).
 
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 import helpers
@@ -72,7 +73,10 @@ class Files(unittest.TestCase):
                  ("a.pdf", "file"), ("a.unheardof", "file"), ("a", "file")]
         for name, kind in names:
             self.assertEqual(files.kind_of(name), kind, name)
-        with mock.patch.object(files.Gio, "content_type_guess", return_value=(files.UNKNOWN, True)):
+        # In place of all of Gio: PyGObject 3.58 ends the program at some later
+        # call when a function of its own is taken away and thrown out.
+        with mock.patch.object(files, "Gio", SimpleNamespace(
+                content_type_guess=lambda _path, _data: (files.UNKNOWN, True), content_type_get_mime_type=str)):
             for name, kind in names:
                 self.assertEqual(files.kind_of(name), kind, name + ", no list")
 

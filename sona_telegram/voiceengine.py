@@ -70,6 +70,10 @@ class Room(Audio):
         self.clock = GLib.timeout_add(LOOK, self.tick)
         self.pipe.set_state(Gst.State.PLAYING)
 
+    def stop(self):
+        super().stop()
+        self.voices = {}
+
     def offer(self):
         if self.waiting:
             self.rtc.disconnect(self.waiting)
@@ -161,6 +165,8 @@ class Room(Audio):
     # ----- who speaks, and how it is -----
     def message(self, bus, msg):
         super().message(bus, msg)
+        if msg.type == Gst.MessageType.ERROR and not self.stopped and msg.src.has_as_ancestor(self.rtc):
+            self.now("lost")            # nothing is received any more, although the server is there
         about = msg.get_structure() if msg.type == Gst.MessageType.ELEMENT else None
         if about is None or about.get_name() != "level":
             return

@@ -21,6 +21,7 @@ from .calls import TELL_AFTER, engine
 
 GIVE_UP = 120           # so many seconds without a connection, and you are out
 PAUSES = (0, 1, 2, 4, 8)        # ... and between two tries
+STEADY = 30             # a connection that held for so many seconds was a good one
 FEW = 30                # in a larger one it is not said who comes and goes
 SETTLED = 2             # so many seconds after you came in, who comes is new
 TOGETHER = 1500         # milliseconds: who comes within these is said at once
@@ -252,6 +253,8 @@ class Voice:
 
     def trouble(self, chat):
         if chat.state == "in":
+            if time.monotonic() - chat.settled > STEADY:
+                chat.tries = 0
             self.becomes("trouble")
             self.app.tell("The connection is gone. Trying to get it back.")
 
@@ -286,7 +289,7 @@ class Voice:
     def connected(self, chat):
         first, chat.since = not chat.since, chat.since or time.monotonic()
         chat.settled = time.monotonic() + SETTLED
-        chat.gone_since, chat.tries = 0.0, 0
+        chat.gone_since = 0.0
         if chat.state == "in":
             return
         self.becomes("in")

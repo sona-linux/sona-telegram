@@ -163,6 +163,7 @@ class Place:
     def stop(self):
         GLib.source_remove(self.watch)
         self.pipe.set_state(Gst.State.NULL)
+        self.pipe = self.wire = self.voices = None
         self.sock.close()
 
 

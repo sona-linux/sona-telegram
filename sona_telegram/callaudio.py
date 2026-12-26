@@ -156,7 +156,10 @@ class Audio:
             bus = self.pipe.get_bus()
             bus.disconnect(self.watch)
             bus.remove_signal_watch()
-            self.pipe = self.rtc = None
+            # We hold on to its parts, and they to us. When one of us does not
+            # let go, all of it stays for ever, with its threads and open files.
+            self.pipe = self.rtc = self.way_out = self.mix = self.mine = None
+            self.microphone_part = self.speaker_part = None
 
     # ----- the microphone and the speaker -----
     def look_for_sound(self):
@@ -267,7 +270,9 @@ class Audio:
             "queue", "rtpopusdepay", "opusdec use-inband-fec=true plc=true", "audioconvert", "audioresample",
             'capsfilter caps="%s"' % (SOUND % self.CHANNELS)) + more), True)
         self.speaker_part.add(chain)
-        chain.link(self.mix)
+        # A place of its own. chain.link(self.mix) could take one that was made
+        # for somebody else, who is heard for the first time at the same moment.
+        chain.get_static_pad("src").link(self.mix.request_pad_simple("sink_%u"))
         way = Gst.GhostPad.new(None, chain.get_static_pad("sink"))
         way.set_active(True)
         self.speaker_part.add_pad(way)
