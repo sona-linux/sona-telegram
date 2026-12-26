@@ -553,8 +553,8 @@ def away(m, w, version):
     p = MadeUp(m, version, "chats", keep=True)
     w.step("the window is closed", lambda: m.key("alt+F4"), [("keeps running", "running")], longest=20)
     w.step("with the window closed, a new message is heard",
-           lambda: p.inject(**{"@type": "standinNewMessage", "chat_id": 2, "id": 18 << 20, "sender": 2,
-                               "text": "Merry Christmas from Alice"}),
+           lambda: p.inject(**{"@type": "standinNewMessage", "chat_id": 2, "id": 2000 << 20, "sender": 2,
+                               "text": "Merry Christmas from Alice"}),       # after what was sent, and read
            [("merry christmas",)], longest=30)
     w.step("started again, its window comes back with the keyboard in it", p.launch,
            [("alice", "message", "telegram", "book club")])
