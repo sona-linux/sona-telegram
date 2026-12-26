@@ -25,8 +25,17 @@ class Keys(unittest.TestCase):
         for place in keys.OUTSIDE:
             self.assertEqual(action(place, "F1"), "help", place)
             self.assertEqual(action(place, "q", ctrl=True), "quit", place)
-            for key, mods in (("n", {"ctrl": True}), ("1", {"alt": True}), ("F10", {}), ("Escape", {})):
+            for key, mods in (("n", {"ctrl": True}), ("1", {"alt": True}), ("F10", {}),
+                              ("2", {"ctrl": True, "shift": True})):
                 self.assertIsNone(action(place, key, **mods), (place, key))
+            self.assertEqual(action(place, "Escape"), "stop_adding" if place == "login" else None, place)
+
+    def test_your_accounts(self):
+        for n in "123456":
+            for place in INSIDE:
+                self.assertEqual(action(place, n, ctrl=True, shift=True), "account_number", (place, n))
+        # Six is the most that Telegram allows.
+        self.assertIsNone(action("chats", "7", ctrl=True, shift=True))
 
     def test_chat_list(self):
         self.assertEqual(action("chats", "Return"), "open_chat")

@@ -45,7 +45,7 @@ class ChatView:
         self.pinned_at = 0
         self.said_reply, self.said_reply_at = None, 0.0     # see key_say_replied
         self.wanted_words = set()   # voice messages Telegram writes down
-        self.downloading = {}
+        self.downloading = {}       # (account, file): how many percent of a large one were told
         self.trail, self.trail_at = [], -1      # the chats you went through
         self.on_trail = False
         self.target = self.resume = 0

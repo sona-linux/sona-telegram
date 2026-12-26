@@ -544,6 +544,7 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
         self.show_locked()
 
     def show_locked(self):
+        self.update_title()
         self.lock_entry.set_text("")
         self.lock_error.set_text("")
         self.show_outer("locked")
@@ -559,7 +560,8 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
         self.locked = False
         self.last_used = time.monotonic()
         self.lock_entry.set_text("")
-        self.logged_in()
+        self.update_title()
+        self.show_auth(self.model.auth)
 
     def forgot_passcode(self):
         several = len(self.app.accounts) > 1
@@ -572,7 +574,7 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
         minutes = self.app.settings["lock_after"]
         if (minutes and self.app.settings["passcode"] and not self.locked and not self.app.player.playing
                 and not self.app.recorder.recording and Gtk.grab_get_current() is None
-                and self.outer.get_visible_child_name() == "main"
+                and (self.outer.get_visible_child_name() == "main" or self.app.account.adding)
                 and time.monotonic() - self.last_used > minutes * 60):
             self.lock()
         return True
@@ -610,13 +612,18 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
         for chat_id in self.model.listed(self.list_key):
             self.update_chat(chat_id, resort=True)
         self.came_connection(self.model.connection)
+        self.update_title()
         self.show_auth(self.model.auth)
 
     def clear(self):
         """After logging out, and before another account is shown: nothing of
         this one stays in the window."""
         self.leave_chat()
+        self.stop_playing()             # a story, or a sound of the shared media
         self.screens_clear()
+        self.login_clear()
+        self.inline_part()
+        self.wanted_words, self.said_reply = set(), None
         self.filter.set_text("")
         for lst in (self.chat_list, self.results, self.message_list):
             for row in lst.get_children():
@@ -631,7 +638,6 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
         self.folder_tabs.hide()
         self.show_left("chats")
         self.stack.set_visible_child_name("none")
-        self.downloading = {}
         if not self.app.settings["passcode"]:
             self.lock_button.hide()
             self.locked = False

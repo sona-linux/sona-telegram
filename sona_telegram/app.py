@@ -198,6 +198,12 @@ class App(Gtk.Application):
         if account is self.account:
             self.settings["account"] = account.number
         self.check_online()
+        self.names_changed()
+
+    def names_changed(self):
+        """An account has its name now, or another one, or more messages."""
+        if self.window is not None:
+            self.window.accounts_changed()
 
     def not_logged_in(self, account):
         """It asks for a phone number, a code or a password."""
@@ -217,6 +223,8 @@ class App(Gtk.Application):
         what it had, and has to be started anew."""
         account.is_closed = True
         if self.quitting:
+            if account.adding or account.leaving or account.logging_out:
+                config.remove_account(account.number)       # nothing is left of it but empty folders
             if all(a.is_closed for a in self.accounts):
                 self.quit()
             return
@@ -225,11 +233,17 @@ class App(Gtk.Application):
         if not mine:
             self.tell("Telegram logged this computer out%s." % (" of the account " + account.last_name if several
                                                                 else "") + " Log in again to use it here.")
+        elif several and account.last_name and not account.leaving:
+            self.tell("Logged out of %s." % account.last_name)
         self.settings["asked_to_join"] = [x for x in self.settings["asked_to_join"]
                                           if (x[3:] or [1])[0] != account.number]
         if several:
             self.when_free(lambda: self.take(account))
-            return
+        else:
+            self.last_one_gone(account)
+
+    def last_one_gone(self, account):
+        """No account is left: the login page, for a new one."""
         self.settings["passcode"] = ""
         if self.window is not None:
             self.window.clear()
@@ -237,6 +251,7 @@ class App(Gtk.Application):
         if self.window is None:
             self.quit()             # nothing to listen for any more
         else:
+            account.adding = account.leaving = False
             account.start(self.library)
 
     def when_free(self, then):
@@ -253,6 +268,9 @@ class App(Gtk.Application):
     def take(self, account):
         """An account that is gone from here; the window shows another."""
         if account not in self.accounts:
+            return
+        if len(self.accounts) == 1:
+            self.last_one_gone(account)     # the others went before it
             return
         at = self.accounts.index(account)
         self.accounts.remove(account)
@@ -360,7 +378,7 @@ class App(Gtk.Application):
 
         def close():
             for account in self.accounts:
-                account.client.request({"@type": "close"})
+                account.client.request({"@type": "destroy" if account.adding else "close"})
             # If TDLib does not say it closed, quit all the same.
             GLib.timeout_add_seconds(3, lambda: self.quit() and False)
             return False

@@ -83,8 +83,9 @@ class Account:
 
     # ----- Telegram's updates -----
     def on_update(self, update):
-        if update.get("@type") == "updateAuthorizationState" and self.model.me in self.model.users:
-            self.last_name = self.model.my_name()
+        kind, name = update.get("@type"), self.model.my_name()
+        if kind == "updateAuthorizationState" and self.has_name():
+            self.last_name = name
         events = self.model.apply(update)
         for event in events:
             if event[0] == "auth":
@@ -97,14 +98,13 @@ class Account:
                 self.want_scheduled(event[1])
             elif event[0] == "service":
                 self.service_notice(event[1])
-        if self.app.settings["asked_to_join"] and update.get("@type") in (
-                "updateSupergroup", "updateBasicGroup", "updateNewChat"):
+        if self.app.settings["asked_to_join"] and kind in ("updateSupergroup", "updateBasicGroup", "updateNewChat"):
             for chat_id in {event[1] for event in events}:
                 self.look_let_in(chat_id)
         if self.window() is not None:
             self.window().events(events)
-        elif self.app.window is not None and any(e[0] == "unread" for e in events):
-            self.app.window.accounts_changed()
+        if len(self.app.accounts) > 1 and (any(e[0] == "unread" for e in events) or self.model.my_name() != name):
+            self.app.names_changed()
 
     def auth_changed(self, state):
         kind = state.get("@type", "")
@@ -185,10 +185,13 @@ class Account:
                 "@type": "optionValueBoolean", "value": on}})
 
     # ----- its name -----
+    def has_name(self):
+        return self.model.me in self.model.users
+
     def name(self):
         """The name of whose account it is. When two have the same name,
         the phone number comes with it."""
-        name = self.model.my_name() if self.model.me in self.model.users else self.last_name or "The other account"
+        name = self.model.my_name() if self.has_name() else self.last_name or "The other account"
         if any(a is not self and a.ready() and a.model.my_name() == name for a in self.app.accounts):
             phone = (self.model.users.get(self.model.me) or {}).get("phone_number")
             if phone:

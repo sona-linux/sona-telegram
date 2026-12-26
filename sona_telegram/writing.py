@@ -794,7 +794,7 @@ class Writing:
         own programs take it."""
         formatted = entities.from_buffer(self.composer.get_buffer())
         try:
-            parsed = self.app.client.td.execute({"@type": "parseMarkdown", "text": formatted})
+            parsed = self.app.client.execute({"@type": "parseMarkdown", "text": formatted})
         except Exception:  # noqa: BLE001
             parsed = None
         return parsed if (parsed or {}).get("@type") == "formattedText" and parsed.get("text") else formatted

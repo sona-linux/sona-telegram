@@ -240,8 +240,10 @@ class SharedScreens:
 
     def screens_clear(self):
         self.media = None
-        self.media_chat = 0
+        self.media_chat = self.counting = 0
         self.info_chat = 0
+        self.info_gen += 1
+        self.info_loading = self.members_loading = False
         for lst in (self.kind_list, self.media_list, self.member_list):
             for row in lst.get_children():
                 lst.remove(row)

@@ -115,10 +115,10 @@ class Login:
         self.other_number.connect("clicked", lambda *_: self.show_step("phone", ""))
         self.forgot_button = Gtk.Button.new_with_mnemonic("_Forgot the password")
         self.forgot_button.connect("clicked", lambda *_: self.forgot_password())
-        self.back_button = Gtk.Button.new_with_mnemonic("_Back")
-        self.back_button.set_tooltip_text("Shortcut: Escape.")
-        self.back_button.connect("clicked", lambda *_: self.key_stop_adding())
-        for b in (self.next_button, self.resend_button, self.forgot_button, self.other_number, self.back_button):
+        self.login_back = Gtk.Button.new_with_mnemonic("_Back")
+        self.login_back.set_tooltip_text("Shortcut: Escape.")
+        self.login_back.connect("clicked", lambda *_: self.key_stop_adding())
+        for b in (self.next_button, self.resend_button, self.forgot_button, self.other_number, self.login_back):
             row.pack_start(b, False, False, 0)
         box.pack_start(row, False, False, 0)
         return box
@@ -133,9 +133,9 @@ class Login:
         self.forgot_button.set_visible(step == "password")
         self.other_number.set_visible(step in ("code", "password", "recovery", "email", "email_code"))
         adding = self.app.account.adding
-        self.back_button.set_visible(adding)
+        self.login_back.set_visible(adding)
         if adding:
-            self.back_button.set_label("_Back to " + self.app.account.before.name())
+            self.login_back.set_label("_Back to " + self.app.account.before.name().replace("_", "__"))
         self.login_info.set_text(info)
         self.login_error.set_text("")
         entry = self.login_rows[step][1]
@@ -145,6 +145,13 @@ class Login:
         notices.test_log("INFO", hint)
         self.next_button.grab_default()
         entry.grab_focus()
+
+    def login_clear(self):
+        """What was typed goes, and nothing is waited for any more."""
+        self.step = None
+        self.next_button.set_sensitive(True)
+        for _label, entry in self.login_rows.values():
+            entry.set_text("")
 
     def login_next(self):
         if not self.step:
@@ -221,6 +228,8 @@ class Login:
 
     def show_auth(self, state):
         kind = state.get("@type", "")
+        if self.locked and self.app.account.adding:
+            return          # it is shown when you unlock
         if kind == "authorizationStateWaitPhoneNumber":
             self.show_step("phone", "Type your phone number with its country code, and press Enter.")
         elif kind == "authorizationStateWaitCode":

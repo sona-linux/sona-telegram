@@ -33,12 +33,17 @@ that the real TDLib could not give. The tests ask for the problems.
                          somebody posts a story (standinStory), or you log
                          this computer out from another one (standinLogOut)
 
+Sona Telegram starts one of these for each account. The one whose folder
+is accounts/2 is another person, Sam Work, with other chats; its requests
+have "@account": 2 in the log, and the lines that are for it have that too.
+
 Nothing here ever connects anywhere.
 """
 
 import copy
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -79,6 +84,7 @@ class Standin(Chats, Messages, People, Stories, Account):
         self.held = {}          # request: those of it that wait for their answers
         self.answers = {}       # request: what the next ones of it get
         self.next_id = world.M(900)
+        self.number, self.phone = 1, PHONE      # which of your accounts this is
         self.premium = False
         self.users = world.users()
         self.start_chats()
@@ -128,7 +134,7 @@ class Standin(Chats, Messages, People, Stories, Account):
         log = os.environ.get("STANDIN_LOG")
         if log:
             with open(log, "a", encoding="utf-8") as f:
-                f.write(json.dumps(q) + "\n")
+                f.write(json.dumps(q if self.number == 1 else dict(q, **{"@account": self.number})) + "\n")
         for words in SCHEMA.request_problems(q):
             self.problem("a request: " + words)
         handler = getattr(self, "do_" + str(kind), None)
@@ -174,21 +180,32 @@ class Standin(Chats, Messages, People, Stories, Account):
             raise TdError(400, "API_ID_INVALID")
         self.db_dir = q.get("database_directory", "")
         self.files_dir = q.get("files_directory", "") or self.db_dir
+        found = re.search(r"/accounts/(\d+)/", self.db_dir)
+        if found:
+            self.somebody_else(int(found.group(1)))
         if self.marker() and os.path.exists(self.marker()):
             self.ready()
         else:
             self.auth("authorizationStateWaitPhoneNumber")
 
+    def somebody_else(self, number):
+        """Another account of yours: its name, its phone number, its chats."""
+        self.number, self.phone = number, world.phone_of(number)
+        self.users[ME].update(first_name="Sam", last_name={2: "Work"}.get(number, "Tester"), phone_number=self.phone,
+                              usernames=None)
+        self.other_chats()
+        self.stories, self.active = {}, {}
+
     def do_setAuthenticationPhoneNumber(self, q):
-        if "".join(ch for ch in q.get("phone_number", "") if ch.isdigit()) != PHONE:
+        if "".join(ch for ch in q.get("phone_number", "") if ch.isdigit()) != self.phone:
             raise TdError(400, "PHONE_NUMBER_INVALID")
         self.auth("authorizationStateWaitCode", code_info={
-            "@type": "authenticationCodeInfo", "phone_number": "+" + PHONE,
+            "@type": "authenticationCodeInfo", "phone_number": "+" + self.phone,
             "type": {"@type": "authenticationCodeTypeSms", "length": 5}, "timeout": 60})
 
     def do_resendAuthenticationCode(self, q):
         self.auth("authorizationStateWaitCode", code_info={
-            "@type": "authenticationCodeInfo", "phone_number": "+" + PHONE,
+            "@type": "authenticationCodeInfo", "phone_number": "+" + self.phone,
             "type": {"@type": "authenticationCodeTypeCall", "length": 5}, "timeout": 60})
 
     def do_checkAuthenticationCode(self, q):
@@ -250,6 +267,8 @@ class Standin(Chats, Messages, People, Stories, Account):
     # ----- the test's own updates -----
     def inject(self, obj):
         """An update from the test: a new message arriving, or anything."""
+        if obj.pop("@account", 1) != self.number:
+            return
         with self.lock:
             self.later = []
             if obj.get("@type") == "standinNewMessage":

@@ -48,6 +48,11 @@ def M(n):
     return n << 20
 
 
+def phone_of(number):
+    """The phone number of one of your accounts."""
+    return PHONE if number == 1 else "1555555020%d" % number
+
+
 def user_id(uid):
     return {"@type": "messageSenderUser", "user_id": uid}
 

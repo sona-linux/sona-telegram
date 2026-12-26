@@ -5,6 +5,7 @@
 # Copyright (C) 2026 Chase and the Sona team. GPL-3.0-or-later.
 
 from . import keys, menus
+from .login import TITLE
 from .pages import PageList
 
 
@@ -63,6 +64,13 @@ class Accounts:
             self.show_chats(focus=True)
             self.announce(account.name() + ".")
 
+    def update_title(self):
+        """With several accounts, the title of the window says whose chats
+        these are; not while a passcode keeps others from them."""
+        account = self.app.account
+        several = len(self.app.accounts) > 1 and account.ready() and account.has_name() and not self.locked
+        self.set_title(TITLE + (", " + account.name() if several else ""))
+
     # ----- their page in the settings -----
     def account_row(self, account):
         return account.words() + (", the one you see now" if account is self.app.account else "")
@@ -87,7 +95,9 @@ class Accounts:
         self.open_page("Accounts", fill)
 
     def accounts_changed(self):
-        """One has more new messages, or fewer, or is gone."""
+        """One has more new messages, or fewer, or another name, or is
+        gone."""
+        self.update_title()
         lst = self.account_list
         if lst is None or not lst.get_mapped():
             return
