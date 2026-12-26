@@ -343,6 +343,7 @@ class Names(unittest.TestCase):
 
     def test_what_the_window_asks_of_the_program(self):
         there = {"app": self.names("app.py", "App"), "account": self.names("account.py", "Account")}
+        there["app"].update(("inhibit", "uninhibit", "get_dbus_connection"))    # GTK's own, of every Gtk.Application
         looked_at = 0
         for path in glob.glob(os.path.join(os.path.dirname(config.__file__), "*.py")):
             with open(path, encoding="utf-8") as f:
