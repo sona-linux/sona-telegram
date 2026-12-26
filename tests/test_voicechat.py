@@ -50,8 +50,9 @@ class Words(unittest.TestCase):
 class Room:
     """The sound: it writes down what it is told."""
 
-    def __init__(self, test, ready, changed, **_more):
+    def __init__(self, test, ready, changed, **more):
         self.test, self.ready, self.changed, self.told = test, ready, changed, []
+        self.deaf, self.speaker = False, more["speaker"]
         test.rooms.append(self)
 
     def start(self):
@@ -70,7 +71,7 @@ class Connection(unittest.TestCase):
                                 sender=lambda s: {ALICE: "Alice", BOB: "Bob", ME: "You"}[s["user_id"]])
         self.account = SimpleNamespace(number=1, client=client, model=model, tell=self.said.append, shown=lambda: True)
         app = SimpleNamespace(window=None, tell=self.said.append, closed_to_others=lambda: False, settings={
-            "microphone": "", "speaker": "", "clean_sound": True, "voice_people": True, "voice_messages": True})
+            "microphone": "", "speaker": "headset", "clean_sound": True, "voice_people": True, "voice_messages": True})
         self.voice = voicechat.Voice(app)
         self.voice.sounds = self.voice.awake = mock.Mock()
         self.voice.show = lambda: None
@@ -154,6 +155,25 @@ class Connection(unittest.TestCase):
         self.rooms[-1].changed("state", "lost")
         self.assertEqual(pauses + [self.pauses[-1]], [0, 1, 2, 4, 8, 8, 8, 8, 0])
         self.assertEqual(set(self.said), {"The connection is gone. Trying to get it back.", "The connection is back."})
+
+    def test_a_speaker_that_breaks(self):
+        """The voice chat begins again with the same one: it may only have
+        been the computer's sound that started anew. When it breaks at once
+        once more, the usual one has to do, until you choose another."""
+        self.come()
+        for speaker in ("headset", "", ""):
+            self.now += 5
+            self.rooms[-1].deaf = True
+            self.rooms[-1].changed("state", "lost")
+            self.time_goes(0)
+            self.assertEqual(self.rooms[-1].speaker, speaker)
+            self.answer({"@type": "text", "text": "{}"})
+            self.rooms[-1].changed("state", "connected")
+        self.voice.use("speaker", "other headset")
+        self.assertEqual(self.rooms[-1].told[-1], ("use", "speaker", "other headset"))
+        self.rooms[-1].changed("state", "lost")
+        self.time_goes(0)
+        self.assertEqual(self.rooms[-1].speaker, "headset", "the settings say which one it is")
 
     def test_the_microphone_can_always_be_switched_off(self):
         self.come()

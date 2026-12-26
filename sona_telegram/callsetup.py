@@ -261,6 +261,15 @@ def told_candidates(message):
     return out
 
 
+def expected(packet, own):
+    """Whether a packet, of which these are the first bytes, is one that we
+    agreed on: sound in Opus, but not our own that comes back. Whatever is
+    no sound or picture at all is judged elsewhere."""
+    if len(packet) < 12 or not 128 <= packet[0] < 192 or 192 <= packet[1] < 224:
+        return True             # (RFC 7983, and 5761 for the second byte)
+    return packet[1] & 0x7F == OPUS and int.from_bytes(packet[8:12], "big") != own
+
+
 def media_state(muted):
     return {"@type": "MediaState", "muted": bool(muted), "lowBattery": False, "videoState": "inactive",
             "videoRotation": 0, "screencastState": "inactive"}

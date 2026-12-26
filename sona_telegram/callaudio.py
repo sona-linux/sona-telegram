@@ -86,6 +86,7 @@ class Audio:
         self.probe = "heard%d" % id(self)
         self.begins = random.randrange(1 << 32)     # where the time of our packets begins
         self.muted = False
+        self.deaf = False               # the speaker does not work
         self.theirs = None              # callsetup.Parts of the other side
         self.sure = False               # who is there is the other side, and nobody in between
         self.state = ""
@@ -191,6 +192,7 @@ class Audio:
         "" is the usual one again."""
         kind, usual = {"microphone": ("pulsesrc", "@DEFAULT_SOURCE@"), "speaker": ("pulsesink", "@DEFAULT_SINK@")}[what]
         setattr(self, what, name)
+        self.deaf = self.deaf and what != "speaker"
         if self.pipe is None:
             return
         found = self.pipe.iterate_all_by_element_factory_name(kind)
@@ -295,10 +297,24 @@ class Audio:
             element.set_property("client-name", "Sona Telegram")
             element.set_property("stream-properties", Gst.Structure.new_from_string("props,media.role=phone"))
 
-    def packet(self, _pad, _info):
-        """Something came from the other side."""
+    def packet(self, pad, info):
+        """Something came from the other side. What we did not agree on stops
+        here: when GStreamer gets a packet that it does not know, it receives
+        nothing at all any more."""
         self.last_packet = time.monotonic()
-        return Gst.PadProbeReturn.OK
+        if info.type & Gst.PadProbeType.BUFFER:
+            return Gst.PadProbeReturn.OK if self.expected(info.get_buffer()) else Gst.PadProbeReturn.DROP
+        several = info.get_buffer_list()        # newer versions of nicesrc always hand on a list
+        packets = [several.get(i) for i in range(several.length())]
+        good = [packet for packet in packets if self.expected(packet)]
+        if len(good) == len(packets):
+            return Gst.PadProbeReturn.OK
+        for packet in good:
+            pad.push(packet)            # it comes by here once more, alone
+        return Gst.PadProbeReturn.DROP
+
+    def expected(self, packet):
+        return callsetup.expected(packet.extract_dup(0, 12), self.ssrc)
 
     def message(self, _bus, msg):
         if msg.type in (Gst.MessageType.ERROR, Gst.MessageType.WARNING):
@@ -314,9 +330,15 @@ class Audio:
                     self.say("sound", "This computer has no microphone, so they can't hear you.")
             elif msg.src.has_as_ancestor(self.speaker_part) and (
                     bad or msg.src.get_factory().get_name() == "autoaudiosink"):
-                self.say("sound", "The speaker does not work, so you can't hear them.")
+                self.no_speaker(bad)
         elif msg.type == Gst.MessageType.LATENCY:
             self.pipe.recalculate_latency()
+
+    def no_speaker(self, _broken):
+        """It does not work, or there is none (then the sound goes nowhere)."""
+        if not self.deaf:
+            self.deaf = True
+            self.say("sound", "The speaker does not work, so you can't hear them.")
 
     # ----- the two descriptions -----
     def promise(self, done):

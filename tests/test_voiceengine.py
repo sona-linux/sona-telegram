@@ -226,6 +226,38 @@ class VoiceTest(unittest.TestCase):
         self.assertEqual(set(alice.room.voices), {99, carol.ssrc})
         self.assertEqual(alice.states(), ["connecting", "connected"])
 
+    def test_other_packets(self):
+        """What is no sound (a picture, a tone of a telephone), or is sound
+        of our own, that comes back: it is left alone, and does no harm."""
+        alice, bob = self.both()
+        hand_on, sent = self.server.hand_on, []
+
+        def with_more(place, data):
+            hand_on(place, data)
+            if place.who == "Bob":
+                for kind, ssrc in ((100, 7), (126, 8), (13, 9), (0, 10), (111, alice.ssrc)):
+                    more = data[:1] + bytes([kind | data[1] & 0x80]) + data[2:8] + struct.pack("!I", ssrc) + data[12:]
+                    self.server.places["Alice"].voices.emit("push-buffer", Gst.Buffer.new_wrapped(more))
+                    sent.append(kind)
+        self.server.hand_on = with_more
+        self.until(lambda: len(sent) > 200, "nothing was sent")
+        self.assertEqual((alice.states(), alice.tones(), set(alice.room.voices)),
+                         (["connecting", "connected"], {"Bob"}, {bob.ssrc}))
+
+    def test_a_dozen_at_once(self):
+        alice, bob = self.both()
+        hand_on, many = self.server.hand_on, set(range(101, 113))
+
+        def as_many(place, data):
+            for ssrc in many if place.who == "Bob" else ():
+                hand_on(place, data[:8] + struct.pack("!I", ssrc) + data[12:])
+        self.server.hand_on = as_many
+        self.until(lambda: many <= set(alice.room.voices), "not all of them are heard")
+        self.wait(2)
+        late = [n for n in many if time.monotonic() - alice.room.voices[n].came > 1]
+        self.assertEqual((late, alice.states()), ([], ["connecting", "connected"]))
+        self.assertEqual(alice.tones(), {"Bob"})
+
     def test_the_loudness_is_told(self):
         """Telegram's server learns from each packet how loud it is."""
         alice, bob = self.both()
@@ -285,15 +317,13 @@ class VoiceTest(unittest.TestCase):
 
     def test_nothing_is_received_any_more(self):
         """What takes in the packets has stopped: then the connection counts
-        as lost, whatever the server thinks. An error of the speaker is
-        something else."""
-        alice, bob = self.both()
-        for person, kind in ((alice, "nicesrc"), (bob, "appsink")):
-            part = person.room.pipe.iterate_all_by_element_factory_name(kind).next()[1]
-            part.post_message(Gst.Message.new_error(part, GLib.Error("streaming stopped, reason not-linked"), "test"))
+        as lost, whatever the server thinks."""
+        alice, _bob = self.both()
+        part = alice.room.pipe.iterate_all_by_element_factory_name("nicesrc").next()[1]
+        part.post_message(Gst.Message.new_error(part, GLib.Error("streaming stopped, reason not-linked"), "test"))
         self.until(lambda: alice.states()[-1] == "lost", "nobody noticed")
-        self.until(lambda: any(what == "sound" for what, _value in bob.told), "nobody said it")
-        self.assertEqual(bob.states()[-1], "connected")
+        self.wait(1)
+        self.assertEqual(alice.states(), ["connecting", "connected", "lost"])
 
     def test_a_speaker_that_breaks(self):
         """As when the computer's sound starts anew: that is said, and the
@@ -302,8 +332,9 @@ class VoiceTest(unittest.TestCase):
         alice, bob = self.come("Alice", "Bob")
         bob.room.mute(False)
         self.until(lambda: alice.states()[-1] == "lost", "it goes on without a speaker")
-        self.assertIn(("sound", "The speaker does not work, so you can't hear them."), alice.told)
-        self.assertIn("connected", alice.states())
+        self.assertEqual([t for t in alice.told if t[0] == "sound"],
+                         [("sound", "The speaker does not work, so you can't hear them.")])
+        self.assertTrue(alice.room.deaf)
 
     def test_nothing_is_left(self):
         """What was made for a voice chat is given back when it is over."""

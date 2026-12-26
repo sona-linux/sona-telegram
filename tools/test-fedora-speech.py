@@ -659,15 +659,16 @@ def stays_awake(m, w, wanted, when):
             w.problems.append((when, ["awake: %s" % wanted], "awake: %s" % asked))
 
 
-def two_voices(m):
-    """What each side says, over and over; yours goes into a microphone.
-    The machine has none: so it is one that hears what is played to
-    "mouth"."""
+def two_voices(m, loud="1"):
+    """What each side says, over and over, the other one so loud; yours
+    goes into a microphone. The machine has none: so it is one that hears
+    what is played to "mouth"."""
     for name, words in (("theirs", "This is Alice. Can you hear me?"),
                         ("mine", "The weather in Texas is very nice today.")):
         wav = os.path.join(m.dir, name + ".wav")
         subprocess.run(["espeak-ng", "-v", "en-us", "-s", "140", "-w", wav + ".raw.wav", words], check=True)
-        subprocess.run(["sox", wav + ".raw.wav", "-r", "48000", "-c", "1", "-b", "16", wav, "pad", "0", "1.5"], check=True)
+        subprocess.run(["sox", "-v", loud if name == "theirs" else "1", wav + ".raw.wav", "-r", "48000", "-c", "1",
+                        "-b", "16", wav, "pad", "0", "1.5"], check=True)
         m.copy_in(wav)
     m.run("chown liveuser: /home/liveuser/*.wav")
     m.run(m.person("sh -c " + shlex.quote(
@@ -723,34 +724,37 @@ def talk(m, w, version):
 
 def voice(m, w, version):
     """A voice chat with its real sound: tests/people.py is Telegram's
-    server, and Alice, who is there already."""
-    two_voices(m)
+    server, and Alice, who is there already. She speaks from step to step on
+    a sign, and quietly, so that Orca can be understood beside her."""
+    two_voices(m, "0.25")
     p = MadeUp(m, version, "voice", real_sound=True)
     p.launch()
     p.log_in()
     time.sleep(3)
+    m.run("rm -f /home/liveuser/speak")
     p.inject(**{"@type": "standinVoice", "what": "starts", "chat_id": CLUB, "people": [ALICE]})
-    the_other_side(m, p, "people", str(CLUB))
+    the_other_side(m, p, "people", "%d --after /home/liveuser/speak" % CLUB)
     time.sleep(6)
     w.step("the group in the list says that there is a voice chat",
            lambda: (m.key("Down"), time.sleep(3), m.key("Up")), [("voice chat now", "chat now")])
     w.step("Alt+Shift+C: you are in, with the microphone off", lambda: m.key("alt+shift+c"),
            [("you are in",), ("2 people", "two people"), ("microphone is off", "microphone off")], longest=25)
-    w.step("you hear what Alice says", lambda: time.sleep(9), [("can you hear me", "you hear me")], longest=3)
     stays_awake(m, w, True, "in a voice chat")
     w.step("Tab, Tab, Tab: the people", lambda: (m.key("Tab"), time.sleep(1), m.key("Tab"), time.sleep(1), m.key("Tab")),
            [("microphone off", "microphone of")], longest=15)
-    # She talks all the time: from here on, only Orca is to be heard.
-    w.step("Down: Alice; the menu of her row, Mute for me", lambda: (
-        m.key("Down"), time.sleep(3), m.key("Return"), time.sleep(3), m.key("Return")),
-           [("mute for me",), ("don't hear", "do not hear")], longest=20)
-    w.step("F2: who speaks", lambda: m.key("F2"), [("alice", "example"), ("speaks now", "speaks"),
-                                                   ("microphone is off", "microphone off")], longest=15)
-    w.step("Alt+A: your microphone is on", lambda: m.key("alt+a"), [("microphone on",)], longest=12)
+    w.step("Down: Alice", lambda: m.key("Down"), [("alice", "example"), ("microphone off", "microphone of")])
+    w.step("Alice switches her microphone on, and you hear what she says", lambda: (
+        m.run("touch /home/liveuser/speak"), time.sleep(12)), [("can you hear me", "you hear me")], longest=3)
+    w.step("nothing is said while you are on her, though she starts and stops all the time", lambda: time.sleep(10), [],
+           never=["speaks", "microphone"], longest=3)
+    w.step("Enter: her menu, and Mute for me", lambda: (m.key("Return"), time.sleep(3), m.key("Return")),
+           [("mute for me", "for me"), ("don't hear", "do not hear", "hear alice")], longest=12)
+    # She goes on talking, and you don't hear it.
+    w.step("Alt+A, and F2: your microphone is on", lambda: (m.key("alt+a"), time.sleep(3), m.key("F2")),
+           [("microphone on", "microphone is on")], never=["can you hear me"], longest=12)
     time.sleep(12)
-    w.step("nothing is said while you are on her, though she starts and stops all the time", lambda: time.sleep(8), [],
-           never=["alice", "speaks"], longest=3)
-    w.step("Alt+A: your microphone is off", lambda: m.key("alt+a"), [("microphone off", "microphone of")], longest=12)
+    w.step("Alt+A, and F2: your microphone is off", lambda: (m.key("alt+a"), time.sleep(3), m.key("F2")),
+           [("microphone is off", "microphone off")], longest=12)
     w.step("Escape: the chats, and it goes on", lambda: m.key("Escape"), [("book club",)], longest=15)
     w.step("Alt+N leaves", lambda: m.key("alt+n"), [("you left", "left the voice")], longest=15)
     stays_awake(m, w, False, "after it")

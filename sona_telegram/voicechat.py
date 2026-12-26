@@ -81,6 +81,7 @@ class VoiceChat:
         self.complete = False           # ... when those who were there before are known
         self.gone_since = 0.0           # since when there is no connection
         self.tries = 0
+        self.usual_speaker = False      # the one that you chose broke again and again
         self.timer = self.news_timer = 0
         self.came, self.went = [], []   # their names, not said yet
         self.loading = False            # more people were asked for
@@ -207,7 +208,7 @@ class Voice:
         try:
             room = chat.room = engine("voiceengine").Room(
                 ready, lambda what, value: self.heard(chat, room, what, value), microphone=mine["microphone"],
-                speaker=mine["speaker"], clean=mine["clean_sound"])
+                speaker="" if chat.usual_speaker else mine["speaker"], clean=mine["clean_sound"])
             room.start()
         except (GLib.Error, ValueError, TypeError, AttributeError) as e:
             self.leave(chat)
@@ -236,7 +237,7 @@ class Voice:
         """The connection is gone, or there never was one."""
         if chat.timer:
             return
-        now = time.monotonic()
+        now, deaf = time.monotonic(), chat.room is not None and chat.room.deaf
         chat.gone_since = chat.gone_since or now
         self.close_room(chat)
         if now - chat.gone_since > GIVE_UP:
@@ -247,6 +248,7 @@ class Voice:
             return
         if chat.since:
             self.trouble(chat)
+        chat.usual_speaker = chat.usual_speaker or deaf and chat.tries > 0
         pause = PAUSES[min(chat.tries, len(PAUSES) - 1)]
         chat.tries += 1
         chat.timer = GLib.timeout_add(pause * 1000 + 1, self.go_in, chat)
@@ -358,7 +360,10 @@ class Voice:
 
     def use(self, what, name):
         """Another "microphone" or "speaker", from now on."""
-        if self.now is not None and self.now.room is not None:
+        if self.now is None:
+            return
+        self.now.usual_speaker = self.now.usual_speaker and what != "speaker"
+        if self.now.room is not None:
             self.now.room.use(what, name)
 
     def hang_up(self):

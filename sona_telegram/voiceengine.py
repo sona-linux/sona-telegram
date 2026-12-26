@@ -199,6 +199,13 @@ class Room(Audio):
                 voice.speaks = True
                 self.changed("speaks", (ssrc, True))
 
+    def no_speaker(self, broken):
+        """When it broke, all that waits for it stands still: only a new
+        room can play again."""
+        super().no_speaker(broken)
+        if broken:
+            self.soon(self.now, "lost")
+
     def still(self, ssrc, voice):
         if voice.speaks:
             voice.speaks = False

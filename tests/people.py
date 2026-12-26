@@ -7,10 +7,11 @@ is said about the connection: this one reads it in the log of requests
 from (STANDIN_INJECT). The program that is tested has STANDIN_PEOPLE set, so
 that the stand-in waits for these answers.
 
-    python3 tests/people.py REQUESTS INJECT CHAT [--says FILE.wav] [--hears FILE.wav]
+    python3 tests/people.py REQUESTS INJECT CHAT [--says FILE.wav] [--hears FILE.wav] [--after FILE]
 
 Alice says FILE.wav over and over, or hums a tone, and keeps what she hears
-in the other file. Each line that this writes says how it is for her:
+in the other file. With --after, her microphone is off until that file is
+there. Each line that this writes says how it is for her:
 
     STATE connected     as in voiceengine.py
     HEARS yes           somebody speaks, or not any more
@@ -40,7 +41,8 @@ class People:
 
     def start(self):
         self.alice.start()
-        self.alice.mute(False)
+        self.quiet = True
+        self.speak()
         # Who asked to come in before we were here: only the last one still waits.
         for payload in self.new()[-1:]:
             self.comes(payload)
@@ -51,8 +53,15 @@ class People:
             f.write(json.dumps(dict({"@type": "standinVoice", "chat_id": self.args.chat, "what": what}, **more)) + "\n")
 
     def alice_comes(self, ssrc, payload):
-        self.put("is", who=ALICE, mic="on", sound=voicesetup.signed(ssrc))
+        self.put("is", who=ALICE, mic="off" if self.quiet else "on", sound=voicesetup.signed(ssrc))
         self.alice.joined(self.server.join("Alice", payload))
+
+    def speak(self):
+        """She does, when it is time."""
+        if self.quiet and (not self.args.after or os.path.exists(self.args.after)):
+            self.quiet = False
+            self.alice.mute(False)
+            self.put("is", who=ALICE, mic="on")
 
     def comes(self, payload):
         self.put("answers", text=self.server.join("you", payload))
@@ -65,6 +74,7 @@ class People:
     def look(self):
         for payload in self.new():
             self.comes(payload)
+        self.speak()
         return True
 
     def changed(self, what, value):
@@ -81,6 +91,7 @@ def main():
     ap.add_argument("chat", type=int)
     ap.add_argument("--says", default="")
     ap.add_argument("--hears", default="")
+    ap.add_argument("--after", default="")
     args = ap.parse_args()
     friend.sound(args)
     people = People(args)

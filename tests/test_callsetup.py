@@ -54,6 +54,17 @@ class MessagesTest(unittest.TestCase):
                       b"\xff\xfe", b"[" * 100000, gzip.compress(b'"' + b"a" * (2 * callsetup.LONGEST) + b'"')):
             self.assertIsNone(callsetup.unpack(words), words[:20])
 
+    def test_what_comes_in(self):
+        def packet(first, second, ssrc=5):
+            return bytes([first, second]) + bytes(6) + ssrc.to_bytes(4, "big")
+        for good in (packet(0x80, 111), packet(0x90, 111 | 0x80), packet(0xBF, 111),    # sound, with this or that
+                     packet(0x80, 200), packet(0x81, 201, 7), packet(0x80, 207),        # how it arrives
+                     packet(0, 1), packet(22, 254), packet(23, 100), b"", b"\x80\x64"):   # STUN, DTLS
+            self.assertTrue(callsetup.expected(good, 7), good)
+        for bad in (packet(0x80, 100), packet(0x80, 126), packet(0x80, 96 | 0x80), packet(0x80, 0),
+                    packet(0x80, 111, 7)):
+            self.assertFalse(callsetup.expected(bad, 7), bad)
+
     def test_muted(self):
         for on in (True, False):
             self.assertEqual(telegram_reader.read(callsetup.pack(callsetup.media_state(on))), ("MediaState", on))

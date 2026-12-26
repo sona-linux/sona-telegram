@@ -66,6 +66,7 @@ class Room:
     """You are connected as soon as Telegram has let you in, unless the
     file says "silence" by then. "broken": it can't even start."""
     MINE = 4000000001       # the number of your sound
+    deaf = False
 
     def __init__(self, ready, changed, microphone="", speaker="", clean=True):
         self.ready, self.changed = ready, changed
