@@ -11,6 +11,9 @@ the test: what they do comes as a line of its own,
                 person() has, like mic
     leaves      somebody (who) leaves
     says        somebody (who) writes a message (text)
+    answers     you may come in, with this answer (text): as long as
+                STANDIN_PEOPLE is set, the sound is real, and people.py
+                says what the answer is
     changes     fields of the groupCall that are new
     begins      the planned one starts
     ends        for everybody
@@ -19,6 +22,7 @@ The sound of it, and with it the connection, is standin_engine.py's Room.
 """
 
 import json
+import os
 import time
 
 import standin_world as world
@@ -42,6 +46,7 @@ class VoiceChats:
         self.speakers = {}      # chat: as whom you can be in its voice chat, besides yourself
         self.last_voice = 70
         self.said_there = 0     # the number of the last message there
+        self.at_the_door = None     # the request that waits for its answer
         self.first_people = 100     # so many are told of when you come in, the others when they are asked for
 
     # ----- telling -----
@@ -151,15 +156,21 @@ class VoiceChats:
         return self.told(self.voice(q))
 
     def do_joinVideoChat(self, q):
-        v, how = self.voice(q), q["join_parameters"]
+        v, how, real = self.voice(q), q["join_parameters"], os.environ.get("STANDIN_PEOPLE")
         if not v["is_active"]:
             raise self.error(400, "GROUPCALL_FORBIDDEN")
-        if how["payload"] != PAYLOAD or not -1 << 31 <= how["audio_source_id"] < 1 << 31:
+        if how["payload"] != PAYLOAD and not real or not -1 << 31 <= how["audio_source_id"] < 1 << 31:
             self.problem("a voice chat is joined with something wrong: %s" % how)
         me = key_of(q.get("participant_id") or user_id(ME))
         if me != ME and me not in self.speakers.get(v["chat"], ()):
             raise self.error(400, "Can't access sender chat")
-        old = self.there[v["id"]].pop(v["me"], None)
+        if real:
+            self.at_the_door = q
+            return world.LATER
+        return self.let_in(v, me, q, ANSWER)
+
+    def let_in(self, v, me, q, answer):
+        how, old = q["join_parameters"], self.there[v["id"]].pop(v["me"], None)
         barred = v["mute_new_participants"] and not v["can_be_managed"] and not q.get("invite_hash")
         v.update(is_joined=True, need_rejoin=False, me=me)
         self.there[v["id"]][me] = dict(
@@ -171,7 +182,7 @@ class VoiceChats:
             if p["who"] != me:
                 self.tell_person(v, p)
         self.tell_there(v)
-        return {"@type": "text", "text": ANSWER}
+        return {"@type": "text", "text": answer}
 
     def do_loadGroupCallParticipants(self, q):
         v = self.voice(q, joined=True)
@@ -372,6 +383,10 @@ class VoiceChats:
             self.tell_person(v, dict(people.pop(who), gone=True))
         elif what == "says":
             self.write_there(v, who, world.text(obj["text"]))
+        elif what == "answers":
+            q, self.at_the_door = self.at_the_door, None
+            if q is not None:
+                self.say(self.let_in(v, key_of(q.get("participant_id") or user_id(ME)), q, obj["text"]), q["@extra"])
         elif what == "begins":
             self.begins(v)
         elif what == "ends":

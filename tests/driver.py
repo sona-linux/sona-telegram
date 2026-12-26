@@ -414,13 +414,15 @@ class Run:
         print("ok: nothing said of %r" % text)
 
     def asked(self, kind, check=lambda q: True):
-        """What Telegram was asked of this kind, all of them."""
+        """What Telegram was asked of this kind (or of these kinds, a
+        tuple), all of it, in order."""
         try:
             with open(self.requests, encoding="utf-8") as f:
                 every = [json.loads(line) for line in f]
         except OSError:
             return []
-        return [q for q in every if q.get("@type") == kind and check(q)]
+        kinds = kind if isinstance(kind, tuple) else (kind,)
+        return [q for q in every if q.get("@type") in kinds and check(q)]
 
     def requested(self, kind, check=lambda q: True, what=None):
         deadline = time.time() + TIMEOUT
@@ -633,7 +635,7 @@ class Run:
 
     def choose_file(self, path):
         """A file, in GTK's dialog: a slash opens the box for its name."""
-        self.expect("FOCUS panel|Files", "the files")
+        self.expect("|Files", "the files", "FOCUS")
         self.type("/")
         self.expect("FOCUS text|", "a box for the name of the file")
         self.type(path[1:])

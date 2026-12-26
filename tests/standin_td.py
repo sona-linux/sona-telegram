@@ -163,7 +163,8 @@ class Standin(Chats, Messages, People, Stories, Calls, VoiceChats, Account):
         except TdError as e:
             self.say({"@type": "error", "code": e.code, "message": str(e)}, extra)
         else:
-            self.say(result or {"@type": "ok"}, extra)
+            if result is not world.LATER:
+                self.say(result or {"@type": "ok"}, extra)
         for update in self.later:
             self.say(update)
         self.later = []

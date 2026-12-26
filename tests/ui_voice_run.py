@@ -238,10 +238,10 @@ def planning(r):
     r.expect("FOCUS text|Title", "there is none any more")
     r.key("Escape")
     # One of a group where you are a member; its message is muted, it is said all the same.
-    r.voice("starts", TALK, title="Talk", scheduled_start_date=int(time.time()) + 3600,
-            enabled_start_notification=True)
+    begins = int(time.time()) + 3600
+    r.voice("starts", TALK, title="Talk", scheduled_start_date=begins, enabled_start_notification=True)
     r.open_chat("Sona News Chat")
-    r.tab_to("button|Voice chat planned for 4:00 PM, Talk|", back=True)
+    r.tab_to("button|Voice chat planned for %s, Talk|" % time.strftime("%-I:%M %p", time.localtime(begins)), back=True)
     r.key("space")
     names = r.entries(key="")
     if names != ["Tell me when it starts"]:

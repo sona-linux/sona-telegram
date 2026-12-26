@@ -71,7 +71,7 @@ class CallWindow(Dialogs, Gtk.Window):
         box.show_all()
         self.connect("key-press-event", self.on_key)
         self.connect("delete-event", self.closed)
-        self.connect("set-focus", lambda _w, widget: self.is_active() and self.on_focus(self, widget))
+        self.connect("set-focus", self.on_focus)
         self.connect("notify::is-active", self.on_active)
         self.clock = GLib.timeout_add_seconds(1, self.tick)
         self.connect("destroy", self.gone)

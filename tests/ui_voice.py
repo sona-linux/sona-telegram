@@ -201,6 +201,7 @@ def writing(r):
 
 def hand(r):
     """Where not everybody may speak."""
+    before = len(r.asked("toggleGroupCallParticipantIsMuted"))
     r.voice("starts", mute_new_participants=True, people=[ALICE, BOB])
     r.to_chat("Book Club")
     r.key("alt+shift+c")
@@ -213,7 +214,7 @@ def hand(r):
     r.expect("SAY Voice chat of Book Club. 3 people. You only listen, and your hand is up.", "how it is")
     r.key("alt+a")
     r.expect("SAY Your hand is down.", "down again")
-    if r.asked("toggleGroupCallParticipantIsMuted"):
+    if len(r.asked("toggleGroupCallParticipantIsMuted")) != before:
         driver.fail("the microphone went on")
     r.voice("is", who=1, mic="off")
     r.expect("SAY You may speak now. Alt+A switches your microphone on.", "an admin lets you speak")

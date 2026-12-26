@@ -37,6 +37,25 @@ def tell(*words):
     print(*words, flush=True)
 
 
+def new_lines(path, read):
+    """What was written into a file with JSON lines since; and how far it
+    is read now."""
+    with open(path, encoding="utf-8") as f:
+        f.seek(read)
+        new = f.read()
+    whole = new[:new.rfind("\n") + 1]
+    return [json.loads(line) for line in whole.splitlines()], read + len(whole.encode())
+
+
+def sound(args):
+    """What they say, and what becomes of what they hear."""
+    os.environ["SONA_TELEGRAM_CALL_SOURCE"] = (
+        'multifilesrc location="%s" loop=true ! wavparse ignore-length=true ! identity sync=true' % args.says if args.says
+        else "audiotestsrc is-live=true freq=440 volume=0.5")
+    os.environ["SONA_TELEGRAM_CALL_SINK"] = "level interval=100000000 ! " + (
+        'wavenc ! filesink location="%s"' % args.hears if args.hears else "fakesink sync=true")
+
+
 class Friend:
     def __init__(self, args):
         self.args, self.read, self.hears = args, 0, None
@@ -55,13 +74,8 @@ class Friend:
 
     def look(self):
         """What the other side said since."""
-        with open(self.args.requests, encoding="utf-8") as f:
-            f.seek(self.read)
-            new = f.read()
-        whole = new[:new.rfind("\n") + 1]
-        self.read += len(whole.encode())
-        for line in whole.splitlines():
-            q = json.loads(line)
+        requests, self.read = new_lines(self.args.requests, self.read)
+        for q in requests:
             if q.get("@type") == "sendCallSignalingData" and q["call_id"] == self.args.call:
                 self.engine.take(base64.b64decode(q["data"]))
         return True
@@ -87,11 +101,7 @@ def main():
     ap.add_argument("--says", default="")
     ap.add_argument("--hears", default="")
     args = ap.parse_args()
-    os.environ["SONA_TELEGRAM_CALL_SOURCE"] = (
-        'multifilesrc location="%s" loop=true ! wavparse ignore-length=true ! identity sync=true' % args.says if args.says
-        else "audiotestsrc is-live=true freq=440 volume=0.5")
-    os.environ["SONA_TELEGRAM_CALL_SINK"] = "level interval=100000000 ! " + (
-        'wavenc ! filesink location="%s"' % args.hears if args.hears else "fakesink sync=true")
+    sound(args)
     friend = Friend(args)
     friend.start()
     GLib.MainLoop().run()

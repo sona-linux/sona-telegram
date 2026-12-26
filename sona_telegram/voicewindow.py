@@ -89,7 +89,7 @@ class VoiceWindow(Stops, Dialogs, Gtk.Window):
             w.set_no_show_all(True)
         self.connect("key-press-event", self.on_key)
         self.connect("delete-event", self.closed)
-        self.connect("set-focus", lambda _w, widget: self.is_active() and self.on_focus(self, widget))
+        self.connect("set-focus", self.on_focus)
         self.connect("notify::is-active", self.on_active)
         self.connect("destroy", self.gone)
         for key in chat.people:

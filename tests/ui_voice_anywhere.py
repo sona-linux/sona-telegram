@@ -19,7 +19,7 @@ from standin_world import ALICE, BOB, CAROL  # noqa: E402
 from ui_accounts import FIRST, WORK, of  # noqa: E402
 from ui_call_anywhere import again  # noqa: E402
 from ui_lock import setting  # noqa: E402
-from ui_voice import CLUB_VOICE, gets_in, in_the_club, over  # noqa: E402
+from ui_voice import CLUB_VOICE, in_the_club, over  # noqa: E402
 
 
 def playing(r):
@@ -116,8 +116,8 @@ def quitting(r):
     r.on("list item|", "in the chats")
     r.key("ctrl+q")
     r.app.wait(driver.TIMEOUT)
-    every = [q for kind in ("leaveGroupCall", "close") for q in r.asked(kind)]
-    if [q["@type"] for q in every[-3:]] != ["leaveGroupCall", "close", "close"]:
+    every = [q["@type"] for q in r.asked(("leaveGroupCall", "close"))][-3:]
+    if every != ["leaveGroupCall", "close", "close"]:
         driver.fail("Telegram does not know that you left, or is not closed: %s" % every)
     print("ok: Telegram hears first that you left")
     r.app = r.program()

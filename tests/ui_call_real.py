@@ -116,23 +116,28 @@ def you_call(r):
     hang_up(r)
 
 
-def run(r):
+def begin(r, **env):
+    """Starts the program with the real sound; False: that can't be here."""
+    r.setup()
     if subprocess.run([PYTHON, "-c", CAN, os.path.join(driver.HERE, ".."), driver.HERE], check=False,
                       stderr=subprocess.DEVNULL).returncode:
         print("ok: left out: this computer has no network address, or lacks a part for calls")
-        r.setup()
-        return
-    r.setup()
+        return False
     r.was_logged_in()
     del r.env["SONA_TELEGRAM_CALL_STANDIN"]
     r.env["EAR"] = os.path.join(r.tmp, "ear.wav")
-    r.env.update(SONA_TELEGRAM_CALL_SOURCE=TONE,
+    r.env.update(env, SONA_TELEGRAM_CALL_SOURCE=TONE,
                  SONA_TELEGRAM_CALL_SINK='%s ! wavenc ! filesink location="%s"' % (SOUND, r.env["EAR"]))
     r.app = r.program()
     r.focus()
     r.expect("PAGE main", "logged in: the chats")
     r.on("list item|", "a chat has the keyboard")
-    driver.through(r, they_call, you_call)
+    return True
+
+
+def run(r):
+    if begin(r):
+        driver.through(r, they_call, you_call)
 
 
 if __name__ == "__main__":

@@ -58,8 +58,10 @@ class Dialogs:
         clip.store()
         notices.test_log("COPIED", text)
 
-    def on_focus(self, _window, widget):
-        if widget is not None and os.environ.get("SONA_TELEGRAM_TEST_LOG"):
+    def on_focus(self, window, widget):
+        """For the tests: where the keyboard is, as a screen reader reads
+        it. In a window that is not in front it is nowhere."""
+        if os.environ.get("SONA_TELEGRAM_TEST_LOG") and widget is not None and window.is_active():
             acc = widget.get_accessible()
             line = "%s|%s" % (acc.get_role().value_nick.replace("-", " "), acc.get_name() or "")
             if widget.get_tooltip_text():
