@@ -633,6 +633,19 @@ def calls(m, w, version):
     p.log()
 
 
+def stays_awake(m, w, wanted, when):
+    """Whether GNOME is asked not to sleep (4), and not to switch the
+    screen off and lock it (8)."""
+    for flag in (4, 8):
+        asked = m.run(m.person("gdbus call --session --dest org.gnome.SessionManager --object-path "
+                               "/org/gnome/SessionManager --method org.gnome.SessionManager.IsInhibited %d "
+                               "| grep -q true" % flag), check=False, quiet=True) == 0
+        say("%s: %s, the computer %s stay awake (%d)" % (
+            "ok" if asked is wanted else "WRONG", when, "has to" if asked else "need not", flag))
+        if asked is not wanted:
+            w.problems.append((when, ["awake: %s" % wanted], "awake: %s" % asked))
+
+
 def talk(m, w, version):
     """A call with its real sound: the program's own engine, the desktop's
     sound system, and tests/friend.py at the other side, a program of its
@@ -664,7 +677,9 @@ def talk(m, w, version):
         "> /home/liveuser/friend.log 2>&1" % (p.tests, p.asked, p.inbox))))
     time.sleep(12)
     w.step("you hear what the friend says", lambda: time.sleep(9), [("can you hear me", "you hear me")], longest=3)
+    stays_awake(m, w, True, "in a call")
     w.step("Alt+N hangs up", lambda: m.key("alt+n"), [("the call took", "call took")], longest=15)
+    stays_awake(m, w, False, "after it")
     m.run(m.person("systemctl --user stop friend mouth"), check=False)
     m.run("cat /home/liveuser/friend.log; ls -la /home/liveuser/heard.wav")
     heard = os.path.join(m.dir, "heard.wav")
