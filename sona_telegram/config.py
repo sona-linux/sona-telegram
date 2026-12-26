@@ -345,6 +345,8 @@ DEFAULTS = {
     "microphone": "",           # for calls: its name; empty: the usual one
     "speaker": "",
     "clean_sound": True,        # echo and noise are taken out of what the microphone hears
+    "voice_people": True,       # in a small voice chat: who comes and goes is said
+    "voice_messages": True,     # ... and what people write there
     "translate_to": "",         # a language code; empty: this computer's
     "recent_emoji": "",         # the emoji you used last, spaces between
     "asked_to_join": [],        # groups whose admins have to let you in: [number, name, when, account]

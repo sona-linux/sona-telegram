@@ -77,10 +77,10 @@ WINDOW = [
     ("alt+p, ctrl+shift+space", "play_pause", "pause what plays, and go on"),
     ("alt+s", "play_speed", "play voice messages faster, or slower again"),
     ("alt+e, ctrl+shift+w", "stop_player", "stop what plays"),
-    ("alt+shift+c", "call", "call the person whose chat you are in, or on"),
+    ("alt+shift+c", "call", "call the person whose chat you are in, or on; in a group, go to its voice chat"),
     ("alt+y", "answer_call", "take a call"),
-    ("alt+n", "end_call", "don't take a call; or hang up"),
-    ("alt+a", "mute_call", "in a call: your microphone off, or on again"),
+    ("alt+n", "end_call", "don't take a call; or hang up; or leave the voice chat"),
+    ("alt+a", "mute_call", "in a call or a voice chat: your microphone off, or on again"),
     ("Escape", "escape", "stops what is going on, or goes back"),
     ("ctrl+w, ctrl+F4", "close_window", "close the window; new messages are still said"),
     ("ctrl+q", "quit", "quit"),
@@ -370,6 +370,12 @@ When somebody calls you, it rings, and a window comes that says who it is. Answe
 The window of a call has a button for everything: your microphone, hanging up, other microphones and speakers, and how the call is. F1 there says its keys. Escape goes to your chats, and the call goes on. These have a row for the call at the top.
 Calls, in the main menu, has the calls so far. The settings have a page for calls too.
 
+VOICE CHATS
+A group can have a voice chat, where many people talk with each other, and a channel a live stream. In your chats, "voice chat now" says that one goes on. When you open the group, a button above the messages takes you into it, and so does Alt+Shift+C.
+You come in with your microphone off. Alt+A switches it on, and off again. Where not everybody may speak, Alt+A raises your hand, and an admin can let you speak.
+Its window has the people who are there, what they write, and a button for everything. F1 there says its keys. Escape goes to your chats, and the voice chat goes on: they have a row for it at the top. Closing its window leaves it.
+In a group that you run, the button beside its name starts a voice chat, or plans one for later.
+
 When you close the window, Sona Telegram keeps running, so you still hear new messages and calls. Control+Q quits it.""" % (
     lines(WINDOW), lines(CHATS), lines(SEARCH), lines(MESSAGES), lines(COMPOSER), lines(CHAT))
 
@@ -415,6 +421,22 @@ Microphone and speaker: which ones are used. You can change them in the middle o
 Write to them: opens your chat, to send something while you talk.
 Emoji to compare: four small pictures that both of you see. Say them to each other. When they are the same, nobody else can listen, not even Telegram.
 For the first second, and while you go on typing something else, the keys do nothing here, so that you don't take a call by accident."""
+
+HELP_VOICE = """Sona Telegram, a voice chat.
+Alt+A: your microphone on, or off again. Where you may not speak, it raises your hand, or takes it down.
+Alt+N: leave. So does Control+W, or closing this window.
+F2, or Alt+T: say how many people are there, who speaks now, and whether your microphone is on.
+Escape: to your chats; the voice chat goes on. The row at the top there brings you back.
+Alt+D: to the box for a message to everybody here, and back to the people.
+F10, or Alt+M: what else there is: inviting people, its link, what you want to hear of. For those who run it also its title, who may speak and write, recording it, and ending it for everybody.
+Tab goes from one part to the next: the buttons, the people, the messages, and the box to write one.
+
+IN THE LIST OF PEOPLE
+Up and Down arrows: who is there, and whether their microphone is on. You come first, then those who can speak, then those who only listen.
+Left and Right arrows: this one quieter, or louder. That is only for you; but when you run the group, it is for everybody.
+Enter, the menu key or Shift+F10: what you can do with them, like muting them for you, or writing to them. When you run the group, you let them speak here, or mute them for everybody.
+
+Microphone and speaker: which ones are used. You can change them while you are here. With headphones, the others do not hear your screen reader."""
 
 HELP_LOGIN = """Sona Telegram, logging in.
 Type your phone number with its country code, like +1 555 123 4567, and press Enter.

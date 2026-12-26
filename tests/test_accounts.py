@@ -249,7 +249,8 @@ class Several(Folders):
 
     def test_quitting(self):
         a = self.program(1, 2)
-        a.recorder = a.player = a.calls = SimpleNamespace(cancel=lambda: None, stop=lambda: None)
+        a.recorder = a.player = SimpleNamespace(cancel=lambda: None, stop=lambda: None)
+        a.talks = [SimpleNamespace(stop=lambda: False)]
         a.window.leave_chat = lambda: None
         a.accounts[1].adding = True
         with mock.patch.object(app.GLib, "timeout_add_seconds", lambda *_a: 0):
@@ -261,19 +262,20 @@ class Several(Folders):
         self.assertEqual(a.said, ["quit"])
         self.assertEqual(config.accounts_here(), [1], "the one that you did not log in to is gone")
 
-    def test_quitting_in_a_call(self):
-        """That you hang up has a moment to go out."""
+    def test_quitting_in_a_voice_chat(self):
+        """That you hang up, or leave, has a moment to go out."""
         a, later = self.program(1), []
         a.recorder = a.player = SimpleNamespace(cancel=lambda: None, stop=lambda: None)
-        a.calls = SimpleNamespace(stop=lambda: True)
+        a.talks = [SimpleNamespace(stop=lambda: a.asked.append("calls") or False),
+                   SimpleNamespace(stop=lambda: a.asked.append("voice chats") or True)]
         a.window.leave_chat = a.window.hide = lambda: None
         self.assertFalse(a.account.online)
         with mock.patch.object(app.GLib, "timeout_add", lambda _ms, do: later.append(do)), \
                 mock.patch.object(app.GLib, "timeout_add_seconds", lambda *_a: 0):
             a.quit_all()
-            self.assertEqual(a.asked, [])
+            self.assertEqual(a.asked, ["calls", "voice chats"])
             later[0]()
-        self.assertEqual(a.asked, [(1, "close")])
+        self.assertEqual(a.asked[2:], [(1, "close")])
 
     def test_whose_message_it_is(self):
         a = self.program(1, 2)

@@ -38,8 +38,9 @@ from .sending import Sending  # noqa: E402
 from .settings import SettingsPages  # noqa: E402
 from .stories import Stories  # noqa: E402
 from .topics import Topics  # noqa: E402
-from .widgets import (Buttons, Tabs, button, button_row, enter, focus_list, key_parts, label,  # noqa: E402
-                      tab_stops, visible_rows)
+from .voicepages import VoicePages  # noqa: E402
+from .widgets import (Buttons, Stops, Tabs, button, button_row, focus_list, key_parts, label,  # noqa: E402
+                      visible_rows)
 from .writing import Writing  # noqa: E402
 
 OUTSIDE = ("wait", "missing", "login", "locked")    # the pages without the chats
@@ -54,7 +55,8 @@ CONNECTION_WORDS = {
 
 
 class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions, Links, Pages, People, Topics,
-             Stories, Manage, SettingsPages, SharedScreens, Accounts, Login, CallPages, Dialogs, Gtk.ApplicationWindow):
+             Stories, Manage, SettingsPages, SharedScreens, Accounts, Login, CallPages, VoicePages, Stops, Dialogs,
+             Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title=TITLE)
         self.app = app
@@ -293,40 +295,7 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
             return True
         return False
 
-    # ---------- Tab, and the arrows in a row of buttons ----------
-    def key_tab_out(self):
-        return self.tab_from(1)
-
-    def key_tab_back(self):
-        return self.tab_from(-1)
-
-    def tab_from(self, step):
-        """Tab out of a list: to the next part, in the order they are on
-        the screen."""
-        focus = self.get_focus()
-        stops = tab_stops(self.get_child())
-        here = next((i for i, w in enumerate(stops) if focus is w or focus is not None and focus.is_ancestor(w)), None)
-        if here is None:
-            return False
-        for n in range(1, len(stops)):
-            if enter(stops[(here + step * n) % len(stops)]):
-                return True
-        return True
-
-    def step_button(self, by):
-        row = self.get_focus()
-        while row is not None and not isinstance(row, Buttons):
-            row = row.get_parent()
-        if row is not None:
-            row.step(by)
-        return True
-
-    def key_button_left(self):
-        return self.step_button(-1)
-
-    def key_button_right(self):
-        return self.step_button(1)
-
+    # ---------- the arrows in a row of tabs ----------
     def step_tab(self, by):
         """To the next tab of the row the keyboard is in, which shows it."""
         row = self.get_focus()
@@ -499,7 +468,7 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
         self.stop_playing()
         self.save_draft()
         self.show_locked()
-        self.app.calls.changed()
+        self.talks_changed()
 
     def show_locked(self):
         self.update_title()
@@ -519,8 +488,13 @@ class Window(ChatList, ChatView, Writing, InlineBots, Sending, Playing, Actions,
         self.last_used = time.monotonic()
         self.lock_entry.set_text("")
         self.update_title()
-        self.app.calls.changed()
+        self.talks_changed()
         self.show_auth(self.model.auth)
+
+    def talks_changed(self):
+        """Who it is that you talk with is not for everybody to see."""
+        for part in self.app.talks:
+            part.changed()
 
     def forgot_passcode(self):
         several = len(self.app.accounts) > 1

@@ -389,6 +389,44 @@ def enter(w):
     return True
 
 
+class Stops:
+    """Tab out of a list, and the arrows in a row of buttons (a part of the
+    windows that have these)."""
+
+    def key_tab_out(self):
+        return self.tab_from(1)
+
+    def key_tab_back(self):
+        return self.tab_from(-1)
+
+    def tab_from(self, step):
+        """Tab out of a list: to the next part, in the order they are on
+        the screen."""
+        focus = self.get_focus()
+        stops = tab_stops(self.get_child())
+        here = next((i for i, w in enumerate(stops) if focus is w or focus is not None and focus.is_ancestor(w)), None)
+        if here is None:
+            return False
+        for n in range(1, len(stops)):
+            if enter(stops[(here + step * n) % len(stops)]):
+                return True
+        return True
+
+    def step_button(self, by):
+        row = self.get_focus()
+        while row is not None and not isinstance(row, Buttons):
+            row = row.get_parent()
+        if row is not None:
+            row.step(by)
+        return True
+
+    def key_button_left(self):
+        return self.step_button(-1)
+
+    def key_button_right(self):
+        return self.step_button(1)
+
+
 def icon_button(icon, name, callback, shortcut="", about=""):
     """A button with a picture; its name is read, and shown as its tip."""
     b = Gtk.Button.new_from_icon_name(icon, Gtk.IconSize.BUTTON)

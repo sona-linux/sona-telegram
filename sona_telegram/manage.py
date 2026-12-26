@@ -23,7 +23,7 @@ RIGHTS = [
     ("can_edit_messages", "Edit messages of others", "channel"), ("can_delete_messages", "Delete messages", "both"),
     ("can_restrict_members", "Remove people", "both"), ("can_invite_users", "Add people, by a link too", "both"),
     ("can_pin_messages", "Pin messages", "group"), ("can_manage_topics", "Run the topics", "group"),
-    ("can_manage_video_chats", "Run live talks", "both"), ("can_promote_members", "Make others admins", "both"),
+    ("can_manage_video_chats", "Run voice chats", "both"), ("can_promote_members", "Make others admins", "both"),
     ("is_anonymous", "Stay unknown: writes as the group", "group"),
 ]
 SLOW = [(0, "Off"), (10, "10 seconds"), (30, "30 seconds"), (60, "1 minute"), (300, "5 minutes"),
@@ -88,7 +88,13 @@ def event_words(event, names):
         "InviteLinkEdited": lambda: "changed an invite link",
         "InviteLinkRevoked": lambda: "switched an invite link off",
         "InviteLinkDeleted": lambda: "deleted an invite link",
-        "VideoChatCreated": lambda: "started a live talk", "VideoChatEnded": lambda: "ended the live talk",
+        "VideoChatCreated": lambda: "started a voice chat", "VideoChatEnded": lambda: "ended the voice chat",
+        "VideoChatMuteNewParticipantsToggled": lambda: "%s speak in voice chats without being asked" % (
+            "let nobody new" if action.get("mute_new_participants") else "let everybody"),
+        "VideoChatParticipantIsMutedToggled": lambda: ("muted %s in the voice chat" if action.get("is_muted") else
+                                                       "let %s speak in the voice chat") % person("participant_id"),
+        "VideoChatParticipantVolumeLevelChanged": lambda: "changed how loud %s is in the voice chat" % person(
+            "participant_id"),
         "IsForumToggled": lambda: "switched topics " + ("on" if action.get("is_forum") else "off"),
         "ForumTopicCreated": lambda: "made the topic " + (action.get("topic_info") or {}).get("name", ""),
         "ForumTopicEdited": lambda: "changed the topic " + (action.get("new_topic_info") or {}).get("name", ""),
