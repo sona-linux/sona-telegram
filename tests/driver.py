@@ -418,8 +418,12 @@ class Run:
         moment, as on a computer that has far too much to do; the number
         says when. A test must go the same way then."""
         if STALLS and self.app and self.app.poll() is None and STALLS.random() < 0.2:
-            self.app.send_signal(signal.SIGSTOP)
-            threading.Timer(STALLS.uniform(0.2, 1.5), self.app.send_signal, (signal.SIGCONT,)).start()
+            self.stand_still(STALLS.uniform(0.2, 1.5))
+
+    def stand_still(self, seconds):
+        """The program does nothing for so long."""
+        self.app.send_signal(signal.SIGSTOP)
+        threading.Timer(seconds, self.app.send_signal, (signal.SIGCONT,)).start()
 
     def close_window(self):
         """Closes the window that has the keyboard, as Alt+F4 does."""

@@ -22,7 +22,8 @@ from .dialogs import Dialogs  # noqa: E402
 from .pages import PageList  # noqa: E402
 from .voicechat import USUAL, may_speak, person_words  # noqa: E402
 from .voicepages import PROGRAM, choose_speaker, program_words  # noqa: E402
-from .widgets import Buttons, Stops, bring_forward, button, button_row, describe, key_parts, label  # noqa: E402
+from .widgets import (Buttons, Stops, bring_forward, button, button_row, describe, key_parts, label,  # noqa: E402
+                      pressed_at)
 
 MANY = 20               # from so many people on, the list has a search box
 STEP = 10               # percent: how much louder or quieter at a time
@@ -37,7 +38,7 @@ class VoiceWindow(Stops, Dialogs, Gtk.Window):
         super().__init__(application=voice.app)
         self.voice, self.chat = voice, chat
         self.rows, self.places = {}, {}     # of the people: their row, and where it stands
-        self.deaf_until = 0.0
+        self.deaf_until, self.fresh = 0.0, False    # as in the window of a call
         self.set_icon_name("sona-telegram")
         self.set_default_size(560, 640)
         self.set_position(Gtk.WindowPosition.CENTER)
@@ -188,12 +189,14 @@ class VoiceWindow(Stops, Dialogs, Gtk.Window):
     def come(self):
         # The first button has the keyboard: the Enter that brought you here,
         # still held down, was not meant for it.
-        self.deaf_until = time.monotonic() + PAUSE
+        self.deaf_until, self.fresh = time.monotonic() + PAUSE, True
         bring_forward(self)
 
     def on_active(self, *_):
         self.voice.app.check_online()
         if self.is_active():
+            if self.fresh:              # only now it has the keyboard
+                self.deaf_until, self.fresh = time.monotonic() + PAUSE, False
             # A screen reader says where the keyboard is again.
             self.on_focus(self, self.get_focus())
 
@@ -211,7 +214,7 @@ class VoiceWindow(Stops, Dialogs, Gtk.Window):
         name, ctrl, shift, alt = key_parts(event)
         pressed, focus = keys.chord(name, ctrl, shift, alt), self.get_focus()
         self.voice.app.used()
-        if focus is self.first_button() and pressed in ("Return", "space") and time.monotonic() < self.deaf_until:
+        if focus is self.first_button() and pressed in ("Return", "space") and pressed_at() < self.deaf_until:
             return True
         lst = focus if isinstance(focus, Gtk.ListBox) else focus.get_ancestor(Gtk.ListBox) if focus else None
         if lst is not None and name in ("Tab", "ISO_Left_Tab", "KP_Tab") and not (ctrl or alt):

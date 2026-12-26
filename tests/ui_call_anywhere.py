@@ -58,7 +58,7 @@ def a_question(r):
     r.key("alt+n")
     r.expect("CALL over", "it is over")
     r.expect("FOCUS button|Cancel", "the question is still there")
-    r.expect("SPEAK The call took ", "how long it was, is said there too")
+    r.expect("SAY The call took ", "how long it was, is said there too")
     r.key("Escape")
     r.on("list item|Alice Example", "and has its answer now")
 
