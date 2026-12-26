@@ -847,7 +847,12 @@ class Messages:
         link = q["link"].split("://", 1)[-1]
         name = link.partition("t.me/")[2].strip("/")
         if link.startswith("resolve?domain="):
-            name = link.split("=", 1)[1].split("&")[0]
+            name = link.split("=", 1)[1].replace("&", "?", 1)
+        for word in ("videochat", "voicechat", "livestream"):
+            group, there, invite = name.partition("?" + word)
+            if there:
+                return {"@type": "internalLinkTypeVideoChat", "chat_username": group,
+                        "invite_hash": invite.lstrip("="), "is_live_stream": word == "livestream"}
         if link.startswith("resolve?phone="):
             return {"@type": "internalLinkTypeUserPhoneNumber", "phone_number": link.split("=", 1)[1]}
         if link.startswith("msg?text="):

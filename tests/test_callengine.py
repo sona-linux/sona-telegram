@@ -8,12 +8,14 @@ GStreamer is missing, these tests are left out; Sona Telegram's flake runs
 them with a network of their own (checks.calls)."""
 
 import fcntl
+import gc
 import os
 import socket
 import struct
 import sys
 import time
 import unittest
+import weakref
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -86,7 +88,7 @@ class CallTest(unittest.TestCase):
             other = self.called if side is self.caller else self.caller
             other.engine.take(packet)
 
-    def call(self, keys=None, sources=(TONE, TONE), tune=None, **more):
+    def call(self, keys=None, sources=(TONE, TONE), tune=None, stop_later=True, **more):
         """tune(kind, part): what is set on the parts of GStreamer."""
         keys = keys or [os.urandom(256)] * 2
         self.caller = Side(self, keys[0], True, **more)
@@ -97,7 +99,8 @@ class CallTest(unittest.TestCase):
                 side.engine.tune = lambda pipe, box, part, usual=usual: (
                     tune(part.get_factory().get_name() if part.get_factory() else "", part), usual(pipe, box, part))
             os.environ["SONA_TELEGRAM_CALL_SOURCE"] = source
-            self.addCleanup(side.engine.stop)
+            if stop_later:
+                self.addCleanup(side.engine.stop)
             side.start()
         os.environ["SONA_TELEGRAM_CALL_SOURCE"] = TONE
 
@@ -132,6 +135,29 @@ class CallTest(unittest.TestCase):
         self.called.engine.mute(False)
         self.until(lambda: self.caller.loudness > LOUD, "it stayed off")
         self.assertEqual(self.caller.heard[-1], ("muted", False))
+
+    def test_nothing_is_left(self):
+        """What was made for a call is given back when it is over."""
+        def talk():
+            """They hear each other, and hang up."""
+            self.call(stop_later=False)
+            self.connected()
+            engines = [side.engine for side in (self.caller, self.called)]
+            for engine in engines:
+                engine.stop()
+            self.caller = self.called = None
+            return [weakref.ref(engine) for engine in engines]
+        files = []
+        for _again in range(3):
+            engines = talk()
+            end, context = time.monotonic() + 5, GLib.MainContext.default()
+            while time.monotonic() < end and any(engine() for engine in engines):
+                gc.collect()
+                context.iteration(False)
+                time.sleep(0.02)
+            self.assertEqual([engine() for engine in engines], [None, None])
+            files.append(len(os.listdir("/proc/self/fd")))
+        self.assertLess(files[2] - files[1], 5, "open files: %s" % files)
 
     def test_a_bad_line_at_the_beginning(self):
         """Every second packet of what they agree on is lost."""
@@ -178,10 +204,39 @@ class CallTest(unittest.TestCase):
         self.assertGreater(self.caller.loudness, LOUD)
         self.caller.engine.mute(True)
         self.caller.engine.use("microphone", "")
-        self.assertTrue(self.caller.engine.mine_volume.get_property("mute"), "the new one is not muted")
+        self.assertTrue(self.caller.engine.mine.get_property("mute"), "the new one is not muted")
         self.caller.engine.mute(False)
         self.until(lambda: self.called.loudness > LOUD, "the other one is not heard")
         self.assertEqual(self.called.states(), ["connecting", "connected"])
+
+    def test_another_microphone_while_it_speaks(self):
+        """No two packets have the same number: the encryption takes only
+        the first of them, and then the new microphone would be dead. This
+        one sends as fast as it can, so there is always one on its way."""
+        numbers, engine = [], callengine.Engine(os.urandom(256), True, lambda packet: None, lambda *what: None)
+        self.addCleanup(engine.stop)
+        speak = engine.speak
+
+        def look(_pad, info):
+            numbers.append(int.from_bytes(info.get_buffer().extract_dup(2, 2), "big"))
+            return Gst.PadProbeReturn.DROP
+
+        def speak_and_look(*what):
+            speak(*what)
+            engine.microphone_part.get_static_pad("src").add_probe(Gst.PadProbeType.BUFFER, look)
+        engine.speak = speak_and_look
+        engine.start()
+        context = GLib.MainContext.default()
+        for _i in range(100):
+            engine.other_source("audiotestsrc volume=0.5")
+            end, before = time.monotonic() + 5, len(numbers)
+            while len(numbers) < before + 5 and time.monotonic() < end:
+                context.iteration(False)
+                time.sleep(0.001)
+            self.assertGreater(len(numbers), before, "it sends nothing")
+        engine.stop()
+        # (One can be missing at a change: it was on its way just then.)
+        self.assertLessEqual({(b - a) & 0xFFFF for a, b in zip(numbers, numbers[1:])}, {1, 2})
 
     def test_the_other_side_is_gone(self):
         for name, seconds in (("SILENT", 2), ("PATIENCE", 4)):

@@ -38,7 +38,7 @@ def parse_time(words):
 
 class Dialogs:
     """What a window says and asks (a part of window.Window, and of the
-    window of a call)."""
+    windows of a call and of a voice chat)."""
 
     put_back = None         # see switched() in pages.py
 
@@ -52,8 +52,16 @@ class Dialogs:
         else:
             notices.speak(text)
 
-    def on_focus(self, _window, widget):
-        if widget is not None and os.environ.get("SONA_TELEGRAM_TEST_LOG"):
+    def copy(self, text):
+        clip = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+        clip.set_text(text, -1)
+        clip.store()
+        notices.test_log("COPIED", text)
+
+    def on_focus(self, window, widget):
+        """For the tests: where the keyboard is, as a screen reader reads
+        it. In a window that is not in front it is nowhere."""
+        if os.environ.get("SONA_TELEGRAM_TEST_LOG") and widget is not None and window.is_active():
             acc = widget.get_accessible()
             line = "%s|%s" % (acc.get_role().value_nick.replace("-", " "), acc.get_name() or "")
             if widget.get_tooltip_text():
@@ -392,16 +400,17 @@ class Dialogs:
         known.sort(key=lambda i: m.user(i).lower())
         return [(i, "%s, %s" % (m.user(i), wording.status_words(m.users[i].get("status")))) for i in known]
 
-    def choose_time(self, title, ok, about="", at=0):
+    def choose_time(self, title, ok, about="", at=0, days=366):
         """A day and a time in the future, as a number of seconds, or None.
-        at: what is there first; else the next hour."""
+        at: what is there first; else the next hour. days: how many there
+        are to choose from."""
         now = datetime.datetime.now()
-        days = []
-        for n in range(0, 366):
+        choices = []
+        for n in range(days):
             day = (now + datetime.timedelta(days=n)).date()
             name = "Today" if n == 0 else "Tomorrow" if n == 1 else \
                 "%s, %s" % (day.strftime("%A"), wording.date_words(day, now.date()))
-            days.append((day.isoformat(), name))
+            choices.append((day.isoformat(), name))
         soon = datetime.datetime.fromtimestamp(at) if at > now.timestamp() else \
             (now + datetime.timedelta(hours=1)).replace(minute=0)
         found = {}
@@ -416,7 +425,7 @@ class Dialogs:
                 return "That time has passed. Choose a later one."
             found["when"] = int(when.timestamp())
             return ""
-        got = self.form(title, [("choice", "day", "Day", soon.date().isoformat(), days),
+        got = self.form(title, [("choice", "day", "Day", soon.date().isoformat(), choices),
                                 ("text", "time", "Time", wording.clock(soon), "Like 3:05 PM")],
                         ok, about, check)
         return found["when"] if got else None

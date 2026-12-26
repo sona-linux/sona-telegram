@@ -41,8 +41,8 @@ def pack(message):
     return json.dumps(message, separators=(",", ":")).encode()
 
 
-def unpack(data):
-    """The message in it, or None."""
+def unpack(data, named=True):
+    """The message in it, or None. named: it has to say what it is."""
     try:
         if data[:2] == b"\x1f\x8b":
             unzip = zlib.decompressobj(16 + zlib.MAX_WBITS)
@@ -52,7 +52,7 @@ def unpack(data):
         message = json.loads(data)
     except (ValueError, zlib.error, EOFError, gzip.BadGzipFile, RecursionError):
         return None
-    return message if isinstance(message, dict) and isinstance(message.get("@type"), str) else None
+    return message if isinstance(message, dict) and (not named or isinstance(message.get("@type"), str)) else None
 
 
 def number(value, most=0xFFFFFFFF):
@@ -70,12 +70,10 @@ def listed(message, name):
     return [x for x in some if isinstance(x, dict)] if isinstance(some, list) else []
 
 
-def opus_of(content):
-    """How Opus is numbered in one thing that is sent; None without it."""
-    for kind in listed(content, "payloadTypes"):
-        if str(kind.get("name")).lower() == "opus":
-            return number(kind.get("id"), 127) or None
-    return None
+def has_opus(content):
+    """Whether something that is sent can come in Opus."""
+    return any(str(kind.get("name")).lower() == "opus" and number(kind.get("id"), 127)
+               for kind in listed(content, "payloadTypes"))
 
 
 def safe(words, letters):
@@ -139,17 +137,16 @@ def sections(sdp):
     return [tuple(s) for s in out]
 
 
-def description(parts, places, ssrc=0, opus=OPUS, setup=None, turn=1):
+def description(parts, places, setup=None, lite=False):
     """The other side, as a session description for webrtcbin. places: the
-    parts of ours, (kind, mid)."""
-    head = ["v=0", "o=- 1 %d IN IP4 127.0.0.1" % turn, "s=-", "t=0 0",
-            "a=group:BUNDLE " + " ".join(mid for _kind, mid in places)]
+    parts of ours, (kind, mid). lite: it is a server, which waits to be
+    found."""
+    head = ["v=0", "o=- 1 1 IN IP4 127.0.0.1", "s=-", "t=0 0",
+            "a=group:BUNDLE " + " ".join(mid for _kind, mid in places)] + ["a=ice-lite"] * lite
     for kind, mid in places:
         if kind == "audio":
-            head += ["m=audio 9 UDP/TLS/RTP/SAVPF %d" % opus, "c=IN IP4 0.0.0.0", "a=rtcp-mux", "a=rtcp-rsize",
-                     "a=sendrecv", "a=rtpmap:%d OPUS/48000/2" % opus, "a=fmtp:%d minptime=10;useinbandfec=1" % opus]
-            if ssrc:
-                head += ["a=ssrc:%d cname:telegram" % ssrc, "a=ssrc:%d msid:telegram sound" % ssrc]
+            head += ["m=audio 9 UDP/TLS/RTP/SAVPF %d" % OPUS, "c=IN IP4 0.0.0.0", "a=rtcp-mux", "a=rtcp-rsize",
+                     "a=sendrecv", "a=rtpmap:%d OPUS/48000/2" % OPUS, "a=fmtp:%d minptime=10;useinbandfec=1" % OPUS]
         else:
             head += ["m=application 9 UDP/DTLS/SCTP webrtc-datachannel", "c=IN IP4 0.0.0.0", "a=sctp-port:5000",
                      "a=max-message-size:262144"]
@@ -169,14 +166,15 @@ class Agreement:
         self.asked = 0          # the exchange of ours that waits for its answer
         self.agreed = False     # the other side knows what we send
         self.theirs = 0         # the number of the sound that they send
-        self.their_opus = OPUS
-        self.our_opus = OPUS
 
-    def content(self, ssrc, opus, extensions=()):
+    @staticmethod
+    def content(ssrc):
+        """A sound. In what we ask and in what we answer, Opus is 111: each
+        side sends with the number that the other one answers."""
         return {"type": "audio", "ssrc": str(ssrc),
-                "payloadTypes": [{"id": opus, "name": "opus", "clockrate": 48000, "channels": 2,
+                "payloadTypes": [{"id": OPUS, "name": "opus", "clockrate": 48000, "channels": 2,
                                   "parameters": {"minptime": "10", "useinbandfec": "1"}}],
-                "rtpExtensions": list(extensions)}
+                "rtpExtensions": []}
 
     def ask(self):
         """Says what we send, unless that is said or agreed already."""
@@ -184,7 +182,7 @@ class Agreement:
             return
         self.asked = random.randrange(1, 1 << 32)
         self.send({"@type": "NegotiateChannels", "exchangeId": str(self.asked),
-                   "contents": [self.content(self.ssrc, OPUS)]})
+                   "contents": [self.content(self.ssrc)]})
 
     def take(self, message):
         """Their NegotiateChannels. True when their sound is new to us."""
@@ -192,10 +190,7 @@ class Agreement:
         contents = listed(message, "contents")
         if exchange and exchange == self.asked:
             self.asked = 0
-            for c in contents:
-                if number(c.get("ssrc")) == self.ssrc:
-                    self.agreed = True
-                    self.our_opus = opus_of(c) or OPUS
+            self.agreed = any(number(c.get("ssrc")) == self.ssrc for c in contents)
             return False
         if self.asked:
             if self.outgoing:
@@ -203,12 +198,11 @@ class Agreement:
             self.asked = 0
         new, answer = False, []
         for c in contents:
-            ssrc, opus = number(c.get("ssrc")), opus_of(c)
-            if c.get("type") != "audio" or not ssrc or not opus:
+            ssrc = number(c.get("ssrc"))
+            if c.get("type") != "audio" or not ssrc or not has_opus(c):
                 continue            # no video here
-            new = new or (ssrc, opus) != (self.theirs, self.their_opus)
-            self.theirs, self.their_opus = ssrc, opus
-            answer.append(self.content(ssrc, opus))
+            new, self.theirs = ssrc != self.theirs, ssrc
+            answer.append(self.content(ssrc))
             break
         self.send({"@type": "NegotiateChannels", "exchangeId": str(message.get("exchangeId")), "contents": answer})
         self.ask()
@@ -258,6 +252,15 @@ def told_candidates(message):
         if c.good and c.port and c.line not in [o.line for o in out]:
             out.append(c)
     return out
+
+
+def expected(packet, own):
+    """Whether a packet, of which these are the first bytes, is one that we
+    agreed on: sound in Opus, but not our own that comes back. Whatever is
+    no sound or picture at all is judged elsewhere."""
+    if len(packet) < 12 or not 128 <= packet[0] < 192 or 192 <= packet[1] < 224:
+        return True             # (RFC 7983, and 5761 for the second byte)
+    return packet[1] & 0x7F == OPUS and int.from_bytes(packet[8:12], "big") != own
 
 
 def media_state(muted):

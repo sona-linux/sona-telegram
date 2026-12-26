@@ -7,6 +7,7 @@ starting locked. One of the window tests: ui_test.py runs them all.
 
 import json
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -34,8 +35,9 @@ def setting(r):
     r.key("Return")
     r.expect("SAY Saved. Control+L locks.", "set")
     with open(os.path.join(r.config, "settings.json")) as f:
-        kept = f.read()
-    if "2468" in kept or not json.loads(kept).get("passcode"):
+        kept = json.load(f)
+    # Any four digits can be somewhere in a hash.
+    if not re.fullmatch(r"[0-9a-f]{32}:[0-9a-f]{64}", kept.pop("passcode")) or "2468" in json.dumps(kept):
         driver.fail("the passcode itself is in the settings, or nothing is")
     print("ok: only a hash of it is kept")
 

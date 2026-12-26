@@ -8,7 +8,6 @@ runs them all.
     python3 tests/ui_corners.py tests/standin_td.py [COMMAND]
 """
 
-import datetime
 import os
 import sys
 
@@ -59,8 +58,7 @@ def one_chat(r):
     r.key("ctrl+a")
     r.type("3:05 PM")
     r.key("Return")
-    tomorrow = datetime.date.today() + datetime.timedelta(days=1)
-    r.expect("SAY Muted until %s" % tomorrow.strftime("%B"), "muted until then")
+    r.expect("SAY Muted until tomorrow 3:05 PM.", "muted until then")
     r.requested("setChatNotificationSettings", lambda q: q["chat_id"] == ALICE and 0 < q["notification_settings"][
         "mute_for"] < 48 * 3600, "at Telegram")
     r.choose("Unmute")

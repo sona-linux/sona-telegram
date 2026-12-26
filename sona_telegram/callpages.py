@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """What the window with the chats has of calls: a row at its top while one
-goes on, the buttons and keys to call somebody, the page with the calls so
-far, and the settings. The calls themselves are in calls.py.
+goes on (or a voice chat, voicechat.py), the buttons and keys to call
+somebody, the page with the calls so far, and the settings. The calls
+themselves are in calls.py.
 """
 
 import gi
@@ -22,9 +23,10 @@ RATINGS = [("5", "Very good"), ("4", "Good"), ("3", "So so"), ("2", "Bad"), ("1"
 class CallPages:
     """Calls (a part of window.Window)."""
 
+    call_shown = None       # the call or voice chat that the row at the top is for
+
     # ----- the row at the top -----
     def call_bar(self):
-        calls = self.app.calls
         bar = self.call_row = Gtk.Box(spacing=8)
         self.call_words = label("", wrap=False)
         self.call_words.set_ellipsize(3)
@@ -34,26 +36,36 @@ class CallPages:
         self.call_answer = put(button("Answer", self.key_answer_call, keys.shortcut("answer_call")))
         self.call_mute = put(button("Mute", self.key_mute_call, keys.shortcut("mute_call")))
         self.call_end = put(button("Hang up", self.key_end_call, keys.shortcut("end_call")))
-        put(button("Go to the call", lambda: calls.show(), about="Its window has everything for it."))
+        self.call_go = put(button("Go to the call", lambda: self.app.going_on().show(),
+                                  about="Its window has everything for it."))
         bar.pack_start(strip(self.call_buttons), False, False, 0)
         bar.set_border_width(6)
         return bar
 
     def call_changed(self):
-        """What the row says now; without a call it is not there."""
-        call, inside = self.app.calls.now, self.in_call_bar()
-        if call is None:
+        """What the row says now; without a call or a voice chat it is not
+        there. A call that rings comes before the voice chat you are in."""
+        part, inside = self.app.going_on(), self.in_call_bar()
+        self.update_voice()
+        if part is None:
+            self.call_shown = None
             self.call_row.hide()
             if inside:
                 self.focus_right()
             return
-        rings = call.state == "ringing"
-        self.call_words.set_text(self.app.calls.title(call) + (", your microphone is off" if call.muted else ""))
-        self.call_answer.set_visible(rings)
-        self.call_mute.set_visible(not rings)
-        self.call_mute.set_label("Unmute" if call.muted else "Mute")
-        self.call_end.set_label("Decline" if rings else "Hang up")
-        if not self.call_row.get_visible():     # another call: Tab comes to its first button
+        now = part.now
+        rings = now.state == "ringing"
+        self.call_words.set_text(part.row_words(now))
+        # The new one first: Tab comes to it when the other one goes.
+        for b, on in ((self.call_answer, True), (self.call_mute, False)) if rings else (
+                (self.call_mute, True), (self.call_answer, False)):
+            b.set_visible(on)
+        for b, words in ((self.call_mute, part.mute_words(now)), (self.call_end, part.end_words(now)),
+                         (self.call_go, "Go to the " + part.what(now))):
+            if b.get_label() != words:
+                b.set_label(words)
+        if self.call_shown is not now:          # another one: Tab comes to its first button
+            self.call_shown = now
             self.call_buttons.stop_at(None)
             self.call_buttons.settle()
         self.call_row.show()
@@ -66,12 +78,14 @@ class CallPages:
 
     # ----- the keys -----
     def call_key(self, name, ctrl, shift, alt):
-        """While there is a call, its keys work everywhere in the window:
-        also where the same letter is another button's, or while it is
-        locked."""
-        if self.app.calls.now is None or not alt or ctrl or shift:
+        """While there is a call or a voice chat, its keys work everywhere
+        in the window: also where the same letter is another button's, or
+        while it is locked. So do the arrows in the row for it."""
+        if self.app.going_on() is None or ctrl or shift:
             return None
-        return {"y": "answer_call", "n": "end_call", "a": "mute_call"}.get(name.lower())
+        if alt:
+            return {"y": "answer_call", "n": "end_call", "a": "mute_call"}.get(name.lower())
+        return self.in_call_bar() and {"Left": "button_left", "Right": "button_right"}.get(name) or None
 
     def key_answer_call(self):
         call = self.app.calls.now
@@ -81,22 +95,24 @@ class CallPages:
             self.announce("You are in the call already." if call is not None else "Nobody is calling.")
 
     def key_end_call(self):
-        if self.app.calls.now is None:
+        part = self.app.going_on()
+        if part is None:
             self.announce("There is no call.")
         else:
-            self.app.calls.hang_up()
+            part.hang_up()
 
     def key_mute_call(self):
-        call = self.app.calls.now
-        if call is None:
+        part = self.app.going_on()
+        if part is None:
             self.announce("There is no call.")
-        elif call.state == "ringing":
+        elif part.now.state == "ringing":
             self.announce("Answer it first. %s." % keys.shortcut("answer_call"))
         else:
-            self.app.calls.mute()
+            part.mute()
 
     def key_call(self):
-        """Calls the person whose chat you are in, or on."""
+        """Calls the person whose chat you are in, or on; in a group, it is
+        for its voice chat."""
         chat_id, calls = self.chat_here(), self.app.calls
         if calls.now is not None:
             calls.show()
@@ -116,7 +132,7 @@ class CallPages:
     def call_chat(self, chat_id):
         user_id = self.model.user_of(chat_id)
         if not self.model.is_private(chat_id):
-            self.announce("Only a person can be called, not a %s." % self.model.kind(chat_id))
+            self.go_voice(chat_id)
         elif user_id == self.model.me:
             self.announce("These are your own notes. You can't call yourself.")
         elif self.model.is_bot(chat_id):
@@ -125,10 +141,12 @@ class CallPages:
             self.call_user(user_id)
 
     def call_user(self, user_id):
-        self.app.calls.call(self.app.account, user_id)
+        if self.app.calls.now is not None or self.leaves_others("_Leave it, and call"):
+            self.app.calls.call(self.app.account, user_id)
 
     def make_quiet(self):
-        """A call begins: what plays is paused, and a recording too."""
+        """A call or a voice chat begins: what plays is paused, and a
+        recording too."""
         player, recorder = self.app.player, self.app.recorder
         if player.playing and not player.paused:
             player.pause(True)
@@ -259,11 +277,15 @@ class CallPages:
                 gone = s[what] and s[what] not in dict(there)
                 self.add_choice(box, "%s for calls" % what.capitalize(), [("", "The usual one")] + there + (
                     [(s[what], "One that is not here now")] if gone else []), s[what],
-                    lambda name, w=what: self.app.calls.use(w, name))
+                    lambda name, w=what: self.app.use_sound(w, name))
             self.add_check(box, "Take out echo and noise", s["clean_sound"],
                            lambda on: s.__setitem__("clean_sound", on),
                            "Without it they hear all that the microphone hears, music too. Then use headphones. "
                            "It counts from the next call on.")
+            self.add_check(box, "In voice chats, say who comes and goes", s["voice_people"],
+                           lambda on: s.__setitem__("voice_people", on), "Only while there are few people.")
+            self.add_check(box, "In voice chats, say what people write", s["voice_messages"],
+                           lambda on: s.__setitem__("voice_messages", on))
         for name, _words in rules:
             self.app.client.request({"@type": "getUserPrivacySettingRules", "setting": {
                 "@type": "userPrivacySetting" + name}}, lambda r, n=name: came(n, r))

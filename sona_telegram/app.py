@@ -30,6 +30,7 @@ from . import __version__, config, links, notices, td  # noqa: E402
 from .account import Account  # noqa: E402
 from .audio import Player, Recorder  # noqa: E402
 from .calls import Calls  # noqa: E402
+from .voicechat import Voice  # noqa: E402
 
 BURST = 4               # this many notices in BURST_SECONDS, then a count instead
 BURST_SECONDS = 10
@@ -81,7 +82,7 @@ class App(Gtk.Application):
         self.downloads = config.Downloads()
         self.player = Player()
         self.recorder = Recorder()
-        self.calls = Calls(self)
+        self.calls, self.voice = self.talks = Calls(self), Voice(self)
         self.accounts = [Account(self, n) for n in config.accounts_here() or [1]]
         self.account = next((a for a in self.accounts if a.number == self.settings["account"]), self.accounts[0])
         self.clean_cache()
@@ -363,10 +364,26 @@ class App(Gtk.Application):
         """Whether a passcode keeps others from your messages now."""
         return self.window.locked if self.window is not None else bool(self.settings["passcode"])
 
+    def going_on(self):
+        """The call that goes on (calls), or the voice chat that you are in
+        (voice); or None."""
+        return next((part for part in self.talks if part.now is not None), None)
+
+    def use_sound(self, what, name):
+        """Another "microphone" or "speaker", for calls and voice chats,
+        from now on."""
+        self.settings[what] = name
+        for part in self.talks:
+            part.use(what, name)
+
+    def used(self):
+        """You do something: it is not locked by itself yet."""
+        if self.window is not None:
+            self.window.last_used = time.monotonic()
+
     def tell(self, text):
-        call = self.calls.now
-        for window in (self.window, call and call.window):
-            if window and window.is_active():
+        for window in [self.window] + [part.now.window for part in self.talks if part.now is not None]:
+            if window is not None and window.is_active():
                 window.announce(text)
                 return
         notices.speak(text)
@@ -378,7 +395,7 @@ class App(Gtk.Application):
 
     def quit_all(self):
         self.quitting = True
-        talked = self.calls.stop()
+        talked = any([part.stop() for part in self.talks])
         self.recorder.cancel()
         self.player.stop()
         if self.window is not None:
@@ -397,8 +414,8 @@ class App(Gtk.Application):
             close()
             return
         # Others should not see you online until Telegram notices that you
-        # are gone, and who talks with you hears that you hang up: that is
-        # told first, and has a moment to go out.
+        # are gone, and whom you talk with should hear that you hang up:
+        # that is told first, and has a moment to go out.
         if self.account.online:
             self.account.tell_online(False)
         if self.window is not None:
