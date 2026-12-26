@@ -94,7 +94,7 @@ CHAT = [
     ("ctrl+d", "discard", "throw the recording away"),
     ("ctrl+p", "pause_recording", "pause the recording, and go on"),
     ("ctrl+o", "send_file", "send a file, a photo, a video or music"),
-    ("alt+shift+a", "attach", "everything you can send: photos, files, a poll, a place, a contact"),
+    ("alt+shift+a", "attach", "what else you can send: photos, music, a poll, a place, a contact"),
     ("ctrl+shift+e", "emoji", "emoji"),
     ("ctrl+shift+s", "stickers", "stickers"),
     ("ctrl+shift+g", "gifs", "GIFs"),

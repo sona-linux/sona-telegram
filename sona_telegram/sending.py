@@ -12,17 +12,16 @@ RECENT_EMOJI = 24
 
 
 class Sending:
-    """Attach, and the emoji button (a part of window.Window)."""
+    """Attach file, More to send, and the emoji button (a part of window.Window)."""
 
-    # ----- the menu of Attach -----
+    # ----- the menu of More to send -----
     def attach_entries(self):
         m, chat_id = self.model, self.current_chat
         premium = bool(m.options.get("is_premium"))
         secret = m.is_secret(chat_id)
         # Two people have no polls: only you alone, or you and a bot.
         polls = not m.is_private(chat_id) or not secret and (m.is_bot(chat_id) or m.user_of(chat_id) == m.me)
-        return [("Photo or video...", self.send_photo), ("File...", self.key_send_file, keys.shortcut("send_file")),
-                ("Music...", self.send_music), None,
+        return [("Photo or video...", self.send_photo), ("Music...", self.send_music), None,
                 polls and ("Poll...", self.make_poll),
                 premium and not secret and ("Checklist...", self.make_checklist),
                 ("Contact...", self.send_contact), ("Place...", self.send_place),

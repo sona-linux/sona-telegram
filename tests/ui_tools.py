@@ -57,7 +57,7 @@ def adding(r):
     r.expect("SAY Added.", "said")
     r.to_chat("Sona News, channel")
     r.key("Return")
-    r.expect("FOCUS list|Messages in Sona News", "a channel")
+    r.expect("FOCUS list|Sona News", "a channel")
     r.expect("FOCUS list item|", "with its messages")
     r.options("Add members...")
     r.expect("FOCUS list item|", "who comes in")
@@ -112,7 +112,7 @@ def bars(r):
     r.key("ctrl+9")
     r.expect("FOCUS list item|Dave Stranger", "a stranger, in the archive")
     r.key("Return")
-    r.expect("FOCUS list|Messages in Dave Stranger", "their chat")
+    r.expect("FOCUS list|Dave Stranger", "their chat")
     r.expect("FOCUS list item|", "with a message")
     r.tab_to("button|Hide this", back=True)
     r.key("space")
@@ -141,7 +141,7 @@ def info(r):
     r.expect("TITLE Groups you share with Alice Example", "a page")
     r.expect("FOCUS list item|Book Club", "with a list of them")
     r.key("Return")
-    r.expect("FOCUS list|Messages in Book Club", "Enter opens one")
+    r.expect("FOCUS list|Book Club", "Enter opens one")
 
 
 def contact(r):
@@ -171,7 +171,7 @@ def secret(r):
     """A secret chat ends when it is deleted."""
     r.to_chat("Alice Example")
     r.key("Return")
-    r.expect("FOCUS list|Messages in Alice Example", "Alice")
+    r.expect("FOCUS list|Alice Example", "Alice")
     r.expect("FOCUS list item|", "her messages")
     r.options("Secret chat")
     r.requested("createNewSecretChat", lambda q: q["user_id"] == ALICE, "a secret chat")
@@ -196,7 +196,7 @@ def secret(r):
     r.expect("SAY Deleted.", "said")
     r.to_chat("Alice Example")
     r.key("Return")
-    r.expect("FOCUS list|Messages in Alice Example", "Alice again")
+    r.expect("FOCUS list|Alice Example", "Alice again")
     r.expect("FOCUS list item|", "her messages")
     r.options("Secret chat")
     r.expect("FOCUS text|Message", "another secret chat")
@@ -231,7 +231,7 @@ def topics(r):
     r.expect("FOCUS list item|", "the keyboard is in the list")
     r.tab_to("button|All messages of the group")
     r.key("space")
-    r.expect("FOCUS list|Messages in Sona Users", "all messages")
+    r.expect("FOCUS list|Sona Users", "all messages")
     r.expect("FOCUS list item|", "as one chat")
     r.options("Show as one chat")
     r.requested("toggleChatViewAsTopics", lambda q: q["chat_id"] == USERS and not q["view_as_topics"],

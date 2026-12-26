@@ -30,7 +30,7 @@ def top(r):
     """Home, and the number of the first message that is loaded. The first
     row can be the line of a day, and a few messages have no number."""
     r.key("Home")
-    steps = 0 if "Received" in r.last_focus() else -1
+    steps = 0 if re.search(r"\d [AP]M", r.last_focus()) else -1
     while not number(r) and steps < 9:
         r.key("Down")
         steps += 1
@@ -124,7 +124,7 @@ def gone_messages(r):
     r.key("alt+2")
     r.expect("Like in the club", "at it", kind="FOCUS")
     r.key("Left", "Left")
-    r.expect("FOCUS list|Messages in Book Club", "Left twice opens that chat")
+    r.expect("FOCUS list|Book Club", "Left twice opens that chat")
     r.expect("FOCUS list item|", "at the message")
     r.new(CLUB, 1102, "Well said", ALICE, reply_to={
         "@type": "messageReplyToMessage", "chat_id": 0, "message_id": 0, "content": world.plain("Far away words"),
@@ -236,15 +236,15 @@ def back_and_forward(r):
         r.key("alt+Left")
         r.expect("PAGE chat", "Alt+Left: back to the chat")
     r.key("alt+Left")
-    r.expect("FOCUS list|Messages in Alice Example", "and to the chat before it")
+    r.expect("FOCUS list|Alice Example", "and to the chat before it")
     r.key("alt+Right")
-    r.expect("FOCUS list|Messages in Book Club", "Alt+Right: forward again")
+    r.expect("FOCUS list|Book Club", "Alt+Right: forward again")
     r.key("alt+Right")
     r.expect("SAY There is nothing to go forward to.", "the last one")
     r.key("Escape")
     r.expect("PAGE none", "closed")
     r.key("alt+Right")
-    r.expect("FOCUS list|Messages in Book Club", "Alt+Right opens it again")
+    r.expect("FOCUS list|Book Club", "Alt+Right opens it again")
     r.key("alt+6")
     r.expect("SAY This chat has no topics.", "Alt+6 in a chat without topics")
     r.key("ctrl+d")
@@ -344,7 +344,7 @@ def mouse(r):
     if "Sona Users" in clicked:
         r.expect("SAY Topics of Sona Users", "the left button opens it")
     else:
-        r.expect("FOCUS list|Messages in ", "the left button opens it")
+        r.expect("FOCUS list|", "the left button opens it")
 
 
 def run(r):

@@ -79,8 +79,10 @@ class Writing:
         box.pack_start(self.suggest_label, False, False, 0)
 
         self.write_row = Gtk.Box(spacing=6)
-        self.attach_button = icon_button("mail-attachment-symbolic", "Attach", self.key_attach,
-                                         keys.shortcut("attach"), "Photos, files, a poll, a place, a contact.")
+        self.file_button = icon_button("mail-attachment-symbolic", "Attach file", self.key_send_file,
+                                       keys.shortcut("send_file"))
+        self.attach_button = icon_button("list-add-symbolic", "More to send", self.key_attach,
+                                         keys.shortcut("attach"))
         self.composer = Gtk.TextView()
         self.composer.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
         self.composer.set_accepts_tab(False)
@@ -101,10 +103,9 @@ class Writing:
         self.send_button = button("Send", self.key_send, "Enter, in the message box")
         self.send_button.set_no_show_all(True)
         self.record_button = button("Record a voice message", self.key_record, keys.shortcut("record"))
-        self.send_options_button = icon_button("pan-down-symbolic", "Send options", self.send_options,
-                                               about="Without a sound, later, or when they are online.")
-        for w in (self.attach_button, sc, self.emoji_button, self.send_button, self.record_button,
-                  self.send_options_button):
+        self.send_options_button = icon_button("pan-down-symbolic", "Send options", self.send_options)
+        for w in (sc, self.file_button, self.emoji_button, self.send_button, self.record_button,
+                  self.attach_button, self.send_options_button):
             self.write_row.pack_start(w, w is sc, w is sc, 0)
             if w is not sc:
                 w.set_valign(Gtk.Align.CENTER)

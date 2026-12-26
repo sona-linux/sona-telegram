@@ -200,7 +200,7 @@ def buttons(r):
     r.choose("Pin", key="")
     r.expect("SAY Pinned.", "More: the menu of the chat")
     r.press("Open")
-    r.expect("FOCUS list|Messages in Alice Example", "Open the chat")
+    r.expect("FOCUS list|Alice Example", "Open the chat")
     r.expect("FOCUS list item|", "it opens")
     r.key("ctrl+i")
     r.expect("PAGE info", "its info again")
@@ -402,7 +402,7 @@ def contacts(r):
     r.expect("FOCUS text|", "or a link")
     r.type("https://t.me/sonanews")
     r.key("Return")
-    r.expect("FOCUS list|Messages in Sona News", "a link works there too")
+    r.expect("FOCUS list|Sona News", "a link works there too")
 
 
 def bars(r):

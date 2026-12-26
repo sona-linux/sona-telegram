@@ -142,8 +142,9 @@ On the left, from the top: the main menu button, the Search box, New
 message, the chat folders, your chats, and Chats and Settings at the
 bottom. On the right: the open chat, with its name (Enter there opens
 its info), its buttons, the pinned message, the messages, and below them
-Attach, the message box, Emoji, and Send or Record. When the window is
-narrow, one side is shown at a time.
+the message box, Attach file, Emoji, Send or Record, and More to send
+(polls, places, contacts and such). When the window is narrow, one side is
+shown at a time.
 
 Tab goes through these in that order. A list, a row of buttons and a row
 of tabs is one stop each; the arrow keys go through it.

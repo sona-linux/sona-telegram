@@ -35,7 +35,7 @@ def begin(r):
     missing = [w for w in ONLY_ELSEWHERE if w not in there]
     if missing:
         driver.fail("a message in another chat has no %s, but %s" % (missing, there))
-    r.tab_to("button|More options", back=True)
+    r.tab_to("button|Actions menu", back=True)
     r.choose("Secret chat", key="space")
     r.requested("createNewSecretChat", lambda q: q["user_id"] == ALICE, "a secret chat")
     r.expect("FOCUS text|Message", "ready to write")
