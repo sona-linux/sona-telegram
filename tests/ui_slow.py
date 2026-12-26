@@ -28,8 +28,9 @@ def number(r):
 
 def top(r):
     """Home, and the number of the first message that is loaded. The first
-    row can be the line of a day, and a few messages have no number."""
-    r.key("Home")
+    row can be the line of a day, and a few messages have no number. Home
+    twice: on a busy computer the first one can still be on its way."""
+    r.key("Home", "Home")
     steps = 0 if "Received" in r.last_focus() else -1
     while not number(r) and steps < 9:
         r.key("Down")
@@ -56,6 +57,7 @@ def older_and_newer(r):
     r.wait_for(lambda: number(r) == 1, "the first day of the chat")
     r.slow("getChatHistory")
     r.key("End")
+    r.wait_for(lambda: number(r) > 1, "End: the last one that is there")
     last = number(r)
     r.key("Down")
     r.never("Talk number %d." % (last + 1), 0.5)
