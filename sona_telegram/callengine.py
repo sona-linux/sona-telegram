@@ -3,9 +3,10 @@
 
 GStreamer does the work: webrtcbin finds the way to the other side, encrypts
 the sound and sends it, and webrtcdsp takes out the echo and the noise. What
-the two programs have to tell each other first is in callsetup.py, and how
-that is sealed in callkeys.py. There is no window here, and no Telegram:
-send() gets what is to go to the other side, take() what came from it.
+the two programs have to tell each other first is in callsetup.py, how that
+is sealed in callkeys.py, and the way through Telegram's relays in
+callrelay.py. There is no window here, and no Telegram: send() gets what is
+to go to the other side, take() what came from it.
 
     engine = Engine(key, outgoing, send, changed)
     engine.start()
@@ -21,11 +22,12 @@ stand-ins for the microphone and the speaker, in GStreamer's words.
 
 import os
 import sys
+import time
 from urllib.parse import quote
 
 from gi.repository import GLib
 
-from . import callkeys, callsetup
+from . import callkeys, callrelay, callsetup
 
 try:
     import gi
@@ -40,6 +42,8 @@ except (ImportError, ValueError):
 NEEDED = ("webrtcbin", "nicesrc", "nicesink", "dtlsenc", "dtlsdec", "srtpenc", "srtpdec", "opusenc", "opusdec",
           "rtpopuspay", "rtpopusdepay")
 SOUND = "audio/x-raw,format=S16LE,layout=interleaved,rate=48000,channels=1"
+# So many seconds without a way to the other side, and the call is lost.
+PATIENCE = 25
 
 
 def missing():
@@ -55,37 +59,68 @@ def log(*words):
 
 
 class Engine:
-    def __init__(self, key, outgoing, send, changed, servers=(), p2p=True, microphone="", speaker=""):
-        self.secrets = callkeys.Secrets(key, outgoing)
+    """key, outgoing, servers, p2p and settings are what TDLib's
+    callStateReady and call say. Without p2p, the other side does not get to
+    know this computer's address, and everything goes through a relay."""
+
+    def __init__(self, key, outgoing, send, changed, servers=(), p2p=True, settings=None, microphone="", speaker=""):
+        self.post = callkeys.Post(key, outgoing)
         self.outgoing, self.send_out, self.changed = outgoing, send, changed
         self.servers, self.p2p = servers, p2p
+        # Telegram can want both sides to use fixed numbers at its relays.
+        self.fixed = (1, 2) if outgoing else (2, 1)
+        if not (settings or {}).get("network_standalone_reflectors"):
+            self.fixed = (0, 0)
+        self.relays = callrelay.Relays(servers, self.at_relay, self.fixed[0])
         self.microphone, self.speaker = microphone, speaker
         self.agreement = callsetup.Agreement(outgoing, self.tell)
         self.pipe = self.rtc = self.channel = None
         self.waiting = None             # until webrtcbin wants to begin
+        self.introduced = False         # our InitialSetup was sent
+        self.held = []                  # messages that wait for that
         self.places = []                # the parts of our description
         self.theirs = None              # their InitialSetup
         self.described = False          # webrtcbin knows the other side
         self.early = []                 # addresses that came before that
+        self.outside = []               # and places at relays, before the doors can open
+        self.second = None              # where webrtcbin listens by IPv6
         self.found = []                 # ours that wait to be sent
         self.muted = False
         self.probe = "heard%d" % id(self)
         self.state = ""
         self.stopped = False
-        self.watch = None
+        self.watch = self.clock = None
+        self.alone_since = 0.0          # without a way to the other side
 
     # ----- words between the two programs -----
     def tell(self, message):
+        """To the other side. InitialSetup goes first."""
+        if message["@type"] == "InitialSetup":
+            self.introduced = True
+        elif not self.introduced:
+            self.held.append(message)
+            return
         log("->", message)
-        self.send_out(self.secrets.seal(callsetup.pack(message)))
+        self.send_out(self.post.seal(callsetup.pack(message)))
+        if message["@type"] == "InitialSetup":
+            held, self.held = self.held, []
+            for m in held:
+                self.tell(m)
 
     def take(self, sealed):
         """What came from the other side, through Telegram."""
-        data = self.secrets.open(sealed)
-        message = callsetup.unpack(data) if data is not None else None
-        log("<-", message)
-        if message is None or self.stopped:
+        if self.stopped:
             return
+        for words in self.post.open(sealed):
+            message = callsetup.unpack(words)
+            log("<-", message)
+            if message is not None:
+                self.heed(message)
+        packet = self.post.confirm()
+        if packet:
+            self.send_out(packet)
+
+    def heed(self, message):
         what = message["@type"]
         if what == "InitialSetup":
             self.meet(callsetup.Parts.told(message))
@@ -125,8 +160,6 @@ class Engine:
         rtc = self.rtc = Gst.ElementFactory.make("webrtcbin", "rtc")
         rtc.set_property("bundle-policy", GstWebRTC.WebRTCBundlePolicy.MAX_BUNDLE)
         rtc.set_property("latency", 80)
-        if not self.p2p:
-            rtc.set_property("ice-transport-policy", GstWebRTC.WebRTCICETransportPolicy.RELAY)
         self.pipe.add(rtc)
         self.add_servers()
         rtc.connect("on-ice-candidate", lambda _r, _line, words: self.soon(self.mine, words))
@@ -140,6 +173,9 @@ class Engine:
             self.use_channel(rtc.emit("create-data-channel", "data", None))
             self.waiting = rtc.connect("on-negotiation-needed", lambda _r: self.soon(self.offer))
         self.now("connecting")
+        self.alone_since = time.monotonic()
+        self.clock = GLib.timeout_add_seconds(1, self.tick)
+        self.relays.start()
         if self.pipe.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
             self.say("sound", "The microphone could not be opened.")
         if self.theirs is not None and not self.outgoing:
@@ -154,7 +190,7 @@ class Engine:
                 if not host:
                     continue
                 place = "%s:%d" % ("[%s]" % host if ":" in host else host, s.get("port") or 0)
-                if kind.get("supports_stun") and not self.rtc.get_property("stun-server"):
+                if kind.get("supports_stun") and self.p2p and not self.rtc.get_property("stun-server"):
                     self.rtc.set_property("stun-server", "stun://" + place)
                 if kind.get("supports_turn"):
                     who = "%s:%s" % (quote(kind.get("username") or "", safe=""), quote(kind.get("password") or "", safe=""))
@@ -250,6 +286,7 @@ class Engine:
         words = ours.sdp.as_text()
         self.places = callsetup.sections(words)
         self.tell(callsetup.Parts.ours(words, "actpass").message())
+        self.agreement.ask()
         if self.theirs is not None:
             self.describe()
 
@@ -269,7 +306,6 @@ class Engine:
         words = callsetup.description(self.theirs, self.places)
         self.remote("answer", words, lambda _r: None)
         self.known()
-        self.agreement.ask()
 
     def answer(self):
         """They called: they are the offer."""
@@ -304,17 +340,58 @@ class Engine:
             self.add(c)
 
     def add(self, candidate):
+        """An address of theirs."""
         if not self.described:
             self.early.append(candidate)
-        elif candidate.protocol == "udp" and not candidate.host.endswith(".reflector"):
+        elif candidate.protocol != "udp":
+            return
+        elif candidate.host.endswith(".reflector"):
+            if self.relays.home is None:
+                self.outside.append(candidate)
+            for host, port in self.relays.meet(candidate.host, candidate.port):
+                self.rtc.emit("add-ice-candidate", 0, candidate.at(host, port))
+        elif self.p2p or candidate.kind == "relay":
             self.rtc.emit("add-ice-candidate", 0, candidate.line)
 
+    def at_relay(self, relay):
+        """We have a place at one of Telegram's relays. On its thread."""
+        self.soon(self.found_relay, relay)
+
+    def found_relay(self, relay):
+        self.told_mine(callsetup.Candidate.relay(relay.name, relay.port, relay.tcp))
+        if self.fixed[1]:
+            name = "reflector-%d-%d.reflector" % (relay.server, self.fixed[1])
+            self.add(callsetup.Candidate(callsetup.Candidate.relay(name, relay.port, relay.tcp)))
+
     def mine(self, words):
-        """An address of ours; those that come together are sent together."""
-        if words:
-            if not self.found:
-                GLib.timeout_add(30, self.send_found)
-            self.found.append(words[2:] if words.startswith("a=") else words)
+        """An address of ours, from webrtcbin. After the last one it says
+        nothing, once."""
+        if not words:
+            self.settle(self.second)
+            return
+        ours = callsetup.Candidate(words)
+        if not ours.good or ours.protocol != "udp":
+            return
+        if ours.kind == "host" and "." in ours.host:
+            self.settle((ours.host, ours.port))
+        elif ours.kind == "host" and not ours.host.lower().startswith("fe80"):
+            self.second = self.second or (ours.host, ours.port)
+        if self.p2p or ours.kind == "relay":
+            self.told_mine(ours.line)
+
+    def settle(self, home):
+        """Now the doors to the relays can open."""
+        if home and self.relays.home is None:
+            self.relays.home = home
+            outside, self.outside = self.outside, []
+            for c in outside:
+                self.add(c)
+
+    def told_mine(self, line):
+        """Those that come together are sent together."""
+        if not self.found:
+            GLib.timeout_add(30, self.send_found)
+        self.found.append(line)
 
     def send_found(self):
         if not self.stopped and self.found:
@@ -357,11 +434,20 @@ class Engine:
         now = self.rtc.get_property("connection-state")
         log("state", now)
         if now == states.CONNECTED:
+            self.alone_since = 0.0
             self.now("connected")
-        elif now == states.DISCONNECTED:
+        elif now in (states.DISCONNECTED, states.FAILED, states.CLOSED) and not self.alone_since:
+            self.alone_since = time.monotonic()
             self.now("trouble")
-        elif now == states.FAILED:
+
+    def tick(self):
+        """Once a second."""
+        packet = self.post.again()
+        if packet:
+            self.send_out(packet)
+        if self.alone_since and time.monotonic() - self.alone_since > PATIENCE:
             self.now("lost")
+        return True
 
     def now(self, state):
         if state != self.state:
@@ -372,6 +458,9 @@ class Engine:
         if self.stopped:
             return
         self.stopped = True
+        self.relays.stop()
+        if self.clock:
+            GLib.source_remove(self.clock)
         if self.pipe is not None:
             self.pipe.set_state(Gst.State.NULL)
             bus = self.pipe.get_bus()

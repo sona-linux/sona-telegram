@@ -214,9 +214,23 @@ class Candidate:
         self.good = (len(words) >= 8 and words[0].startswith("candidate:") and words[6] == "typ"
                      and len(self.line) < 1000 and self.line.isprintable())
         self.protocol = words[2].lower() if self.good else ""
+        self.priority = number(words[3], (1 << 31) - 1) if self.good else 0
         self.host = words[4] if self.good else ""
         self.port = number(words[5], 65535) if self.good else 0
         self.kind = words[7] if self.good else ""
+
+    def at(self, host, port):
+        """The same, as if it were here."""
+        return "candidate:%d 1 udp %d %s %d typ %s raddr 0.0.0.0 rport 0" % (
+            port, self.priority or 1, host, port, self.kind)
+
+    @staticmethod
+    def relay(host, port, tcp):
+        """A line for a place at a relay. It comes last of all ways, and by
+        TCP after those by UDP."""
+        priority = ((1 if tcp else 2) << 24) + (random.randrange(1 << 15) << 8) + 255
+        return "candidate:%d 1 udp %d %s %d typ relay raddr 0.0.0.0 rport 0" % (
+            random.randrange(1 << 31), priority, host, port)
 
 
 def told_candidates(message):

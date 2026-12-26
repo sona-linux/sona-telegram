@@ -7,11 +7,15 @@ understand. Telegram passes them on and can't read them: both sides know the
 call's key (TDLib gives it, updateCall with callStateReady), and Telegram
 does not.
 
-Each message is packed like this, as Telegram's own programs do it: a number
-that counts up, and the message, encrypted with AES-256 in counter mode. The
-key for that comes from the call's key and from a fingerprint of what is in
-it, which goes in front. Who calls and who is called use different parts of
-the call's key.
+There are two layers here, as Telegram's own programs do it (their versions
+8.0.0 and 9.0.0 of a call):
+
+  Secrets   seals a packet, with AES-256 in counter mode. The key for that
+            comes from the call's key and from a fingerprint of what is in
+            the packet, which goes in front. Who calls and who is called use
+            different parts of the call's key.
+  Post      what is in a packet: one or more messages, and "I got that one"
+            for those that came. What nobody confirmed is sent again.
 
 Python has no AES of its own. These messages are few and short, so a plain
 one is quick enough (sound is encrypted by GStreamer, not here).
@@ -19,6 +23,7 @@ one is quick enough (sound is encrypted by GStreamer, not here).
 
 import hashlib
 import hmac
+import time
 
 
 def _tables():
@@ -103,8 +108,18 @@ class Aes:
         return bytes(out)
 
 
+# In front of each message is a number that counts up. Its two highest bits
+# are apart: "this one is alone in its packet", which we don't need, and
+# "please confirm".
+CONFIRM = 1 << 30
+COUNT = CONFIRM - 1
+# After it, what the message is.
+MESSAGE, NOTHING, CONFIRMED = 127, 254, 255
+
+
 class Secrets:
-    """One call's messages: sealed for the other side, and opened from it."""
+    """One call's packets: sealed for the other side, and opened from it.
+    The first four bytes of each are the number that counts up."""
 
     REMEMBERED = 64     # how far back a number may be that comes late
 
@@ -113,7 +128,6 @@ class Secrets:
             raise ValueError("a call's key has 256 bytes, not %d" % len(key))
         self.key = bytes(key)
         self.mine, self.theirs = (128, 136) if outgoing else (136, 128)
-        self.sent = 0
         self.seen = set()
 
     def _cipher(self, fingerprint, x):
@@ -124,27 +138,115 @@ class Secrets:
     def _fingerprint(self, plain, x):
         return hashlib.sha256(self.key[88 + x:120 + x] + plain).digest()[8:24]
 
-    def seal(self, words):
-        self.sent += 1
-        plain = self.sent.to_bytes(4, "big") + words
+    def seal(self, plain):
         fingerprint = self._fingerprint(plain, self.mine)
         cipher, start = self._cipher(fingerprint, self.mine)
         return fingerprint + cipher.counter(start, plain)
 
     def open(self, packet):
-        """What the other side said; None for what is not from it, was
+        """What the other side sealed; None for what is not from it, was
         changed on the way, or came before."""
-        if len(packet) < 21:
+        if not 21 <= len(packet) <= 1 << 17:
             return None
         fingerprint = bytes(packet[:16])
         cipher, start = self._cipher(fingerprint, self.theirs)
         plain = cipher.counter(start, bytes(packet[16:]))
         if not hmac.compare_digest(fingerprint, self._fingerprint(plain, self.theirs)):
             return None
-        number = int.from_bytes(plain[:4], "big")
+        number = int.from_bytes(plain[:4], "big") & COUNT
         newest = max(self.seen, default=0)
         if number in self.seen or number <= newest - self.REMEMBERED:
             return None
         self.seen.add(number)
         self.seen = {n for n in self.seen if n > max(newest, number) - self.REMEMBERED}
-        return plain[4:]
+        return plain
+
+
+class Post:
+    """Messages that arrive, each once and in their order, though Telegram
+    may lose a packet or turn two around: the other side confirms every
+    message, and as long as one is not confirmed, it goes along with every
+    new one, and by itself after a while."""
+
+    LONGEST = 16 * 1024 - 16    # what fits into a packet
+    AGAIN = 2.0                 # so many seconds to wait for a confirmation
+
+    def __init__(self, key, outgoing, now=time.monotonic):
+        self.secrets, self.now = Secrets(key, outgoing), now
+        self.count = 0
+        self.waiting = []       # ours, not confirmed: [number, bytes]
+        self.sent = 0.0         # when they went out last
+        self.owed = []          # numbers of theirs that we have to confirm
+        self.had = set()        # what came already
+        self.new = False        # there was something new in the last packet
+
+    def seal(self, words):
+        """One more message for the other side: the packet to send."""
+        self.count += 1
+        number = self.count | CONFIRM
+        piece = b"%s%c%s%s" % (number.to_bytes(4, "big"), MESSAGE, len(words).to_bytes(4, "big"), words)
+        self.waiting.append((number, piece))
+        if len(self.waiting) > 1:
+            return self._packet(self.waiting)
+        self.sent = self.now()
+        return self.secrets.seal(piece + self._confirmations(len(piece)))
+
+    def _confirmations(self, used):
+        fits = (self.LONGEST - used) // 5
+        now, self.owed = self.owed[:fits], self.owed[fits:]
+        return b"".join(b"%s%c" % (n.to_bytes(4, "big"), CONFIRMED) for n in now)
+
+    def _packet(self, pieces):
+        """Confirmations, and these of our messages again."""
+        self.count += 1
+        plain = b"%s%c" % (self.count.to_bytes(4, "big"), NOTHING)
+        plain += self._confirmations(len(plain))
+        for _number, piece in pieces:
+            if len(plain) + len(piece) > self.LONGEST:
+                break
+            plain += piece
+            self.sent = self.now()
+        return self.secrets.seal(plain)
+
+    def open(self, packet):
+        """The messages of the other side in it that are new, in order."""
+        plain = self.secrets.open(packet)
+        out, at, first = [], 0, True
+        while plain is not None and len(plain) - at >= 5:
+            number, kind = int.from_bytes(plain[at:at + 4], "big"), plain[at + 4]
+            at += 5
+            if kind == CONFIRMED and not first:
+                self.waiting = [w for w in self.waiting if w[0] != number]
+            elif kind == MESSAGE:
+                start = at + 4
+                at = start + int.from_bytes(plain[at:start], "big")
+                if start > len(plain) or at > len(plain):
+                    break
+                if number & CONFIRM and number not in self.owed:
+                    self.owed.append(number)
+                if number & COUNT not in self.had:
+                    self.had.add(number & COUNT)
+                    out.append(plain[start:at])
+            elif kind != NOTHING or not first:
+                break
+            first = False
+        self.new = bool(out)
+        return out
+
+    def confirm(self):
+        """After open(): a packet that says at once that something new came;
+        None when nothing did."""
+        if not self.new or not self.owed:
+            return None
+        self.new = False
+        return self._packet(self._late())
+
+    def _late(self):
+        return self.waiting if self.now() - self.sent >= self.AGAIN else []
+
+    def again(self):
+        """To be asked every second or so: a packet with what nobody
+        confirmed in time, or with confirmations that are still owed. None
+        when there is nothing to say."""
+        late = self._late()
+        return self._packet(late) if late or self.owed else None
