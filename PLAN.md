@@ -83,15 +83,17 @@ the window: these open in the browser or need Telegram's own app.
   and heard with Orca on the desktop of Fedora 45. It does not update by
   itself yet: that needs a place for the packages on sonalinux.com
   (packaging/fedora/publish.sh is ready for it).
-- Steps 2 to 5: written, in version 2.0.0, except several accounts. All that
-  the window does was compared with the source of TDLib 1.8.72: what counts as
-  read, which messages you are told of, topics, comments, deleting. The
-  stand-in in tests/ behaves like it, and tests/test_model.py has the rules.
+- Steps 2 to 5: written, in version 2.0.0. All that the window does was
+  compared with the source of TDLib 1.8.72: what counts as read, which
+  messages you are told of, topics, comments, deleting. The stand-in in tests/
+  behaves like it, and tests/test_model.py has the rules.
+  Several accounts came with version 2.2.0: one TDLib for all of them, an
+  Account (account.py) for each, and the window shows one.
 - Step 6: stories are there with version 2.1.0. Left out of them: posting
   videos, Premium's stealth mode, albums of stories, live streams, and
   posting somebody else's story again. Calls are not started: they need
   tgcalls or ntgcalls beside TDLib.
 - From Unigram, and not here: recording video messages, drawing on photos,
-  making stickers, themes and other looks, QR code login, calls, several
-  accounts, video chats, gifts and paid things, mini apps, topics of a
-  bot's chat, business tools.
+  making stickers, themes and other looks, QR code login, calls, video
+  chats, gifts and paid things, mini apps, topics of a bot's chat, business
+  tools.

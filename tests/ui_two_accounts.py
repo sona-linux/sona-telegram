@@ -17,6 +17,7 @@ import driver  # noqa: E402
 from driver import fail  # noqa: E402
 from standin_world import ALICE, BOB  # noqa: E402
 from ui_accounts import FIRST, WORK, of, online, settings  # noqa: E402
+from ui_lock import setting  # noqa: E402
 
 
 def to(r, title):
@@ -172,6 +173,36 @@ def again(r):
     r.on("list item|", "shows the account that it showed last")
 
 
+def locked(r):
+    """One passcode is for all of them."""
+    to(r, WORK)
+    setting(r)
+    r.key("ctrl+l")
+    r.title = "Sona Telegram"
+    r.on("password text|Passcode", "locked, and the title does not say whose chats there are")
+    r.key("ctrl+shift+1")
+    r.on("password text|Passcode", "no way round it to another account")
+    r.new(ALICE, 1721, "Private words")
+    r.expect("SAY A new message on Telegram.", "a new message: only that there is one, not of which account")
+    r.key("ctrl+a")
+    r.type("2468")
+    r.key("Return")
+    r.expect("PAGE main", "unlocked")
+    r.title = WORK
+    r.on("", "the same account, and its name in the title again")
+    r.key("ctrl+l")
+    r.title = "Sona Telegram"
+    r.expect("PAGE locked", "locked again")
+    r.tab_to("button|I forgot the passcode...")
+    r.key("space")
+    r.expect("ASK Log out of all your accounts on this computer?", "without the passcode: only logging out of all")
+    r.sure("Log out")
+    r.requested("logOut", of(1), "the first")
+    r.requested("logOut", of(2), "and the second")
+    r.expect("FOCUS text|Phone number", "the login page")
+    r.wait_for(lambda: not settings(r).get("passcode"), "with no passcode")
+
+
 def run(r):
     r.setup()
     r.was_logged_in()
@@ -182,7 +213,7 @@ def run(r):
     r.expect("PAGE main", "logged in: the chats of the first account")
     r.on("list item|", "a chat has the keyboard, and the title says whose chats they are")
     time.sleep(0.8)
-    driver.through(r, going, apart, files, notices, again)
+    driver.through(r, going, apart, files, notices, again, locked)
 
 
 if __name__ == "__main__":

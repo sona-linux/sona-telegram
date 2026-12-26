@@ -206,8 +206,8 @@ class Account:
     # ----- notices -----
     def tell(self, text):
         """Says something, and of which account it is when that is not the
-        one you look at."""
-        if not self.shown() and len(self.app.accounts) > 1:
+        one you look at (and nobody else may be listening)."""
+        if not self.shown() and len(self.app.accounts) > 1 and not self.app.closed_to_others():
             text = "For %s. %s" % (self.name(), text)
         self.app.tell(text)
 

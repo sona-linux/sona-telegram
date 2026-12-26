@@ -39,6 +39,15 @@
     <content_attribute id="social-audio">intense</content_attribute>
   </content_rating>
   <releases>
+    <release version="2.2.0" date="2026-12-26">
+      <description>
+        <p>
+          Several accounts: Add an account, in the main menu, logs in to one
+          more. The main menu, or Control and Shift with its number, goes from
+          one to the other, and new messages of all of them are told.
+        </p>
+      </description>
+    </release>
     <release version="2.1.0" date="2026-12-26">
       <description>
         <p>
