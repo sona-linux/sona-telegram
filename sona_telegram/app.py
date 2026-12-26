@@ -276,11 +276,16 @@ class App(Gtk.Application):
         self.accounts.remove(account)
         account.client.stop()
         config.remove_account(account.number)
-        if account is self.account:
+        now = self.account
+        if account is now:
             self.show_account(account.before if account.before in self.accounts
                               else self.accounts[min(at, len(self.accounts) - 1)])
-        elif self.window is not None:
-            self.window.accounts_changed()
+            return
+        if now.adding and now.before is account:
+            # What Escape on the login page goes back to.
+            now.before = next(iter(self.others()), None)
+            now.adding = now.before is not None
+        self.names_changed()
 
     def show_account(self, account):
         """The window shows this one from now on."""

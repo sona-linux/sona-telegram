@@ -406,8 +406,9 @@ class Settings:
         return self.values[key]
 
     def __setitem__(self, key, value):
-        self.values[key] = value
-        self.save()
+        if value != self.values[key]:
+            self.values[key] = value
+            self.save()
 
     def save(self):
         write_json(self.path, self.values)

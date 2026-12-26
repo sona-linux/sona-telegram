@@ -132,10 +132,7 @@ class Login:
         self.resend_button.set_visible(step == "code")
         self.forgot_button.set_visible(step == "password")
         self.other_number.set_visible(step in ("code", "password", "recovery", "email", "email_code"))
-        adding = self.app.account.adding
-        self.login_back.set_visible(adding)
-        if adding:
-            self.login_back.set_label("_Back to " + self.app.account.before.name().replace("_", "__"))
+        self.show_back()
         self.login_info.set_text(info)
         self.login_error.set_text("")
         entry = self.login_rows[step][1]
@@ -145,6 +142,14 @@ class Login:
         notices.test_log("INFO", hint)
         self.next_button.grab_default()
         entry.grab_focus()
+
+    def show_back(self):
+        """The way back to the account that you have, when this is for one
+        more."""
+        account = self.app.account
+        self.login_back.set_visible(account.adding)
+        if account.adding:
+            self.login_back.set_label("_Back to " + account.before.name().replace("_", "__"))
 
     def login_clear(self):
         """What was typed goes, and nothing is waited for any more."""

@@ -90,8 +90,16 @@ def the_same(r):
 
 
 def log_in(r):
+    proxy = {"@type": "proxy", "server": "proxy.example", "port": 443, "type": {
+        "@type": "proxyTypeMtproto", "secret": "0123456789abcdef0123456789abcdef"}}
+    r.world_is("proxies", [{"@type": "addedProxy", "id": n, "last_used_date": 0, "is_enabled": n == 2, "comment": "",
+                            "proxy": dict(proxy, server="proxy%d.example" % n)} for n in (1, 2)])
     r.choose("Add an account...", key="F10")
     r.expect("FOCUS text|Phone number", "a third time")
+    r.requested("addProxy", of(2, lambda q: q["enable"] and q["proxy"]["server"] == "proxy2.example"),
+                "it goes to Telegram through the same proxy")
+    if len(r.asked("addProxy")) != 1:
+        fail("proxies that are not used were taken along")
     number_typed(r, 2)
     r.type("12345")
     r.key("Return")

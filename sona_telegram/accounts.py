@@ -98,6 +98,7 @@ class Accounts:
         """One has more new messages, or fewer, or another name, or is
         gone."""
         self.update_title()
+        self.show_back()
         lst = self.account_list
         if lst is None or not lst.get_mapped():
             return

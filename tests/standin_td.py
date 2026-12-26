@@ -62,7 +62,7 @@ from standin_world import API_ID, CODE, ME, PASSWORD, PHONE, RECOVERY  # noqa: E
 READY = "authorizationStateReady"
 SCHEMA = tl.read()
 # What may be asked before you are logged in.
-BEFORE = ("getOption", "setTdlibParameters", "logOut", "close", "destroy", "setOption")
+BEFORE = ("getOption", "setTdlibParameters", "logOut", "close", "destroy", "setOption", "addProxy")
 
 
 class TdError(Exception):

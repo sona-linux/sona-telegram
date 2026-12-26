@@ -112,6 +112,8 @@ class Account:
             def answer(result):
                 if result.get("@type") == "error" and self.window():
                     self.window().wait(wording.error_words(result), speak=True)
+                elif self.adding:
+                    self.same_way()
             self.client.request(self.parameters(), answer)
         elif kind == READY:
             self.loaded = set()
@@ -126,6 +128,16 @@ class Account:
                 GLib.source_remove(self.away_timer)
             self.forget()
             self.app.closed(self)
+
+    def same_way(self):
+        """One more account goes to Telegram the way that the one before it
+        does: where Telegram is blocked, through its proxy."""
+        def got(result):
+            for one in result.get("proxies") or []:
+                if one.get("is_enabled"):
+                    self.client.request({"@type": "addProxy", "proxy": one["proxy"], "enable": True,
+                                         "comment": one.get("comment", "")})
+        self.before.client.request({"@type": "getProxies"}, got)
 
     def load_list(self, key):
         """A list of chats, a hundred at a time, until all are there."""

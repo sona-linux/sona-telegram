@@ -102,7 +102,7 @@ class Several(Folders):
             a.accounts.append(self.account(a, n))
         a.account = a.accounts[0]
         if window:
-            a.window = SimpleNamespace(clear=lambda: a.said.append("cleared"), accounts_changed=lambda: None,
+            a.window = SimpleNamespace(locked=False, clear=lambda: a.said.append("cleared"), accounts_changed=lambda: None,
                                        other_account=lambda: a.said.append("shows %d" % a.account.number))
         return a
 
@@ -232,6 +232,20 @@ class Several(Folders):
         a.closed(a.accounts[1])
         self.assertEqual([x.number for x in a.accounts], [1])
         self.assertEqual(a.said, [])
+
+    def test_the_one_before_goes_while_you_log_in(self):
+        """You add one more, and are logged out of the one that you had."""
+        a = self.program(1, 2)
+        a.show_account(a.accounts[1])
+        a.add_account()
+        added = a.account
+        self.assertEqual(added.before.number, 2)
+        a.closed(a.accounts[1])
+        self.assertEqual((a.account, added.adding, added.before.number), (added, True, 1), "back is to the other one")
+        a.closed(a.accounts[0])
+        self.assertEqual((a.accounts, added.adding), ([added], False), "there is nothing to go back to")
+        a.stop_adding()
+        self.assertEqual(a.account, added)
 
     def test_quitting(self):
         a = self.program(1, 2)
