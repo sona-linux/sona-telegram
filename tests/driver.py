@@ -452,6 +452,20 @@ class Run:
         print("\n".join(self.lines()[-30:]), file=sys.stderr)
         fail("never got %r (%s)" % (text, what or ""))
 
+    def says(self, key, text, what):
+        """A key that says how something is, pressed again and again until
+        it says this: what it tells of can still be on its way."""
+        deadline = time.time() + TIMEOUT
+        while time.time() < deadline:
+            self.key(key)
+            late = time.time() + 1
+            while time.time() < late:
+                if any(text in line for line in self.lines()[self.seen:]):
+                    self.expect(text, what)
+                    return
+                time.sleep(0.05)
+        self.expect(text, what)
+
     def both(self, first, second, what, kind=None):
         """Two lines in either order (a page shows, and the keyboard lands
         in it, in the order GTK does them)."""

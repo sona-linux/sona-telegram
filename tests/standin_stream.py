@@ -72,7 +72,7 @@ class Studio:
         self.parts, self.tones, self.asked = {}, {}, []
         self.problems = []                  # requests that TDLib does not know
         self.wrong = lambda part: ""        # an error in place of a part
-        self.away = False                   # no answer at all
+        self.away = False                   # no network: only what TDLib knows by itself is answered
         self.sends = True
         self.delay = 15
         self.waves = Line(
@@ -141,7 +141,7 @@ class Studio:
     def request(self, query, answer):
         self.asked.append(query)
         self.problems += SCHEMA.request_problems(query)
-        if not self.away:
+        if not self.away or query["@type"] == "getOption":
             GLib.timeout_add(self.delay, lambda: answer(self.reply(query)) and False)
 
     def reply(self, query):

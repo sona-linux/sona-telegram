@@ -36,6 +36,7 @@ SOON, OFF = 200, 200    # so soon after that the first is heard; and so much too
 EARLY, BUSY = 0.1, 1.0  # seconds until a part is asked for again: it is not there yet; Telegram has too much to do
 STUCK = 5.0             # so many seconds without a new part, and it begins anew from the present
 SILENT, PATIENCE = 8, 30        # so many without any answer: something is wrong; and so many, and it is lost
+NO_USE = 5              # so many parts one after the other that can't be played, and that is said
 IDLE = 10               # so many parts without a word from somebody, and they are taken apart
 PIECE = 10 * streamparts.TURN   # so many samples go to the speaker at once
 TICK = 100              # milliseconds between two looks at all of that
@@ -47,12 +48,25 @@ SOURCE = "appsrc name=source format=time max-bytes=0"
 OUT = ("GROUPCALL_JOIN_MISSING", "GROUPCALL_FORBIDDEN", "GROUPCALL_INVALID")
 
 
+def next_of(pipe, seconds):
+    """What comes out of a pipeline next. None: it was the end, there is
+    something wrong, or it took too long."""
+    out, bus, end = pipe.get_by_name("out"), pipe.get_bus(), time.monotonic() + seconds
+    while not out.get_property("eos") and time.monotonic() < end:
+        got = out.emit("try-pull-sample", 20 * Gst.MSECOND)
+        if got is not None:
+            return got
+        if bus.pop_filtered(Gst.MessageType.ERROR) is not None:
+            break
+    return None
+
+
 class Decoder:
     """Opus goes in, and the sound comes out at once. There is one for all
     parts, as long as they are of one kind: each packet builds on the one
     before."""
 
-    WAIT = 500              # milliseconds, when it does not work
+    WAIT = 0.5              # seconds, when it does not work
 
     def __init__(self, kind):
         self.kind = kind
@@ -61,17 +75,17 @@ class Decoder:
         if family:
             caps += ",stream-count=%d,coupled-count=%d,channel-mapping=(int)<%s>" % (
                 streams, coupled, ",".join(map(str, mapping)))
-        self.pipe = Gst.parse_launch('appsrc name=in format=time caps="%s" ! opusdec ! '
+        self.pipe = Gst.parse_launch('appsrc name=in format=time caps="%s" ! opusdec max-errors=0 ! '
                                      'audio/x-raw,format=S16LE,layout=interleaved,rate=48000,channels=%d ! '
                                      'appsink name=out sync=false' % (caps, channels))
         self.pipe.set_state(Gst.State.PLAYING)
 
     def decode(self, packets):
-        into, out, sound = self.pipe.get_by_name("in"), self.pipe.get_by_name("out"), array("h")
+        into, sound = self.pipe.get_by_name("in"), array("h")
         for packet in packets:
             into.emit("push-buffer", Gst.Buffer.new_wrapped(packet))
         for _packet in packets:
-            got = out.emit("try-pull-sample", self.WAIT * Gst.MSECOND)
+            got = next_of(self.pipe, self.WAIT)
             if got is None:
                 raise streamparts.BadPart("a packet that can't be decoded")
             sound.frombytes(got.get_buffer().extract_dup(0, got.get_buffer().get_size()))
@@ -86,16 +100,12 @@ def frames(film, wait=1.0):
     and [(bytes, nanoseconds)]."""
     pipe = Gst.parse_launch("giostreamsrc name=in ! qtdemux name=film film.audio_0 ! appsink name=out sync=false")
     pipe.get_by_name("in").set_property("stream", Gio.MemoryInputStream.new_from_bytes(GLib.Bytes.new(film)))
-    out, bus, kind, found = pipe.get_by_name("out"), pipe.get_bus(), None, []
     pipe.set_state(Gst.State.PLAYING)
-    end = time.monotonic() + wait
-    while not out.get_property("eos") and time.monotonic() < end:
-        got = out.emit("try-pull-sample", 20 * Gst.MSECOND)
-        if got is not None:
-            kind, one = got.get_caps(), got.get_buffer()
-            found.append((one.extract_dup(0, one.get_size()), one.duration))
-        elif bus.pop_filtered(Gst.MessageType.ERROR) is not None:
-            break
+    kind, found, got = None, [], next_of(pipe, wait)
+    while got is not None:
+        kind, one = got.get_caps(), got.get_buffer()
+        found.append((one.extract_dup(0, one.get_size()), one.duration))
+        got = next_of(pipe, wait)
     pipe.set_state(Gst.State.NULL)
     if not found:
         raise streamparts.BadPart("a film without a sound")
@@ -138,6 +148,8 @@ class Stream(Voices):
         self.end = 0                    # the pipeline's time at which there is no more sound
         self.first = 0, 0               # one of its times, and which one that is for Telegram
         self.reached = self.got = 0.0   # when Telegram answered last, and when there was a part
+        self.tries = 0                  # so many times it began anew since then
+        self.bad = 0                    # so many parts one after the other could not be played
         self.sends = None if film else True     # whether there is anything to hear; that is not known yet
         self.decoder = None
         self.sound = None               # the Heard of a film
@@ -188,11 +200,13 @@ class Stream(Voices):
         return max(0, self.end - self.pipe.get_current_running_time()) // Gst.MSECOND if self.end else 0
 
     def begin(self):
-        """Anew, from the present on; but not more than once a second."""
+        """Anew, from the present on; when that does not help, later and
+        later."""
         self.round += 1
+        self.tries += 1
         self.next, self.parts, self.again, self.holds = None, {}, {}, True
         self.got = time.monotonic()
-        self.time_at = max(self.time_at, self.got) + BUSY
+        self.time_at = self.got + min(BUSY * self.tries, STUCK)
 
     def ask(self, query, then):
         now_is = self.round
@@ -204,7 +218,8 @@ class Stream(Voices):
             if any(words in error for words in OUT):
                 self.now("lost")
                 return
-            if not error or "TIME_" in error:
+            # (The time is what TDLib knows by itself, also without a network.)
+            if query["@type"] != "getOption" and (not error or "TIME_" in error):
                 self.reached = time.monotonic()
                 self.now("connected")
             then(told, error)
@@ -227,6 +242,8 @@ class Stream(Voices):
 
     def told_time(self, told, error):
         """Where the stream is at this moment."""
+        if self.next is not None:
+            return                      # it took so long that we asked twice
         if self.film:
             present = ((told.get("streams") or [{}])[0]).get("time_offset") or 0
         else:
@@ -249,7 +266,7 @@ class Stream(Voices):
     def came(self, part, told, error):
         now = time.monotonic()
         if not error:
-            self.got = now
+            self.got, self.tries = now, 0
             self.parts[part] = base64.b64decode(told.get("data") or "")
         elif "TIME_TOO_BIG" in error or told.get("code") in (420, 429):
             self.again[part] = now + (EARLY if "TIME_TOO_BIG" in error else BUSY)
@@ -284,10 +301,14 @@ class Stream(Voices):
             begin = self.end
         try:
             end = (self.hear_film if self.film else self.hear_voices)(data, begin)
+            self.bad = 0
         except streamparts.BadPart as e:
             log("a part of the stream:", e)
             self.close_decoder()
             end = begin + PART * Gst.MSECOND
+            self.bad += 1
+            if self.bad == NO_USE:
+                self.changed("sound", "There is no sound in this stream that this computer can play.")
         self.end = max(self.end, end)
 
     def hear_voices(self, data, begin):

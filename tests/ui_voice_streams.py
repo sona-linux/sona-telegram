@@ -46,7 +46,8 @@ def many(r):
     r.room("speaks %d yes" % alice)
     r.requested("setGroupCallParticipantIsSpeaking", lambda q: q["audio_source"] == alice and q["is_speaking"],
                 "who speaks is known here too")
-    r.wait_for(lambda: speaks(r), "F2 says who speaks")
+    r.says("F2", "SAY Voice chat of Sona News Chat. 3 people. Alice Example speaks now. You may only listen.",
+           "F2 says who speaks")
     r.room("speaks %d no" % alice)
     r.tab_to("list item|You, only listens")
     r.at("Alice Example, ")
@@ -82,11 +83,6 @@ def many(r):
     leaves(r)
     r.voice("ends", TALK)
     r.expect("SAY Sona News Chat: ", "it ends")
-
-
-def speaks(r):
-    r.key("F2")
-    return "SAY Voice chat of Sona News Chat. 3 people. Alice Example speaks now. You may only listen." in r.lines()[-2:]
 
 
 def speakers(r):

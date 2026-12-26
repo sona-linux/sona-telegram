@@ -131,11 +131,14 @@ class StreamTest(unittest.TestCase):
         self.assertEqual(self.tones(), {HIS})
 
     def test_no_gap(self):
-        """One part follows the other without a gap or a click."""
-        self.listen({ALICE: HERS})
+        """One part follows the other without a gap or a click, also when
+        Telegram answers the first question for the time once more."""
+        stream = self.listen({ALICE: HERS})
         self.until(lambda: self.tones() == {HERS}, "she is not heard")
         begin = len(self.left()) + RATE // 5
-        self.wait(6)
+        self.wait(1)
+        stream.told_time({"@type": "optionValueInteger", "value": str(int(time.time()) - 2)}, "")
+        self.wait(5)
         self.assertGreater(len(self.left()), begin + 5 * RATE)
         self.even(begin, begin + 5 * RATE)
         # And not more than one part too many was asked for.
@@ -222,11 +225,14 @@ class StreamTest(unittest.TestCase):
         self.assertEqual(self.states(), ["connected", "lost"])
 
     def test_another_error(self):
-        """It begins anew from the present, and not more than once a second."""
+        """It begins anew from the present, after a second, then after two
+        more, and so on."""
         self.listen({ALICE: HERS})
         self.studio.wrong = lambda part: "SOMETHING_IS_WRONG"
-        self.wait(3)
-        self.assertLessEqual(len(self.asked("getOption")), 4)
+        self.wait(1.7)
+        self.assertEqual(len(self.asked("getOption")), 2)
+        self.wait(2)
+        self.assertEqual(len(self.asked("getOption")), 3)
         self.assertLess(len(self.studio.asked), 20)
         self.studio.wrong = lambda part: ""
         self.until(lambda: self.tones() == {HERS}, "she is not heard")
@@ -269,6 +275,21 @@ class StreamTest(unittest.TestCase):
         self.until(lambda: self.tones() == {HERS}, "she is not heard again")
         self.assertEqual(self.states(), ["connected"])
         self.assertEqual([what for what in self.told if what[0] == "sound"], [])
+
+    def test_nothing_but_bad_parts(self):
+        """That is said, once. And the program does not stand still."""
+        self.listen({ALICE: HERS})
+        packets = [b"\xff" * 40] * 50
+        self.studio.part = lambda _when: files.ogg(files.opus_head(8), files.opus_tags(), packets)
+        self.until(lambda: any(what == "sound" for what, _value in self.told), "it says nothing")
+        self.assertGreaterEqual(self.stream.bad, voicestream.NO_USE)
+        self.wait(2)
+        self.assertEqual([value for what, value in self.told if what == "sound"],
+                         ["There is no sound in this stream that this computer can play."])
+        begin = time.monotonic()
+        with self.assertRaises(voicestream.streamparts.BadPart):
+            self.stream.hear_voices(self.studio.part(0), 0)
+        self.assertLess(time.monotonic() - begin, 0.3)
 
     def test_a_speaker_that_breaks(self):
         os.environ["SONA_TELEGRAM_CALL_SINK"] = "identity error-after=100 ! fakesink sync=true name=ear"

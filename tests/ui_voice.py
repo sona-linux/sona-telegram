@@ -96,10 +96,8 @@ def listening(r):
     r.room("speaks 0 yes")
     r.requested("setGroupCallParticipantIsSpeaking", lambda q: q["audio_source"] == 0 and q["is_speaking"],
                 "and so do you")
-    time.sleep(0.3)
-    r.key("F2")
-    r.expect("SAY Voice chat of Book Club. 3 people. You and Alice Example speak now. Your microphone is on.",
-             "F2: how it is")
+    r.says("F2", "SAY Voice chat of Book Club. 3 people. You and Alice Example speak now. Your microphone is on.",
+           "F2: how it is")
     r.room("speaks 0 no")
     time.sleep(0.4)
     r.key("alt+t")
